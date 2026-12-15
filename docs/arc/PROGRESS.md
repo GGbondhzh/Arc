@@ -58,3 +58,4 @@
 - [x] N2 SSE：复用现有 broadcast 总线，Arc 路由和评测路由在状态变化时发出 `arc:job:updated / arc:job:progress / arc:proposal:updated / arc:truth:updated / arc:eval:run / arc:rsi:decision`；新增过滤端点 `GET /api/v1/arc/events?bookId=`；测试 `arc-events.test.ts` 2 个（含端到端读取 SSE 流、按书过滤）；契约 §5.4
 - [x] N3 最终验收：install / build / typecheck / test / test:flows 全部通过（test：core 150 / 865，studio 55 / 356，cli 24 / 88；flows：core 45 / 193，studio 9 / 20，cli 2 / 11）；arc:eval 13/13；arc:demo 通过。截图 `docs/arc/screenshots/arc-final.png`（工作台真数据）、`arc-final-eval.png`（评测面板真数据：2 次运行，13/13），Studio 跑在 4580 端口，截完已关闭
 - [x] N4 三篇文档、契约 §5.4、讲法文档末尾校对注、桌面已最终同步
+- 最终：合并 agy SSE 前端 f3d8000b（merge `67cdce60`），SSE 前后端已接通（前端订阅 `/api/v1/arc/events`，轮询兜底）；build / typecheck / test 通过（core 150 / 865，studio 56 / 360，cli 24 / 88）
