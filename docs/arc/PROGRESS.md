@@ -52,3 +52,9 @@
 - [x] L4 studio `packages/studio/src/api/arc-eval-routes.ts` 6 个端点（run / history / runs/:id / regressions / rsi / rsi/evaluate）；judgeMode 只能是 none / fake / llm，llm 在没有模型时返回 503；RSI 生效配置已接进章节任务（auditConfig / settingSearchLimit / promptSuffix）。测试 `arc-eval-api.test.ts` 5 个
 - [x] L5 三篇文档、契约 §5.3、桌面已同步
 - 阶段 L 实测：build / typecheck / test / test:flows 全部通过（test：core 150 / 865，studio 53 / 350，cli 24 / 88；flows：core 193，studio 20，cli 11）；arc:eval 13/13；arc:demo 通过
+
+## 阶段 N（收官）检查点
+- [x] N1 合并 arc/ui-liquid-glass（9ff924e4 评测面板、8b940c27 学习与演示讲法）→ merge `709e8553`，无冲突；`Arc学习与演示讲法.md` 已复制到桌面
+- [ ] N2 SSE：复用现有 `/api/v1/events` 的 broadcast，新增 `arc:*` 事件和过滤端点 `GET /api/v1/arc/events`
+- [ ] N3 最终验收 + arc-final 截图
+- [ ] N4 文档最终同步
