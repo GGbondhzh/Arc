@@ -90,3 +90,16 @@
   - `refreshArcBundle` 支持 `silent: true`（后台轮询与 `approve/reject/undo/resume` 后无闪烁增量更新）与 `arcRequestSeqRef` 竞态保护；
   - 活跃轮询时顶部轻量展示 `自动同步 5s` 胶囊。
 - **单元测试**（`packages/studio/src/lib/arc-polling.test.ts`）：覆盖活跃轮询、空闲停止、页面不可见暂停、无书/非 live 不轮询、错误保留旧数据与恢复清错。
+
+
+---
+
+## 阶段 J 前端：写下一章 Arc 模式入口（提案确认关卡）
+
+- **API 客户端**（`packages/studio/src/lib/arc-api.ts`）：
+  - 新增 `writeNextArcChapter(bookId, body)` 调用 `POST /api/v1/books/:id/arc/chapters/write-next`，同时兼容 `200 { job, proposal }`（同步到达 `awaiting_author`/`halted`）与 `202 { status: "running", chapter }`（异步入管线）。
+  - `formatArcErrorForAuthor` 为 `503 ARC_MODEL_UNAVAILABLE` 增加 `action: "open_services"` 快捷跳转标识，并新增 `409 ARC_JOB_RUNNING` 防重入提示。
+- **主工作台入口**（`packages/studio/src/pages/Dashboard.tsx`）：
+  - 新增主按钮「用 Arc 写下一章（提案确认）」（`data-testid="arc-write-next-btn"`），触发后进入管线区、静默刷新并配合 5s 自动同步展示提案供作者确认/拒绝；503 无模型配置时告警条直接附带「前往模型配置」跳转按钮。
+  - 完整保留原有上游按钮「直接写下一章（上游）」（`data-testid="upstream-write-next-btn"`），两者视觉与提示文案区分清晰，不破坏上游链路。
+- **待联调点**：待 Claude 后端合并 `POST /api/v1/books/:id/arc/chapters/write-next` 路由与返回体（确认同步 200 vs 异步 202 字段、以及并发锁错误码 `ARC_JOB_RUNNING`）。
