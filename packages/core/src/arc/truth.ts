@@ -201,7 +201,7 @@ export async function persistTruth(
       throw new ArcError("ARC_COMMIT_UNAUTHORIZED", `Proposal "${record.id}" is "${record.status}", not author-confirmed`, { status: record.status });
     }
     if (record.baseRevision !== current.revision) {
-      throw new ArcError("ARC_PROPOSAL_STALE", `Proposal based on revision ${record.baseRevision}, truth is at ${current.revision}`);
+      throw new ArcError("ARC_PROPOSAL_STALE", `Proposal based on revision ${record.baseRevision}, truth is at ${current.revision}`, { baseRevision: record.baseRevision, currentRevision: current.revision });
     }
     const expected = applyTruthOps(current, record.ops, record.chapter);
     if (truthHash(expected) !== truthHash(nextTruth)) {
@@ -210,7 +210,7 @@ export async function persistTruth(
   } else {
     if (record.status !== "committed") throw new ArcError("ARC_REVERT_UNAUTHORIZED", `Proposal "${record.id}" is not committed`);
     if (current.revision !== record.baseRevision + 1) {
-      throw new ArcError("ARC_REVERT_NOT_LATEST", "Only the latest committed proposal can be reverted; revert later ones first");
+      throw new ArcError("ARC_REVERT_NOT_LATEST", "Only the latest committed proposal can be reverted; revert later ones first", { currentRevision: current.revision, expectedRevision: record.baseRevision + 1 });
     }
     const snapshot = await readJsonFile<{ truth: StoryTruth }>(arcPaths.snapshot(bookDir, record.id));
     if (!snapshot || truthHash(StoryTruthSchema.parse(snapshot.truth)) !== truthHash(nextTruth)) {

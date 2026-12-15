@@ -10,3 +10,9 @@
   - `docs/arc/Arc评测体系与RSI QA.md`
 - 合并后：build / typecheck / test 通过（core 849、studio 311、cli 88），arc:eval 13/13，arc:demo 3 章通过。
 - 未完成：真实模型适配器；接入上游 runner / Studio API；Node 22 / pnpm 正式安装待用户决定。
+
+## 阶段 D（Studio API 接 Arc）检查点
+- [x] D1 core：`arc/inspect.ts`（listChapterJobs / previewTruthOpsDiff / checkRevertEligibility / draftWordCount）；`continueAfterAuthorDecision` + `NO_MODEL`（作者决策后无模型推进 job）；STALE / NOT_LATEST 错误补 details
+- [ ] D2 studio：`packages/studio/src/api/arc-routes.ts` 端点 + 在 server.ts 注册
+- [ ] D3 API 测试 `packages/studio/src/__tests__/arc-api.test.ts`
+- [ ] D4 契约文档修正注明

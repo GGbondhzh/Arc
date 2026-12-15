@@ -192,8 +192,28 @@ export async function decideChapter(
   options: { readonly overrideIssueCodes?: ReadonlyArray<string>; readonly note?: string; readonly now?: () => string } = {},
 ): Promise<ChapterProposal> {
   const job = await loadChapterJob(bookDir, chapter);
-  if (!job?.proposalId || job.stage !== "await_author") throw new ArcError("ARC_NOT_AWAITING_AUTHOR", `Chapter ${chapter} is not waiting for the author`);
+  if (!job?.proposalId || job.stage !== "await_author") throw new ArcError("ARC_NOT_AWAITING_AUTHOR", `Chapter ${chapter} is not waiting for the author`, { chapter, stage: job?.stage ?? null });
   return new ProposalStore(bookDir, options.now).authorDecide(job.proposalId, decision, {
     actor: "author", ...(options.overrideIssueCodes ? { overrideIssueCodes: options.overrideIssueCodes } : {}), ...(options.note ? { note: options.note } : {}),
   });
+}
+
+/** A model port that refuses every call: used to advance jobs past author-only stages. */
+export const NO_MODEL: ArcModel = {
+  outline: async () => { throw new ArcError("ARC_MODEL_UNAVAILABLE", "No model configured for this step"); },
+  draft: async () => { throw new ArcError("ARC_MODEL_UNAVAILABLE", "No model configured for this step"); },
+  revise: async () => { throw new ArcError("ARC_MODEL_UNAVAILABLE", "No model configured for this step"); },
+};
+
+/**
+ * After the author confirms/rejects, advance the chapter job without a model:
+ * confirmed → persist (ProposalStore.commit → persistTruth) → state_update → done;
+ * rejected → rejected. Returns null when the proposal has no job (created outside a job).
+ */
+export async function continueAfterAuthorDecision(
+  bookDir: string, chapter: number, options: { readonly style?: StyleRules; readonly now?: () => string } = {},
+): Promise<ChapterJobResult | null> {
+  const job = await loadChapterJob(bookDir, chapter);
+  if (!job || job.stage !== "await_author") return null;
+  return runChapterJob({ bookDir, model: NO_MODEL, style: options.style ?? { bannedWords: [], notes: [] }, ...(options.now ? { now: options.now } : {}) }, chapter);
 }

@@ -15,8 +15,10 @@ export { type ProposalStatus, type Actor, type ChapterProposal, ProposalStore, c
 export { type ArcToolTier, tierForAction, listArcTools, toolsForCaller, invokeArcTool } from "./tools.js";
 export { type ChapterTrace, type ChapterBudget, type TokenUsage, ChapterTracer, ArcBudgetExceeded, loadChapterTrace } from "./trace.js";
 export { type ArcModel, type ArcModelContext, type ScriptedChapter, ScriptedArcModel } from "./model.js";
-export { type ChapterStage, type ChapterJob, type ChapterJobDeps, runChapterJob, decideChapter, loadChapterJob } from "./chapter-job.js";
+export { type ChapterStage, type ChapterJob, type ChapterJobDeps, runChapterJob, decideChapter, loadChapterJob, continueAfterAuthorDecision, NO_MODEL } from "./chapter-job.js";
 export { type ConsistencyCase, consistencyCases, sampleTruth } from "./eval/cases.js";
 export { type ArcJudge, type JudgeVerdict, type EvalRun, runConsistencyEval, recordRegressions, loadRegressionSet, fakeJudge } from "./eval/consistency.js";
 export { type ArcTunableConfig, type ArcPatch, type PromotionDecision, DEFAULT_TUNABLE_CONFIG, applyPatch, evaluatePatch } from "./eval/rsi.js";
 export { type DemoSummary, runArcDemo } from "./demo.js";
+export { type TruthDiffEntry, type RevertBlockReason, listChapterJobs, previewTruthOpsDiff, checkRevertEligibility, draftWordCount } from "./inspect.js";
+export { type ChapterJobResult, type ChapterJobStatus } from "./chapter-job.js";
