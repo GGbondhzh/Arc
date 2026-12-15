@@ -558,3 +558,13 @@
 | 25 | `POST rsi/evaluate` 的 `judgeMode` 只接受 `none` / `fake`（避免每次试跑补丁都消耗模型 token），传 `llm` 返回 400。响应包含 `decision`（含 `baselineFailed` / `candidateFailed`）、`applied` 和 `activeConfig`。 |
 | 26 | `GET regressions` 的 `path` 是相对路径 `.inkos/arc-eval/regression.json`，不暴露本机绝对路径。runId 格式校验 `^run-\d{14}-[0-9a-f]{6}$`，不合格返回 400，不存在返回 404 `ARC_EVAL_RUN_MISSING`。 |
 | 27 | 应用后的 RSI 配置会进入 Studio 章节任务（write-next / run / resume）：`auditConfig`、`settingSearchLimit`、`promptSuffix`。 |
+
+### 5.4 阶段 N 增补（SSE 推送）
+
+复用 Studio 现有的 SSE 总线（`/api/v1/events` 背后的 `broadcast` / `subscribers`），没有新开推送通道。
+
+| # | 项 | 实现 |
+|---|---|---|
+| 28 | 事件名 | `arc:job:updated` `{ bookId, chapter, stage, status, proposalId?, code? }`（任务开始 / 结束 / 出错）；`arc:job:progress` `{ bookId, chapter, message }`（每个阶段的日志）；`arc:proposal:updated` `{ bookId, chapter, proposalId, status }`；`arc:truth:updated` `{ bookId, revision, reason: "commit" \| "revert", proposalId }`；`arc:eval:run` `{ runId, judgeMode, judgeName, total, passed, judgeErrors, regressionAdded }`；`arc:rsi:decision` `{ decisionId, patchId, promoted, applied }`。另外，Arc 写章时还有 `write:start / complete / error`（带 `mode: "arc"`）。 |
+| 29 | 订阅 | 原 `GET /api/v1/events` 会收到全部事件（含 `arc:*`）；新增 **`GET /api/v1/arc/events?bookId=`**，只推 Arc 事件，可以按书过滤（评测 / RSI 事件不带 bookId，会一直推送）。连接时先发 `ping`，每 30 秒保活。 |
+| 30 | 边界 | 事件只是“有变化”的通知，内容以 REST 端点为准，前端收到后重新拉取。推送是单进程内存总线，断线期间的事件不会补发（前端已有轮询兜底）。 |

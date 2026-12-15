@@ -144,6 +144,7 @@ export interface ArcRouteHandles {
 
 export function registerArcRoutes(app: Hono, deps: ArcRouteDeps): ArcRouteHandles {
   const running = new Map<string, number>();
+  const emit = (event: string, data: Record<string, unknown>) => { try { deps.events?.(event, data); } catch { /* event sinks never break requests */ } };
   const base = "/api/v1/books/:id/arc";
   const dir = (c: Context) => deps.bookDir(c.req.param("id") ?? "");
 
@@ -214,6 +215,7 @@ export function registerArcRoutes(app: Hono, deps: ArcRouteDeps): ArcRouteHandle
   /** Validate, resolve the model and take the per-book run lock. Throws ArcError (sync errors → HTTP status). */
   const prepareRun = async (bookId: string, chapter: number, mode: "run" | "resume") => {
     const bookDir = deps.bookDir(bookId);
+    bookIds.set(bookDir, bookId);
     if (mode === "run") {
       const existing = await arc.loadChapterJob(bookDir, chapter);
       const truth = await arc.loadTruth(bookDir);
@@ -229,16 +231,27 @@ export function registerArcRoutes(app: Hono, deps: ArcRouteDeps): ArcRouteHandle
     return { bookDir, model, release: () => { running.delete(bookDir); } };
   };
 
+  const bookIds = new Map<string, string>();
+  const bookIdOf = (bookDir: string) => bookIds.get(bookDir) ?? "";
   const execute = async (bookDir: string, model: arc.ArcModel, chapter: number, budget: { maxTokens: number } | undefined, resumeHalted: boolean) => {
     const style = await new arc.AuthorMemory(deps.projectRoot).styleRules();
     // RSI: the project's active tunable config (changed only by an applied, promoted patch).
     const { activeConfig } = await new arc.ArcEvalStore(deps.projectRoot).loadRsiState();
-    return arc.runChapterJob({
+    const bookId = bookIdOf(bookDir);
+    emit("arc:job:updated", { bookId, chapter, stage: null, status: "running" });
+    const result = await arc.runChapterJob({
       bookDir, model, style, ...(budget ? { budget } : {}),
+      log: (message: string) => emit("arc:job:progress", { bookId, chapter, message }),
       auditConfig: activeConfig.audit,
       settingSearchLimit: activeConfig.retrieval.settingSearchLimit,
       ...(activeConfig.prompt.promptSuffix ? { promptSuffix: activeConfig.prompt.promptSuffix } : {}),
-    }, chapter, { resumeHalted });
+    }, chapter, { resumeHalted }).catch((error) => {
+      emit("arc:job:updated", { bookId, chapter, stage: null, status: "error", code: error instanceof arc.ArcError ? error.code : "ARC_STAGE_FAILED" });
+      throw error;
+    });
+    emit("arc:job:updated", { bookId, chapter, stage: result.job.stage, status: result.job.status, proposalId: result.proposal?.id ?? null, ...(result.job.lastError ? { code: result.job.lastError.code } : {}) });
+    if (result.proposal) emit("arc:proposal:updated", { bookId, chapter, proposalId: result.proposal.id, status: result.proposal.status });
+    return result;
   };
 
   const runJob = async (c: Context, mode: "run" | "resume") => {
@@ -361,6 +374,10 @@ export function registerArcRoutes(app: Hono, deps: ArcRouteDeps): ArcRouteHandle
     }
     const truth = await requireTruth(bookDir);
     const proposal = await proposalView(bookDir, await store.get(id), truth);
+    const bookId = c.req.param("id") ?? "";
+    emit("arc:proposal:updated", { bookId, chapter: proposal.chapter, proposalId: id, status: proposal.status });
+    if (job) emit("arc:job:updated", { bookId, chapter: job.chapter, stage: job.stage, status: job.status, proposalId: id });
+    if (proposal.status === "committed") emit("arc:truth:updated", { bookId, revision: truth.revision, reason: "commit", proposalId: id });
     return c.json({ proposal, truthRevision: truth.revision, ...(job ? { job } : {}) });
   }));
 
@@ -374,6 +391,9 @@ export function registerArcRoutes(app: Hono, deps: ArcRouteDeps): ArcRouteHandle
     const current = await arc.loadChapterJob(bookDir, rejected.chapter);
     const job = current?.proposalId === id ? (await arc.continueAfterAuthorDecision(bookDir, rejected.chapter))?.job : undefined;
     const truth = await requireTruth(bookDir);
+    const bookId = c.req.param("id") ?? "";
+    emit("arc:proposal:updated", { bookId, chapter: rejected.chapter, proposalId: id, status: "rejected" });
+    if (job) emit("arc:job:updated", { bookId, chapter: job.chapter, stage: job.stage, status: job.status, proposalId: id });
     return c.json({ proposal: await proposalView(bookDir, await store.get(id), truth), ...(job ? { job } : {}) });
   }));
 
@@ -381,8 +401,11 @@ export function registerArcRoutes(app: Hono, deps: ArcRouteDeps): ArcRouteHandle
     const bookDir = dir(c);
     const id = proposalParam(c);
     const store = new arc.ProposalStore(bookDir);
-    await store.revert(id, { actor: "author" });
+    const reverted = await store.revert(id, { actor: "author" });
     const truth = await requireTruth(bookDir);
+    const bookId = c.req.param("id") ?? "";
+    emit("arc:proposal:updated", { bookId, chapter: reverted.chapter, proposalId: id, status: "reverted" });
+    emit("arc:truth:updated", { bookId, revision: truth.revision, reason: "revert", proposalId: id });
     return c.json({ proposal: await proposalView(bookDir, await store.get(id), truth), truthRevision: truth.revision });
   }));
 

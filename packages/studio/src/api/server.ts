@@ -3417,6 +3417,26 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
 
   // --- SSE ---
 
+  // Arc-only event stream: same broadcast bus as /api/v1/events, filtered to "arc:*"
+  // events (plus Arc write:* events), optionally to one book (?bookId=).
+  app.get("/api/v1/arc/events", (c) => {
+    const bookFilter = c.req.query("bookId");
+    return streamSSE(c, async (stream) => {
+      const handler: EventHandler = (event, data) => {
+        const isArc = event.startsWith("arc:") || ((event === "write:start" || event === "write:complete" || event === "write:error") && (data as { mode?: unknown } | null)?.mode === "arc");
+        if (!isArc) return;
+        const bookId = (data as { bookId?: unknown } | null)?.bookId;
+        if (bookFilter && bookId !== undefined && bookId !== bookFilter) return;
+        stream.writeSSE({ event, data: JSON.stringify(data) });
+      };
+      subscribers.add(handler);
+      await stream.writeSSE({ event: "ping", data: "" });
+      const keepAlive = setInterval(() => { stream.writeSSE({ event: "ping", data: "" }); }, 30000);
+      stream.onAbort(() => { subscribers.delete(handler); clearInterval(keepAlive); });
+      await new Promise(() => {});
+    });
+  });
+
   app.get("/api/v1/events", (c) => {
     return streamSSE(c, async (stream) => {
       const handler: EventHandler = (event, data) => {
@@ -4194,7 +4214,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
 
   // Arc core loop endpoints (docs/arc/STUDIO_API_CONTRACT.md)
   const arcRoutes = registerArcRoutes(app, { bookDir: (bookId) => state.bookDir(bookId), projectRoot: root, events: (event, data) => broadcast(event, data), ...(overrides.arcModel ? { arcModel: overrides.arcModel } : {}) });
-  registerArcEvalRoutes(app, { projectRoot: root, ...(overrides.arcJudgeCompleter ? { judgeCompleter: overrides.arcJudgeCompleter } : {}) });
+  registerArcEvalRoutes(app, { projectRoot: root, events: (event, data) => broadcast(event, data), ...(overrides.arcJudgeCompleter ? { judgeCompleter: overrides.arcJudgeCompleter } : {}) });
 
   app.get("/api/v1/books/:id/truth", async (c) => {
     const id = c.req.param("id");

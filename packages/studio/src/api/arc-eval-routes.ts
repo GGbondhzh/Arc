@@ -18,6 +18,8 @@ import { handle } from "./arc-routes.js";
 export interface ArcEvalRouteDeps {
   readonly projectRoot: string;
   /** Override for tests; default resolves the project's configured model. */
+  /** Optional event sink (Studio SSE broadcast). */
+  readonly events?: (event: string, data: unknown) => void;
   readonly judgeCompleter?: () => Promise<{ complete: arc.ArcTextCompleter; model: string } | undefined> | { complete: arc.ArcTextCompleter; model: string } | undefined;
 }
 
@@ -39,6 +41,7 @@ function invalid(message: string): never {
 export function registerArcEvalRoutes(app: Hono, deps: ArcEvalRouteDeps): void {
   const base = "/api/v1/arc/eval";
   const store = () => new arc.ArcEvalStore(deps.projectRoot);
+  const emit = (event: string, data: Record<string, unknown>) => { try { deps.events?.(event, data); } catch { /* never break requests */ } };
 
   const judgeFor = async (mode: arc.JudgeMode): Promise<{ judge?: arc.ArcJudge; usage: { input: number; output: number } }> => {
     const usage = { input: 0, output: 0 };
@@ -77,6 +80,7 @@ export function registerArcEvalRoutes(app: Hono, deps: ArcEvalRouteDeps): void {
       includeRegression, ...(judgeMode === "llm" ? { judgeUsage: usage } : {}), run, regressionAdded,
     };
     await s.saveRun(record);
+    emit("arc:eval:run", { runId: record.runId, judgeMode, judgeName: record.judgeName, total: run.total, passed: run.passed, judgeErrors: run.judgeErrors?.length ?? 0, regressionAdded });
     return c.json(record);
   }));
 
@@ -115,6 +119,7 @@ export function registerArcEvalRoutes(app: Hono, deps: ArcEvalRouteDeps): void {
     const regression = await arc.loadRegressionSet(s.regressionPath);
     const decision = await arc.evaluatePatch(activeConfig, normalized, arc.consistencyCases(), regression, judgeMode === "fake" ? { judge: arc.fakeJudge } : {});
     const { record, state } = await s.recordDecision(normalized, judgeMode, decision, input.applyIfPromoted === true);
+    emit("arc:rsi:decision", { decisionId: record.id, patchId: record.patch.id, promoted: record.promoted, applied: record.applied });
     return c.json({
       decision: { ...record, baselineFailed: decision.baseline.failed, candidateFailed: decision.candidate?.failed ?? null },
       applied: record.applied, activeConfig: state.activeConfig,
