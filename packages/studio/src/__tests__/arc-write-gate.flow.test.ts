@@ -89,7 +89,7 @@ describe("Arc write-next gate (runner integration, plan option A)", () => {
   });
 
   it("rejects a second run for the same book while one is in flight (409 ARC_JOB_RUNNING)", async () => {
-    const inner = new arc.ScriptedArcModel(arc.demoScript());
+    const inner: arc.ArcModel = new arc.ScriptedArcModel(arc.demoScript());
     let releaseOutline!: () => void;
     const gate = new Promise<void>((r) => { releaseOutline = r; });
     const slow: arc.ArcModel = {
