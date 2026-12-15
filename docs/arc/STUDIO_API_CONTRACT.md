@@ -537,3 +537,11 @@
 | 16 | 新端点 `POST /api/v1/books/:bookId/arc/chapters/:chapter/run` | 开始（或继续）一章，跑到 `await_author`、熔断或出错为止。请求体 `{ budget?: { maxTokens } }`；成功返回 `{ job, proposal? }`。没有 job 时只能从 `truth.lastCommittedChapter + 1` 开始，否则返回 **409 `ARC_CHAPTER_OUT_OF_ORDER`**（`details.nextChapter`）。这是同步请求，真实模型下可能耗时较长，耗时 XX（未测）。 |
 | 17 | 新错误码 | `ARC_MODEL_RATE_LIMITED` 429、`ARC_MODEL_TIMEOUT` 504、`ARC_CONTEXT_EXCEEDED` 422、`ARC_MODEL_FAILED` 502、`ARC_STAGE_FAILED` 502。出错后 job 停在原阶段（status `running`，带 lastError），可以再次调用 `run` 续跑。错误消息会经过 `redactSecretLikeText` 脱敏（Bearer / sk- / api_key= 等）。 |
 | 18 | 结构化抽取失败 | 不单独返回错误码：草稿带 `extractionError`，审计报 blocker `extraction_failed`，按正常流程进入修订或等作者，不会自动落盘。 |
+
+### 5.2 阶段 J 增补（runner 接入：“写下一章” 走 Arc 关卡）
+
+| # | 项 | 实现 |
+|---|---|---|
+| 19 | 新端点 `POST /api/v1/books/:bookId/arc/chapters/write-next` | 章号 = `truth.lastCommittedChapter + 1`。请求体 `{ budget?: { maxTokens } }`。默认 **202** `{ status: "running", mode: "arc", bookId, chapter }`，后台跑到 `await_author` / 熔断 / 出错为止，通过 SSE 广播 `write:start` / `write:complete` / `write:error`（都带 `mode: "arc"`，错误消息已脱敏）；前端轮询 `/arc/pipeline` 也能看到进度。`?sync=true` 时同步返回 `{ job, proposal }`（熔断返回 429）。模型、乱序这类校验在返回 202 之前同步完成（503 / 409）。 |
+| 20 | 旧 `POST /api/v1/books/:id/write-next` | **只有**请求体显式带 `mode: "arc"` 时才分流到 #19（行为相同）。不带 mode 时完全是上游原逻辑（PipelineRunner，直接落盘），未做任何改动。计划里 “Arc 真相文件存在就自动分流” 的方案**没有采用**，因为它会悄悄改变已有按钮的默认语义；由前端在 Arc 工作台里显式传 `mode: "arc"`。 |
+| 21 | 防重入 | `write-next` / `run` / `resume` 共用进程内的书级锁。同一本书已有任务在跑时返回 **409 `ARC_JOB_RUNNING`**（`details.chapter`）。这个锁只在单进程内有效，多进程部署不适用。 |

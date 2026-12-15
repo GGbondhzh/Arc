@@ -1,6 +1,6 @@
 # Arc 项目解析
 
-> 结构参考《crm项目解析》（全栈视角 → Agent 架构视角 → 如何介绍），内容全部基于 `arc/core` 实际代码（阶段 F：真实模型适配器之后）。
+> 结构参考《crm项目解析》（全栈视角 → Agent 架构视角 → 如何介绍），内容全部基于 `arc/core` 实际代码（阶段 J：runner 写章关卡之后）。
 > 没有实现或没有测过的内容一律标注为 **未实现** 或 **XX（未测）**。
 
 ---
@@ -53,10 +53,10 @@ Arc 是在开源项目 **InkOS**（Narcooo，AGPL-3.0-only）上魔改出来的�
 | 真实模型适配器（复用上游 `llm/provider.ts` 的 createLLMClient / chatCompletion 和 inkos.json / secrets 配置；正文与结构化抽取两步，zod 校验；错误映射与脱敏） | `arc/llm-adapter.ts` |
 | 评测集 / Judge 接口 / 回归集 / RSI 晋级门 | `arc/eval/cases.ts`、`arc/eval/consistency.ts`、`arc/eval/rsi.ts` |
 | 3 章演示 | `arc/demo.ts`；CLI 入口 `packages/cli/src/commands/arc.ts` |
-| Arc Studio API（10 个端点，见 §4.1） | `packages/studio/src/api/arc-routes.ts`（在 `server.ts` 注册）；core 只读投影 `arc/inspect.ts` |
+| Arc Studio API（见 §4.1） | `packages/studio/src/api/arc-routes.ts`（在 `server.ts` 注册）；core 只读投影 `arc/inspect.ts` |
 | Studio 工作台 Liquid Glass 重塑，接入真数据（agy） | `packages/studio/src/pages/Dashboard.tsx`、`components/workbench/ArcWorkbenchData.ts`、`lib/arc-api.ts`、`components/AboutArcDialog.tsx`、`index.css` |
 
-规模：`arc/` 约 2k 行 TS（含 index）。Arc 相关测试：core 5 个文件 39 个用例（含适配器 9 个，用 mock 的上游客户端），Studio API 11 个用例（`packages/studio/src/__tests__/arc-api.test.ts`），前端 API 客户端 9 个用例（`packages/studio/src/lib/arc-api.test.ts`）+ 自动刷新 8 个用例（`packages/studio/src/lib/arc-polling.test.ts`），前端两项由 agy 编写。
+规模：`arc/` 约 2k 行 TS（含 index）。Arc 相关测试：core 5 个文件 39 个用例（含适配器 9 个，用 mock 的上游客户端），Studio API 11 个用例（`packages/studio/src/__tests__/arc-api.test.ts`）+ 写章关卡流程测试 5 个（`arc-write-gate.flow.test.ts`），前端 API 客户端 9 个用例（`packages/studio/src/lib/arc-api.test.ts`）+ 自动刷新 8 个用例（`packages/studio/src/lib/arc-polling.test.ts`），前端两项由 agy 编写。
 
 ---
 
@@ -82,7 +82,7 @@ flowchart TB
     Eval["eval/<br/>13 例 + Judge + 回归集 + RSI 晋级门"]
   end
 
-  Upstream["上游 InkOS 管线 runner.ts<br/>（未接入 Arc 闭环；接入计划见 RUNNER_INTEGRATION_PLAN.md）"]
+  Upstream["上游 InkOS 管线 runner.ts<br/>（未改动；Studio 入口按 mode:"arc" 分流到 Arc）"]
 
   CLI --> Job
   Studio -->|/api/v1/books/:id/arc/*<br/>arc-routes.ts| Proposal
@@ -158,6 +158,7 @@ sequenceDiagram
 | GET | `truth` | 结构化真相文件 + hash + 计数 |
 | GET | `pipeline` | 各章 job 阶段、提案状态、审计摘要、trace 摘要 |
 | GET | `chapters/:n/trace` | 单章完整 trace |
+| POST | `chapters/write-next` | “写下一章” 走 Arc 关卡：章号 = 已落盘章 + 1，跑到等作者为止；默认异步 202（发 write:start / complete / error 事件，带 mode:"arc"），`?sync=true` 同步返回；同一本书运行中再触发返回 409 `ARC_JOB_RUNNING` |
 | POST | `chapters/:n/run` | 用项目已配置的模型开始 / 继续下一章 job，跑到等作者为止（没有配置模型返回 503；只能从下一章开始，否则 409） |
 | POST | `chapters/:n/resume` | 熔断后续跑（同样使用项目已配置的模型，没有则 503） |
 | GET | `audits` | 各章最新审计 |
@@ -191,7 +192,7 @@ INKOS_STUDIO_PORT=4580 node packages/studio/dist/api/index.js "$PWD/arc-demo-out
 阶段 E 合并后实测（2026-12-16）：
 
 - build / typecheck / test 退出码均为 0
-- test（阶段 I 合并后）：core 149 文件 / 858 用例，studio 51 / 339，cli 24 / 88
+- test（阶段 J）：core 149 文件 / 858 用例，studio 52 / 344，cli 24 / 88；test:flows：core 45 / 193，studio 9 / 20，cli 2 / 11
 - arc:eval：13/13
 - arc:demo：
   - 第 1–3 章落盘
@@ -212,7 +213,7 @@ INKOS_STUDIO_PORT=4580 node packages/studio/dist/api/index.js "$PWD/arc-demo-out
 ## 6. 未完成（如实）
 
 - **真实模型适配器已实现，但没有用真实密钥冒烟**：`arc/llm-adapter.ts` 只用 mock 的上游客户端测过。用户需要先在 Studio「模型配置」（或 inkos.json + secrets / 环境变量）里本地配置模型服务，Studio 的 run / resume 和 CLI 的 `arc chapter --real-model` 才会真正调用模型。没有配置时明确返回 503 `ARC_MODEL_UNAVAILABLE`。真实模型下的成本、耗时、抽取成功率、拦截率都是 XX（未测）。
-- **接入上游管线**：Arc 闭环没有接入 `pipeline/runner.ts` 和 Agent 工具表。Studio 的 “写下一章” 仍然走上游管线，不会产生 Arc 提案；Arc 章节目前只能通过 core / CLI（`runChapterJob`、`arc demo`、`arc chapter`）或 Studio 的 `POST .../arc/chapters/:n/run` 生成。agy 已经写了接入计划 `docs/arc/RUNNER_INTEGRATION_PLAN.md`（结论：不改上游 `writeNextChapter` 默认直接落盘的行为，另加一条走作者确认关卡的路径），**未实施**。
+- **接入上游管线（阶段 J，方案 A）**：没有改 `pipeline/runner.ts`，而是在 Studio 入口分流。新端点 `POST .../arc/chapters/write-next`；旧的 `POST /api/v1/books/:id/write-next` 只有在请求体显式带 `mode:"arc"` 时才走 Arc 关卡。不带 mode 时完全走上游原路径，默认行为不变（流程测试已证明）。没有做的：按书目自动分流（计划里写的 “真相文件存在即分流”，为了不改变已有按钮的默认语义，改成显式开启）、Agent 工具表接入、CLI / 守护进程的批量写作仍走上游。前端 “写下一章” 按钮是否带 `mode:"arc"` 由 agy 在前端接。
 - **Studio API 已接**（阶段 D/E）：工作台的管线、真相、审计、提案读的是真数据，确认 / 拒绝 / 撤销调用真实端点。前端已加自动刷新（agy，`lib/arc-polling.ts`：轮询，页面不可见时暂停，刷新时不闪烁）。还没做：服务端 SSE 推送；没有配置模型时 run / resume 返回 503。
 - **claims 抽取**：适配器已实现 “正文 → 低温度 JSON 抽取 → zod 校验 → 1 次修复重试”。两次都失败时草稿带 `extractionError`，审计报 blocker `extraction_failed`，不会自动落盘。抽取质量 XX（未测）。文本断言仍只覆盖 “行首角色说出秘密关键词” 一种模式。
 - **LLM Judge reviewer**：计划里的 `createInkOSJudgeReviewer` 没有做（可选项）。

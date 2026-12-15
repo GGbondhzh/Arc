@@ -1,7 +1,7 @@
 # Arc 架构与面试深度 QA 指南
 
 > 结构参考《CRM 架构与面试深度 QA 指南》：每题按 “考察意图 / 机制与取舍 / 代码位置 / 追问 / 回答范式” 展开。
-> 内容只写 `arc/core` 真实存在的代码（阶段 F：真实模型适配器之后）。路径默认相对 `packages/core/src/`。没做的写 **未实现**，没测的写 **XX（未测）**。
+> 内容只写 `arc/core` 真实存在的代码（阶段 J：runner 写章关卡之后）。路径默认相对 `packages/core/src/`。没做的写 **未实现**，没测的写 **XX（未测）**。
 > 贡献边界：凡标 “上游” 的都是 InkOS 原有能力；标 “Arc” 的才是本次魔改。
 
 ## 目录
@@ -99,6 +99,8 @@ draft → audited → awaiting_author → confirmed → committed → reverted
 - 确认之前，章节文件和真相文件都不会被写。
 
 **代码位置**：`arc/proposal.ts`（`TRANSITIONS` L22、`authorDecide` L125）。
+
+**写章关卡（阶段 J）**：`POST /api/v1/books/:id/arc/chapters/write-next`，以及旧的 `/write-next` 带 `mode:"arc"` 时，都会跑到 `await_author` 为止，确认前真相文件和章节文件都不变。不带 mode 的旧请求完全走上游 `PipelineRunner`。同一本书有进程内防重入锁，运行中再触发返回 409 `ARC_JOB_RUNNING`。测试：`packages/studio/src/__tests__/arc-write-gate.flow.test.ts`。
 
 **HTTP 层**：`packages/studio/src/api/arc-routes.ts` 的 approve / reject / undo 在服务端固定以 `actor: "author"` 调用，客户端传的 actor 被忽略。approve 不直接写 truth，而是推进 job 的 persist 阶段，或调用 `ProposalStore.commit`，最终都由 `persistTruth` 从磁盘核验。阻断冲突未豁免时返回 422，人工改过后 undo 返回 409。测试：`packages/studio/src/__tests__/arc-api.test.ts`（9 个用例）。
 
@@ -259,10 +261,10 @@ draft → audited → awaiting_author → confirmed → committed → reverted
 
 先说清已完成什么，再主动讲边界：
 
-- 已完成：核心闭环和真实模型适配器（core 39 个 Arc 单测，适配器用 mock 的上游客户端）；Studio API（11 个 API 测试，含 run 端点、503、限流 429）；前端真数据接入；13/13 评测样例；3 章演示能在 Studio 里看到真数据；前端自动刷新（轮询）；全仓 build / typecheck / test 通过（core 858、studio 339、cli 88）。
+- 已完成：核心闭环和真实模型适配器（core 39 个 Arc 单测，适配器用 mock 的上游客户端）；Studio API（11 个 API 测试，含 run 端点、503、限流 429）；前端真数据接入；13/13 评测样例；3 章演示能在 Studio 里看到真数据；前端自动刷新（轮询）；Studio “写下一章” 的 Arc 关卡（新端点 + 旧端点 `mode:"arc"` 显式开启，默认走上游不变，5 个流程测试）；全仓 build / typecheck / test 通过（core 858、studio 344、cli 88），test:flows 通过。
 - **未实现**：
   - 用真实密钥冒烟（适配器已实现，未测）；
-  - 接入上游 runner（Studio 的 “写下一章” 仍走上游管线；接入计划已写，未实施）；
+  - 按书目自动走 Arc 关卡（目前需显式 `mode:"arc"` 或调用新端点）；Agent 工具表 / CLI 批量写作接入；
   - 服务端 SSE 推送（前端目前靠轮询自动刷新）；
   - LLM Judge reviewer 实现；
   - 自动补丁生成；
