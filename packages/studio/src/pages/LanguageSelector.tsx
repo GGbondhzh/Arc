@@ -14,11 +14,10 @@ export function LanguageSelector({ onSelect }: { onSelect: (lang: "zh" | "en") =
     <div className="min-h-screen bg-background flex flex-col items-center justify-center px-8">
       {/* Logo — cinematic scale */}
       <div className="mb-16 text-center">
-        <div className="flex items-baseline justify-center gap-1.5 mb-4">
-          <span className="font-serif text-6xl italic text-primary">Ink</span>
-          <span className="text-5xl font-semibold tracking-tight text-foreground">OS</span>
+        <div className="flex items-baseline justify-center gap-1.5 mb-3">
+          <span className="font-serif text-6xl font-medium tracking-tight text-foreground">Arc</span>
         </div>
-        <div className="text-base text-muted-foreground tracking-widest uppercase">Studio</div>
+        <div className="text-sm text-muted-foreground tracking-[0.26em] uppercase">Studio</div>
       </div>
 
       {/* Language cards — generous, distinct, immersive */}
@@ -66,8 +65,9 @@ export function LanguageSelector({ onSelect }: { onSelect: (lang: "zh" | "en") =
         </button>
       </div>
 
-      <div className="text-sm text-muted-foreground">
-        可在设置中更改 · Can be changed in Settings
+      <div className="text-sm text-muted-foreground text-center space-y-1.5">
+        <div>可在设置中更改 · Can be changed in Settings</div>
+        <div className="text-xs opacity-75">Arc · Based on InkOS (AGPL-3.0-only)</div>
       </div>
     </div>
   );
