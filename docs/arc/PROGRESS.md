@@ -56,5 +56,5 @@
 ## 阶段 N（收官）检查点
 - [x] N1 合并 arc/ui-liquid-glass（9ff924e4 评测面板、8b940c27 学习与演示讲法）→ merge `709e8553`，无冲突；`Arc学习与演示讲法.md` 已复制到桌面
 - [x] N2 SSE：复用现有 broadcast 总线，Arc 路由和评测路由在状态变化时发出 `arc:job:updated / arc:job:progress / arc:proposal:updated / arc:truth:updated / arc:eval:run / arc:rsi:decision`；新增过滤端点 `GET /api/v1/arc/events?bookId=`；测试 `arc-events.test.ts` 2 个（含端到端读取 SSE 流、按书过滤）；契约 §5.4
-- [ ] N3 最终验收 + arc-final 截图
+- [x] N3 最终验收：install / build / typecheck / test / test:flows 全部通过（test：core 150 / 865，studio 55 / 356，cli 24 / 88；flows：core 45 / 193，studio 9 / 20，cli 2 / 11）；arc:eval 13/13；arc:demo 通过。截图 `docs/arc/screenshots/arc-final.png`（工作台真数据）、`arc-final-eval.png`（评测面板真数据：2 次运行，13/13），Studio 跑在 4580 端口，截完已关闭
 - [ ] N4 文档最终同步
