@@ -144,6 +144,48 @@ describe("Arc Studio API", () => {
     expect(((await resume.json()) as Json).error.code).toBe("ARC_MODEL_UNAVAILABLE");
   });
 
+  it("POST run drives the real-model adapter (mock upstream) to await_author; out-of-order and rate limits map to contract codes", async () => {
+    const extraction = JSON.stringify({ ops: [{ op: "hook.resolve", hookId: "jade_origin" }], claims: { reveals: [], itemUses: [] }, citedSettingIds: [] });
+    const complete: arc.ArcTextCompleter = async (messages) => {
+      const kind = messages[0]!.content.startsWith("你从小说章节中抽取") ? "extract" : messages.at(-1)!.content.includes("大纲，只输出") ? "outline" : "chapter";
+      const content = kind === "extract" ? extraction : kind === "outline" ? "- 回收玉佩伏笔" : "# 玉佩\n苏晚说出玉佩来自母亲。";
+      return { content, usage: { promptTokens: 800, completionTokens: 200, totalTokens: 1000 } };
+    };
+    const server = createStudioServer({} as never, root, { arcModel: () => arc.createInkOSArcModel({ complete }) });
+    const call = (path: string, body: unknown = {}) => server.request(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+    const outOfOrder = await call("/chapters/5/run");
+    expect(outOfOrder.status).toBe(409);
+    expect(((await outOfOrder.json()) as Json).error).toMatchObject({ code: "ARC_CHAPTER_OUT_OF_ORDER", details: { nextChapter: 3 } });
+
+    const ok = await call("/chapters/3/run");
+    expect(ok.status).toBe(200);
+    const json = await ok.json() as Json;
+    expect(json.job).toMatchObject({ status: "awaiting_author", stage: "await_author" });
+    expect(json.proposal).toMatchObject({ title: "玉佩", status: "awaiting_author" });
+    const trace = await (await server.request(`${base}/chapters/3/trace`)).json() as Json;
+    expect(trace.tokens).toEqual({ input: 2400, output: 600, total: 3000 });
+    await expect(chapterFile()).rejects.toMatchObject({ code: "ENOENT" });
+
+    const limited = createStudioServer({} as never, root, {
+      arcModel: () => arc.createInkOSArcModel({ complete: async () => { throw Object.assign(new Error("429 for Bearer sk-test-secret-12345"), { status: 429 }); } }),
+    });
+    await rm(arc.arcPaths.job(bookDir, 3));
+    const res = await limited.request(`${base}/chapters/3/run`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    expect(res.status).toBe(429);
+    const text = await res.text();
+    expect(JSON.parse(text).error.code).toBe("ARC_MODEL_RATE_LIMITED");
+    expect(text).not.toContain("sk-test-secret-12345");
+  });
+
+  it("without a configured model service, run and resume answer 503 ARC_MODEL_UNAVAILABLE", async () => {
+    for (const path of ["/chapters/3/run", "/chapters/3/resume"]) {
+      const res = await post(path, { resumeHalted: true });
+      expect(res.status).toBe(503);
+      expect(((await res.json()) as Json).error.code).toBe("ARC_MODEL_UNAVAILABLE");
+    }
+  });
+
   it("an `arc demo` directory works as a Studio project root (book listed, live Arc data served)", async () => {
     const demoRoot = await mkdtemp(join(tmpdir(), "arc-studio-demo-"));
     try {

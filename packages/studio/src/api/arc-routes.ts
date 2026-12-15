@@ -16,8 +16,11 @@ import { arc } from "@actalk/inkos-core";
 export interface ArcRouteDeps {
   readonly bookDir: (bookId: string) => string;
   readonly projectRoot: string;
-  /** Optional model port for /resume. Absent → 503 ARC_MODEL_UNAVAILABLE. */
-  readonly arcModel?: (bookId: string) => arc.ArcModel | undefined;
+  /**
+   * Model port for /run and /resume. Defaults to the project's InkOS LLM config
+   * (arc.resolveArcModelForProject). Resolving to undefined → 503 ARC_MODEL_UNAVAILABLE.
+   */
+  readonly arcModel?: (bookId: string) => arc.ArcModel | undefined | Promise<arc.ArcModel | undefined>;
 }
 
 const STATUS_BY_CODE: Readonly<Record<string, number>> = {
@@ -38,6 +41,12 @@ const STATUS_BY_CODE: Readonly<Record<string, number>> = {
   ARC_TRACE_MISSING: 404,
   ARC_MODEL_UNAVAILABLE: 503,
   ARC_INVALID_REQUEST: 400,
+  ARC_MODEL_RATE_LIMITED: 429,
+  ARC_MODEL_TIMEOUT: 504,
+  ARC_CONTEXT_EXCEEDED: 422,
+  ARC_MODEL_FAILED: 502,
+  ARC_STAGE_FAILED: 502,
+  ARC_CHAPTER_OUT_OF_ORDER: 409,
 };
 
 const PROPOSAL_ID = /^ch\d{4}-p\d+$/;
@@ -174,26 +183,45 @@ export function registerArcRoutes(app: Hono, deps: ArcRouteDeps): void {
     return c.json(trace);
   }));
 
-  app.post(`${base}/chapters/:chapter/resume`, handle(async (c) => {
+  const modelFor = async (bookId: string): Promise<arc.ArcModel> => {
+    const model = deps.arcModel ? await deps.arcModel(bookId) : await arc.resolveArcModelForProject(deps.projectRoot);
+    if (!model) {
+      throw new arc.ArcError("ARC_MODEL_UNAVAILABLE", "No usable model service is configured for this project. Configure one in Studio → 模型配置, then retry.");
+    }
+    return model;
+  };
+
+  const runJob = async (c: Context, mode: "run" | "resume") => {
     const chapter = chapterParam(c);
     const bookDir = dir(c);
     const input = await body(c);
     const budget = input.budget as { maxTokens?: unknown } | undefined;
-    if (budget !== undefined && (typeof budget !== "object" || !Number.isInteger(budget.maxTokens) || (budget.maxTokens as number) < 1)) {
+    if (budget !== undefined && (typeof budget !== "object" || budget === null || !Number.isInteger(budget.maxTokens) || (budget.maxTokens as number) < 1)) {
       invalid("budget.maxTokens must be a positive integer");
     }
-    const model = deps.arcModel?.(c.req.param("id") ?? "");
-    if (!model) throw new arc.ArcError("ARC_MODEL_UNAVAILABLE", "No Arc model is configured on this Studio server; resume needs a model");
+    if (mode === "run") {
+      const existing = await arc.loadChapterJob(bookDir, chapter);
+      const truth = await arc.loadTruth(bookDir);
+      if (!existing && chapter !== truth.lastCommittedChapter + 1) {
+        throw new arc.ArcError("ARC_CHAPTER_OUT_OF_ORDER", `Next chapter to start is ${truth.lastCommittedChapter + 1}`, { chapter, nextChapter: truth.lastCommittedChapter + 1 });
+      }
+    }
+    const model = await modelFor(c.req.param("id") ?? "");
     const style = await new arc.AuthorMemory(deps.projectRoot).styleRules();
     const result = await arc.runChapterJob(
       { bookDir, model, style, ...(budget ? { budget: { maxTokens: budget.maxTokens as number } } : {}) },
-      chapter, { resumeHalted: input.resumeHalted === true },
+      chapter, { resumeHalted: mode === "resume" && input.resumeHalted === true },
     );
     if (result.job.status === "halted" && result.job.lastError?.code === "ARC_BUDGET_EXCEEDED") {
       return fail(c, "ARC_BUDGET_EXCEEDED", result.job.lastError.message, { chapter, job: result.job });
     }
     return c.json(result);
-  }));
+  };
+
+  /** Start (or continue) a chapter job with the configured model; runs until await_author / halt / error. */
+  app.post(`${base}/chapters/:chapter/run`, handle((c) => runJob(c, "run")));
+  /** Continue a halted job (explicit resumeHalted + optional larger budget). */
+  app.post(`${base}/chapters/:chapter/resume`, handle((c) => runJob(c, "resume")));
 
   app.get(`${base}/audits`, handle(async (c) => {
     const bookDir = dir(c);
