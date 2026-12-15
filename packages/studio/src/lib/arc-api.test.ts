@@ -7,6 +7,7 @@ import {
   rejectArcProposal,
   resumeArcChapter,
   undoArcProposal,
+  writeNextArcChapter,
   type ArcAuditsResponse,
   type ArcPipelineResponse,
   type ArcProposalsResponse,
@@ -416,9 +417,58 @@ describe("arc-api client & workbench mappers", () => {
     const unavail = formatArcErrorForAuthor(new ArcApiError(503, "ARC_MODEL_UNAVAILABLE", "no model"));
     expect(unavail.code).toBe("ARC_MODEL_UNAVAILABLE");
     expect(unavail.detail).toContain("模型配置");
+    expect(unavail.action).toBe("open_services");
+
+    const running = formatArcErrorForAuthor(new ArcApiError(409, "ARC_JOB_RUNNING", "already running"));
+    expect(running.code).toBe("ARC_JOB_RUNNING");
+    expect(running.title).toContain("正在运行");
 
     const limited = formatArcErrorForAuthor(new ArcApiError(429, "ARC_MODEL_RATE_LIMITED", "rate limited"));
     expect(limited.code).toBe("ARC_MODEL_RATE_LIMITED");
     expect(limited.title).toContain("限流");
+  });
+
+  it("calls POST /arc/chapters/write-next and supports both 200 sync proposal and 202 async running responses", async () => {
+    const calls: Array<{ url: string; method: string; body: unknown }> = [];
+    let mode: "sync" | "async" | "no_model" = "sync";
+    const mockFetch: typeof fetch = async (input, init) => {
+      calls.push({
+        url: String(input),
+        method: init?.method ?? "GET",
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      });
+      if (mode === "sync") {
+        return jsonResponse({
+          job: SAMPLE_LIVE_PIPELINE.chapters[1],
+          proposal: SAMPLE_LIVE_PROPOSALS.proposals[0],
+        });
+      }
+      if (mode === "async") {
+        return jsonResponse({ status: "running", chapter: 12 }, 202);
+      }
+      return jsonResponse(
+        { error: { code: "ARC_MODEL_UNAVAILABLE", message: "No Arc model configured" } },
+        503,
+      );
+    };
+
+    const syncRes = await writeNextArcChapter("fog-harbor", { budget: { maxTokens: 60000 } }, { fetchImpl: mockFetch });
+    expect(calls[0]).toEqual({
+      url: "/api/v1/books/fog-harbor/arc/chapters/write-next",
+      method: "POST",
+      body: { budget: { maxTokens: 60000 } },
+    });
+    expect(syncRes.proposal?.status).toBe("awaiting_author");
+
+    mode = "async";
+    const asyncRes = await writeNextArcChapter("fog-harbor", {}, { fetchImpl: mockFetch });
+    expect(asyncRes.status).toBe("running");
+    expect(asyncRes.chapter).toBe(12);
+
+    mode = "no_model";
+    await expect(writeNextArcChapter("fog-harbor", {}, { fetchImpl: mockFetch })).rejects.toMatchObject({
+      status: 503,
+      code: "ARC_MODEL_UNAVAILABLE",
+    });
   });
 });

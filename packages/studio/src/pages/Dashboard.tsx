@@ -14,6 +14,7 @@ import {
   rejectArcProposal,
   resumeArcChapter,
   undoArcProposal,
+  writeNextArcChapter,
   type ArcWorkbenchBundle,
   type AuthorFacingArcError,
   type CoreProposalStatus,
@@ -69,6 +70,7 @@ import {
   RefreshCw,
   Loader2,
   Play,
+  ShieldCheck,
 } from "lucide-react";
 
 interface BookSummary {
@@ -607,6 +609,45 @@ export function Dashboard({
     }
   };
 
+  const handleArcWriteNext = async () => {
+    if (!activeBookId) return;
+    setActionError(null);
+    setActionNotice(null);
+    const key = `arc-write:${activeBookId}`;
+    setActionBusyId(key);
+    try {
+      const res = await writeNextArcChapter(activeBookId);
+      const chNum = res.job?.chapter ?? res.chapter;
+      if (res.proposal?.status === "awaiting_author" || res.job?.status === "awaiting_author") {
+        setActionNotice(
+          tr(
+            `${chNum ? `第 ${chNum} 章` : "新章节"}提案已生成（未落盘），请在下方「确认提案」区审阅并确认或拒绝。`,
+            `${chNum ? `Chapter ${chNum}` : "New chapter"} proposal is ready (not committed yet). Review and approve or reject below.`,
+          ),
+        );
+      } else if (res.job?.status === "halted" || res.status === "halted") {
+        setActionNotice(
+          tr(
+            `${chNum ? `第 ${chNum} 章` : "新章节"}已暂停（预算熔断），请在管线区提高预算后继续。`,
+            `${chNum ? `Chapter ${chNum}` : "New chapter"} halted by budget cap. Raise budget in the pipeline panel to resume.`,
+          ),
+        );
+      } else {
+        setActionNotice(
+          tr(
+            `${chNum ? `第 ${chNum} 章` : "新章节"}已进入 Arc 提案管线，工作台将自动同步进度。`,
+            `${chNum ? `Chapter ${chNum}` : "New chapter"} started in the Arc proposal pipeline; progress will auto-sync.`,
+          ),
+        );
+      }
+      await refreshArcBundle(activeBookId, { silent: true });
+    } catch (e) {
+      setActionError(formatArcErrorForAuthor(e));
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
   if (loading || worksQuery.loading) {
     return (
       <div className="flex flex-col items-center justify-center py-32 space-y-4">
@@ -711,6 +752,18 @@ export function Dashboard({
               <p className="text-xs text-foreground/85 leading-relaxed">
                 {(actionError ?? arcBundle?.error)!.detail}
               </p>
+              {(actionError ?? arcBundle?.error)!.action === "open_services" && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={nav.toServices}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-foreground text-background px-3 py-1 text-xs font-medium hover:opacity-90 transition-opacity"
+                  >
+                    <Settings size={12} />
+                    <span>{tr("前往模型配置", "Open Model Config")}</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
           {actionError && (
@@ -791,6 +844,29 @@ export function Dashboard({
                 </button>
                 <button
                   type="button"
+                  data-testid="arc-write-next-btn"
+                  disabled={actionBusyId === `arc-write:${activeBook.id}`}
+                  onClick={() => void handleArcWriteNext()}
+                  title={tr(
+                    "走 Arc 管线：大纲 → 草稿 → 审计 → 修订 → 待作者确认（确认前绝不落盘）",
+                    "Arc pipeline: Outline → Draft → Audit → Revise → Await Author (never commits before approval)",
+                  )}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-4 py-2 text-xs font-semibold hover:opacity-90 transition-opacity disabled:opacity-50"
+                >
+                  {actionBusyId === `arc-write:${activeBook.id}` ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <ShieldCheck size={14} />
+                  )}
+                  <span>
+                    {actionBusyId === `arc-write:${activeBook.id}`
+                      ? tr("Arc 起草中…", "Arc Drafting…")
+                      : tr("用 Arc 写下一章（提案确认）", "Write Next with Arc (Proposal Gate)")}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="upstream-write-next-btn"
                   disabled={isWritingActiveBook}
                   onClick={async () => {
                     try {
@@ -799,10 +875,14 @@ export function Dashboard({
                       setActionError(formatArcErrorForAuthor(e));
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-4 py-2 text-xs font-semibold hover:opacity-90 transition-opacity disabled:opacity-50"
+                  title={tr(
+                    "上游 InkOS 直接写章模式：生成后直接落盘，不经 Arc 提案确认关卡",
+                    "Upstream InkOS direct write: persists immediately without the Arc proposal gate",
+                  )}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card text-foreground px-3.5 py-2 text-xs font-medium hover:bg-secondary transition-colors disabled:opacity-50"
                 >
-                  <Zap size={14} />
-                  <span>{isWritingActiveBook ? t("dash.writing") : t("dash.writeNext")}</span>
+                  <Zap size={13} />
+                  <span>{isWritingActiveBook ? t("dash.writing") : tr("直接写下一章（上游）", "Direct Write (Upstream)")}</span>
                 </button>
               </>
             )}

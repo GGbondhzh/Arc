@@ -251,6 +251,18 @@ export interface ArcResumeResponse {
   readonly proposal?: ArcProposalSummary;
 }
 
+export interface ArcWriteNextRequest {
+  readonly chapter?: number;
+  readonly budget?: { readonly maxTokens: number };
+}
+
+export interface ArcWriteNextResponse {
+  readonly status?: "running" | "awaiting_author" | "halted" | "done";
+  readonly chapter?: number;
+  readonly job?: ArcPipelineChapter;
+  readonly proposal?: ArcProposalSummary;
+}
+
 // ── Structured Error Handling ──
 
 export class ArcApiError extends Error {
@@ -296,6 +308,7 @@ export interface AuthorFacingArcError {
   readonly title: string;
   readonly detail: string;
   readonly blockingCodes?: ReadonlyArray<string>;
+  readonly action?: "open_services";
 }
 
 export function formatArcErrorForAuthor(error: unknown): AuthorFacingArcError {
@@ -372,10 +385,20 @@ export function formatArcErrorForAuthor(error: unknown): AuthorFacingArcError {
     case "ARC_MODEL_UNAVAILABLE":
       return {
         code: err.code,
-        title: tr("未配置可用模型，无法续跑管线", "No Model Configured for Pipeline Resume"),
+        title: tr("未配置可用模型，无法运行 Arc 写章/续跑", "No Model Configured for Arc Pipeline"),
         detail: tr(
-          "请先在左侧「模型配置」中配置服务商与 API Key，再点击续跑。",
-          "Configure an AI provider and API key in Model Config before resuming.",
+          "请先在左侧「模型配置」中配置服务商与 API Key，再启动 Arc 写下一章或续跑。",
+          "Configure an AI provider and API key in Model Config before running Arc write or resume.",
+        ),
+        action: "open_services",
+      };
+    case "ARC_JOB_RUNNING":
+      return {
+        code: err.code,
+        title: tr("当前书目已有正在运行的写章任务", "A Chapter Job Is Already Running"),
+        detail: tr(
+          "同一本书同一时间仅允许一个 Arc 写章任务，请等待当前管线完成或进入待确认状态。",
+          "Only one Arc chapter job can run per book at a time. Wait for the current run to finish.",
         ),
       };
     case "ARC_MODEL_RATE_LIMITED":
@@ -504,6 +527,22 @@ export function resumeArcChapter(
 ): Promise<ArcResumeResponse> {
   return arcRequest<ArcResumeResponse>(
     `${bookArcBase(bookId)}/chapters/${chapter}/resume`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+    deps,
+  );
+}
+
+export function writeNextArcChapter(
+  bookId: string,
+  body: ArcWriteNextRequest = {},
+  deps?: ArcFetchDeps,
+): Promise<ArcWriteNextResponse> {
+  return arcRequest<ArcWriteNextResponse>(
+    `${bookArcBase(bookId)}/chapters/write-next`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
