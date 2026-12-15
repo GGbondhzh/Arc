@@ -103,3 +103,16 @@
   - 新增主按钮「用 Arc 写下一章（提案确认）」（`data-testid="arc-write-next-btn"`），触发后进入管线区、静默刷新并配合 5s 自动同步展示提案供作者确认/拒绝；503 无模型配置时告警条直接附带「前往模型配置」跳转按钮。
   - 完整保留原有上游按钮「直接写下一章（上游）」（`data-testid="upstream-write-next-btn"`），两者视觉与提示文案区分清晰，不破坏上游链路。
 - **待联调点**：待 Claude 后端合并 `POST /api/v1/books/:id/arc/chapters/write-next` 路由与返回体（确认同步 200 vs 异步 202 字段、以及并发锁错误码 `ARC_JOB_RUNNING`）。
+
+
+---
+
+## 阶段 L 前端：评测 / RSI 晋级门面板
+
+- **新增客户端与单测**（`packages/studio/src/lib/arc-eval-api.ts`、`arc-eval-api.test.ts`）：
+  - 完整对接 `EVAL_PANEL_PLAN.md` 契约端点：`POST /arc/eval/run`、`GET /arc/eval/history`、`GET /arc/eval/runs/:runId`、`GET /arc/eval/regressions`、`GET /arc/eval/rsi`、`POST /arc/eval/rsi/evaluate`。
+  - 实现 `describeJudgeMode` 显式区分 `none`（仅确定性断言）/ `fake`（替身 Judge · 非 LLM）/ `llm`（LLM 语义 Judge），以及 `formatEvalError` 精准提示 `501 ARC_JUDGE_NOT_IMPLEMENTED`、`ARC_PATCH_LOCKED`、`ARC_PATCH_INVALID`。
+- **新增面板与导航**（`packages/studio/src/pages/ArcEvalPage.tsx`、`use-hash-route.ts`、`App.tsx`、`Sidebar.tsx`）：
+  - 独立二级页面 `#/arc-eval`，侧边栏「工具」区新增「评测与 RSI」胶囊入口；
+  - 完整落地四区块：顶部评测触发与 Judge 状态诚实标注（LLM Judge 置灰标注未实现）、用例明细与历史记录、回归集守卫、RSI 白名单补丁试跑与作者确认应用；
+  - 保持 Liquid Glass 功能层（浮动导航/顶栏）与 `.arc-surface-card` 内容层标准材质及可访问性不变。
