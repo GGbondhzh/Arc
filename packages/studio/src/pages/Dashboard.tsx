@@ -19,6 +19,10 @@ import {
   type CoreProposalStatus,
 } from "../lib/arc-api";
 import {
+  deriveArcPollIntervalMs,
+  mergeArcBundleRefresh,
+} from "../lib/arc-polling";
+import {
   PIPELINE_STAGES,
   classifyTruthFile,
   deriveAuditEmptyState,
@@ -293,7 +297,21 @@ export function Dashboard({
     readonly proposalId: string;
     readonly codes: ReadonlyArray<string>;
   } | null>(null);
+  const [isDocumentVisible, setIsDocumentVisible] = useState<boolean>(() =>
+    typeof document === "undefined" ? true : document.visibilityState !== "hidden",
+  );
   const errorBannerRef = useRef<HTMLDivElement>(null);
+  const arcRequestSeqRef = useRef(0);
+  const prevVisibleRef = useRef(isDocumentVisible);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVisibilityChange = () => {
+      setIsDocumentVisible(document.visibilityState !== "hidden");
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, []);
 
   useEffect(() => {
     if (actionError) {
@@ -326,25 +344,64 @@ export function Dashboard({
     [books, activeBookId],
   );
 
-  // Pull Arc contract endpoints for the active book
-  const refreshArcBundle = useCallback(async (bookId: string | null) => {
-    if (!bookId) {
-      setArcBundle(null);
-      setArcLoading(false);
-      return;
-    }
-    setArcLoading(true);
-    const bundle = await fetchArcWorkbenchBundle(bookId);
-    setArcBundle(bundle);
-    setArcLoading(false);
-  }, []);
+  // Pull Arc contract endpoints for the active book (flicker-free & race-safe)
+  const refreshArcBundle = useCallback(
+    async (bookId: string | null, options?: { readonly silent?: boolean; readonly reset?: boolean }) => {
+      const seq = ++arcRequestSeqRef.current;
+      if (!bookId) {
+        setArcBundle(null);
+        setArcLoading(false);
+        return;
+      }
+      if (options?.reset) {
+        setArcBundle(null);
+      }
+      if (!options?.silent) {
+        setArcLoading(true);
+      }
+      const next = await fetchArcWorkbenchBundle(bookId);
+      if (seq !== arcRequestSeqRef.current) return;
+      setArcBundle((prev) => (options?.reset ? next : mergeArcBundleRefresh(prev, next)));
+      if (!options?.silent) {
+        setArcLoading(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     setActionError(null);
     setActionNotice(null);
     setOverrideConfirm(null);
-    void refreshArcBundle(activeBookId);
+    void refreshArcBundle(activeBookId, { reset: true });
   }, [activeBookId, refreshArcBundle]);
+
+  const pollIntervalMs = useMemo(
+    () =>
+      deriveArcPollIntervalMs({
+        hasActiveBook: Boolean(activeBookId),
+        isDocumentVisible,
+        bundle: arcBundle,
+      }),
+    [activeBookId, isDocumentVisible, arcBundle],
+  );
+
+  useEffect(() => {
+    if (!activeBookId || pollIntervalMs === null) return;
+    const timer = window.setInterval(() => {
+      void refreshArcBundle(activeBookId, { silent: true });
+    }, pollIntervalMs);
+    return () => window.clearInterval(timer);
+  }, [activeBookId, pollIntervalMs, refreshArcBundle]);
+
+  // Immediately refresh once when returning to a visible tab with active work
+  useEffect(() => {
+    const wasHidden = !prevVisibleRef.current;
+    prevVisibleRef.current = isDocumentVisible;
+    if (wasHidden && isDocumentVisible && activeBookId && pollIntervalMs !== null) {
+      void refreshArcBundle(activeBookId, { silent: true });
+    }
+  }, [isDocumentVisible, activeBookId, pollIntervalMs, refreshArcBundle]);
 
   // Existing InkOS endpoints as real-file fallback when Arc API is not yet mounted
   const bookDetailQuery = useApi<{
@@ -380,7 +437,7 @@ export function Dashboard({
       if (activeBookId) {
         bookDetailQuery.refetch();
         truthQuery.refetch();
-        void refreshArcBundle(activeBookId);
+        void refreshArcBundle(activeBookId, { silent: true });
       }
     }
   });
@@ -473,7 +530,7 @@ export function Dashboard({
           `Proposal ${res.proposal.id} approved${res.proposal.status === "committed" ? ` and committed (r${res.truthRevision ?? ""})` : ""}.`,
         ),
       );
-      await refreshArcBundle(activeBookId);
+      await refreshArcBundle(activeBookId, { silent: true });
     } catch (e) {
       const formatted = formatArcErrorForAuthor(e);
       setActionError(formatted);
@@ -494,7 +551,7 @@ export function Dashboard({
       await rejectArcProposal(activeBookId, proposalId, {});
       setOverrideConfirm(null);
       setActionNotice(tr(`提案 ${proposalId} 已拒绝。`, `Proposal ${proposalId} rejected.`));
-      await refreshArcBundle(activeBookId);
+      await refreshArcBundle(activeBookId, { silent: true });
     } catch (e) {
       setActionError(formatArcErrorForAuthor(e));
     } finally {
@@ -515,7 +572,7 @@ export function Dashboard({
           `Proposal ${res.proposal.id} reverted to truth revision r${res.truthRevision ?? ""}.`,
         ),
       );
-      await refreshArcBundle(activeBookId);
+      await refreshArcBundle(activeBookId, { silent: true });
     } catch (e) {
       // Never swallow errors like 409 ARC_HUMAN_EDITED or ARC_REVERT_NOT_LATEST
       setActionError(formatArcErrorForAuthor(e));
@@ -542,7 +599,7 @@ export function Dashboard({
           `Chapter ${chapter} resumed with budget cap ${nextCap.toLocaleString()} tokens.`,
         ),
       );
-      await refreshArcBundle(activeBookId);
+      await refreshArcBundle(activeBookId, { silent: true });
     } catch (e) {
       setActionError(formatArcErrorForAuthor(e));
     } finally {
@@ -702,6 +759,15 @@ export function Dashboard({
               <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${dataSourceBadge.className}`}>
                 {dataSourceBadge.label}
               </span>
+              {pollIntervalMs !== null && (
+                <span
+                  data-testid="arc-auto-poll-badge"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>{tr(`自动同步 ${pollIntervalMs / 1000}s`, `Auto-sync ${pollIntervalMs / 1000}s`)}</span>
+                </span>
+              )}
             </div>
             <p className="text-sm text-muted-foreground">
               {tr(

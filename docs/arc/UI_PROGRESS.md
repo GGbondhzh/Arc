@@ -76,3 +76,17 @@
   - `passed_clean`（已接入 Arc 审计 · 全部通过无冲突，附已审章数）
 - **文案与错误码顺手清理**：确认工作台已无残留「示例/占位」字样；在 `arc-api.ts` 补齐 `503 ARC_MODEL_UNAVAILABLE` 与 `429 ARC_MODEL_RATE_LIMITED` 作者友好提示。
 - **验证**：Studio `typecheck`、`build`（client + server）全过；`vitest` 4 文件 20/20 通过。
+
+
+---
+
+## 阶段 G 前端：工作台自动刷新（无闪烁 + 可见性感知 + 错误保留）
+
+- **新增纯函数模块**（`packages/studio/src/lib/arc-polling.ts`）：
+  - `deriveArcPollIntervalMs`：管线有 `running` / `halted` / `awaiting_author` 或提案有非终态（`draft`/`audited`/`awaiting_author`/`confirmed`）时每 `5s` 自动轮询；全部空闲或无活动书目或未接入时停止轮询；`document.visibilityState === "hidden"` 时立即暂停。
+  - `mergeArcBundleRefresh`：已有 `live` 数据时遇到刷新失败（`mode: "error"`）保留旧的 `truth` / `pipeline` / `audits` / `proposals`，仅挂上 `error` 告警，绝不清空界面成空状态。
+- **接入 Dashboard**（`packages/studio/src/pages/Dashboard.tsx`）：
+  - 监听 `visibilitychange` 暂停/恢复轮询，切回前台时立即静默刷新一次；
+  - `refreshArcBundle` 支持 `silent: true`（后台轮询与 `approve/reject/undo/resume` 后无闪烁增量更新）与 `arcRequestSeqRef` 竞态保护；
+  - 活跃轮询时顶部轻量展示 `自动同步 5s` 胶囊。
+- **单元测试**（`packages/studio/src/lib/arc-polling.test.ts`）：覆盖活跃轮询、空闲停止、页面不可见暂停、无书/非 live 不轮询、错误保留旧数据与恢复清错。
