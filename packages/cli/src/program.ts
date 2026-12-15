@@ -30,6 +30,7 @@ import { createInteractCommand, type InteractCommandHooks } from "./commands/int
 import { createTuiCommand } from "./commands/tui.js";
 import { launchTui } from "./tui/app.js";
 import { workCommand } from "./commands/work.js";
+import { arcCommand } from "./commands/arc.js";
 
 const require = createRequire(import.meta.url);
 const { version } = require("../package.json") as { version: string };
@@ -46,7 +47,7 @@ export function createProgram(hooks: ProgramHooks = {}): Command {
 
   program
     .name("inkos")
-    .description("InkOS — Multi-agent novel production system")
+    .description("Arc (fork of InkOS) — author-governed story agent")
     .version(version)
     .enablePositionalOptions()
     .option("--service <service>", "Override LLM service for this CLI run")
@@ -88,6 +89,7 @@ export function createProgram(hooks: ProgramHooks = {}): Command {
   program.addCommand(shortCommand);
   program.addCommand(forecastCommand);
   program.addCommand(translateCommand);
+  program.addCommand(arcCommand);
   program.addCommand(createStudioCommand({
     launchStudio: hooks.launchStudio,
     recentProjectPath: hooks.studioRecentProjectPath,

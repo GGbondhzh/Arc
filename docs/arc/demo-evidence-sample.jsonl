@@ -1,0 +1,14 @@
+{"at":"2026-12-15T17:20:48.912Z","kind":"audit_intercepted","chapter":1,"proposalId":"ch0001-p1","revisions":1}
+{"at":"2026-12-15T17:20:48.912Z","kind":"awaiting_author","chapter":1,"proposalId":"ch0001-p1","status":"awaiting_author","chapterFileExists":false}
+{"at":"2026-12-15T17:20:48.915Z","kind":"committed","chapter":1,"proposalId":"ch0001-p1","truthRevision":1,"chapterHash":"524e26b6a1c38c4507de2def1972161cd6b590051da7b83de597556fd7b65680"}
+{"at":"2026-12-15T17:20:48.917Z","kind":"awaiting_author","chapter":2,"proposalId":"ch0002-p1","status":"awaiting_author","chapterFileExists":false}
+{"at":"2026-12-15T17:20:48.920Z","kind":"committed","chapter":2,"proposalId":"ch0002-p1","truthRevision":2,"chapterHash":"7343a16d8afaa376324eb3b01f17f975cf209cad07fca343ba294c5bb51bd637"}
+{"at":"2026-12-15T17:20:48.920Z","kind":"reverted","chapter":2,"proposalId":"ch0002-p1","truthRevisionBefore":2,"truthRevisionAfter":1}
+{"at":"2026-12-15T17:20:48.922Z","kind":"awaiting_author","chapter":2,"proposalId":"ch0002-p2","status":"awaiting_author","chapterFileExists":false}
+{"at":"2026-12-15T17:20:48.925Z","kind":"committed","chapter":2,"proposalId":"ch0002-p2","truthRevision":2,"chapterHash":"7343a16d8afaa376324eb3b01f17f975cf209cad07fca343ba294c5bb51bd637"}
+{"at":"2026-12-15T17:20:48.926Z","kind":"awaiting_author","chapter":3,"proposalId":"ch0003-p1","status":"awaiting_author","chapterFileExists":false}
+{"at":"2026-12-15T17:20:48.929Z","kind":"committed","chapter":3,"proposalId":"ch0003-p1","truthRevision":3,"chapterHash":"5488fe07fce23d457250fd97daf10f6f73ec949a303c37e41142f0ed0157bb83"}
+{"at":"2026-12-15T17:20:48.929Z","kind":"revert_blocked","chapter":3,"proposalId":"ch0003-p1","code":"ARC_HUMAN_EDITED","details":{"expectedHash":"5488fe07fce23d457250fd97daf10f6f73ec949a303c37e41142f0ed0157bb83","actualHash":"bf85344164be378dddc41a3f90f2bae2e50eb7ee052f07d04d6dce985efbb7a6"}}
+{"at":"2026-12-15T17:20:48.929Z","kind":"trace","chapter":1,"tokens":{"input":3600,"output":2400,"total":6000},"modelCalls":3,"toolCalls":6,"auditCount":2,"revisionCount":1,"durationMs":7}
+{"at":"2026-12-15T17:20:48.929Z","kind":"trace","chapter":2,"tokens":{"input":4800,"output":3200,"total":8000},"modelCalls":4,"toolCalls":8,"auditCount":2,"revisionCount":0,"durationMs":10}
+{"at":"2026-12-15T17:20:48.929Z","kind":"trace","chapter":3,"tokens":{"input":2400,"output":1600,"total":4000},"modelCalls":2,"toolCalls":4,"auditCount":1,"revisionCount":0,"durationMs":4}

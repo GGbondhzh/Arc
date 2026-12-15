@@ -1,3 +1,35 @@
+# Arc
+
+> **Arc 是 [InkOS](https://github.com/Narcooo/inkos)（作者 Narcooo 及贡献者，AGPL-3.0-only）的魔改分支。**
+> 上游版权、`LICENSE`（GNU AGPL v3）与署名完整保留；Arc 的修改同样以 AGPL-3.0-only 发布。
+> 下方“上游 InkOS 原始说明”是上游 README 原文，描述的是 InkOS 已有能力，**不是 Arc 的贡献**。
+
+**铁律：真相文件拥有事实，Agent 拥有推理，作者拥有最终决策。**
+
+## Arc 在上游基础上新增了什么
+
+全部新增代码位于 `packages/core/src/arc/`，CLI 入口为 `packages/cli/src/commands/arc.ts`。架构映射与边界说明见 [`docs/arc/ARCHITECTURE_MAPPING.md`](docs/arc/ARCHITECTURE_MAPPING.md)。
+
+- 故事真相文件（角色 / 设定 / 秘密 / 伏笔 / 时间线，实体级版本号）与作者偏好记忆分离存储
+- 世界观设定引用记录 `settingId + version`，设定变更后旧引用判为失效
+- 工具三级：只读 / 提案 / 确认落盘；落盘函数自己从磁盘核验“作者已确认”的提案
+- HITL 提案状态机：draft → audited → awaiting_author → confirmed → committed（或 rejected / reverted），提交前快照，人工改过的章节阻断撤销
+- 章节长任务状态机：大纲 → 草稿 → 审计 ⇄ 修订 → 等作者 → 落盘 → 状态更新，每步持久化，可中断续跑
+- 四维确定性审计（人设 / 伏笔 / 时间线 / 文风），带严重度和证据
+- 一致性评测集 + 可注入的 Judge + 回归集 + 受限补丁晋级门（最小 RSI）
+- 每章 trace（工具调用、token、耗时、审计 / 修订次数）与单章 token 预算熔断
+
+```bash
+pnpm install --frozen-lockfile && pnpm build
+pnpm arc:test     # Arc 单测
+pnpm arc:eval     # 一致性评测集
+pnpm arc:demo     # 3 章示例闭环（scripted fake 模型，不需要 API Key）
+```
+
+---
+
+## 上游 InkOS 原始说明
+
 <p align="center">
   <img src="assets/logo.svg" width="120" height="120" alt="InkOS Logo">
   <img src="assets/inkos-text.svg" width="240" height="65" alt="InkOS">

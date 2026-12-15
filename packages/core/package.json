@@ -1,7 +1,7 @@
 {
   "name": "@actalk/inkos-core",
   "version": "2.0.0",
-  "description": "InkOS pi-agent production harness for story creation, governed context, retrieval, review, and interactive worlds",
+  "description": "Arc core (fork of InkOS by Narcooo): story truth, proposals, audit and eval loop on the InkOS pi-agent harness",
   "keywords": [
     "story-creation-ai-agent",
     "story-agent",

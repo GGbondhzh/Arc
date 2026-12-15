@@ -1,0 +1,22 @@
+// Arc core loop (Arc fork of InkOS). See docs/arc/ARCHITECTURE_MAPPING.md.
+export { ArcError, hashValue, stableStringify } from "./hash.js";
+export { arcPaths } from "./paths.js";
+export {
+  type Character, type Setting, type Secret, type Hook, type TimelineEvent, type StoryTruth, type TruthOp,
+  StoryTruthSchema, TruthOpSchema, emptyTruth, initTruth, loadTruth, applyTruthOps, truthHash, persistTruth,
+} from "./truth.js";
+export { type Preference, type StyleRules, AuthorMemory, styleRulesFrom } from "./author-memory.js";
+export { type SettingCitation, type CitationStatus, citeSetting, citationStatus, staleCitations, searchSettings } from "./citation.js";
+export {
+  type AuditDimension, type AuditSeverity, type AuditIssue, type AuditReport, type ChapterDraft, type DraftClaims,
+  type AuditConfig, type SemanticReviewer, DEFAULT_AUDIT_CONFIG, auditDraftDeterministic, runAudit, blockingIssues,
+} from "./audit.js";
+export { type ProposalStatus, type Actor, type ChapterProposal, ProposalStore, canTransition, renderChapter } from "./proposal.js";
+export { type ArcToolTier, tierForAction, listArcTools, toolsForCaller, invokeArcTool } from "./tools.js";
+export { type ChapterTrace, type ChapterBudget, type TokenUsage, ChapterTracer, ArcBudgetExceeded, loadChapterTrace } from "./trace.js";
+export { type ArcModel, type ArcModelContext, type ScriptedChapter, ScriptedArcModel } from "./model.js";
+export { type ChapterStage, type ChapterJob, type ChapterJobDeps, runChapterJob, decideChapter, loadChapterJob } from "./chapter-job.js";
+export { type ConsistencyCase, consistencyCases, sampleTruth } from "./eval/cases.js";
+export { type ArcJudge, type JudgeVerdict, type EvalRun, runConsistencyEval, recordRegressions, loadRegressionSet, fakeJudge } from "./eval/consistency.js";
+export { type ArcTunableConfig, type ArcPatch, type PromotionDecision, DEFAULT_TUNABLE_CONFIG, applyPatch, evaluatePatch } from "./eval/rsi.js";
+export { type DemoSummary, runArcDemo } from "./demo.js";

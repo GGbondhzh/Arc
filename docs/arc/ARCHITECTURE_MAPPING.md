@@ -1,6 +1,6 @@
 # Arc 架构映射：CRM 方法论 → InkOS 写作场景
 
-> 状态：阶段 A（只做盘点与映射）。日期：2026-12-16。分支：`arc/core`。
+> 状态：阶段 A 映射 + 阶段 B 核心闭环已落地（见文末“阶段 B 落地状态”）。日期：2026-12-16。分支：`arc/core`。
 > 基线：上游 InkOS `master@9a46f831`（https://github.com/Narcooo/inkos，AGPL-3.0-only）。
 >
 > **署名与边界**：Arc 是 InkOS 的魔改分支，上游版权与 AGPL-3.0 许可证原样保留（见仓库根 `LICENSE`）。
@@ -133,3 +133,30 @@ CRM 对照源（只读）：`~/Downloads/AiNativeCrm-main`，关键位置 `lib/a
 | 9 | Trace/预算 | `llm/agent-trajectory.ts`, `llm/text-call-evidence.ts` | 无预算熔断 | `arc/budget.ts` |
 
 所有 Arc 新代码集中在 `packages/core/src/arc/`，便于与上游代码划清边界、便于后续 rebase 上游。
+
+---
+
+## 阶段 B 落地状态（2026-12-16）
+
+实现方式：**在 core 内新增独立 `arc` 模块**，没有改动上游 `pipeline/runner.ts`。原因：上游管线写完即落盘、阶段不持久化，若直接改，作者确认闸门会和大量既有 flow 测试耦合。Arc 闭环先独立成型，再逐步接入。
+
+| # | 项 | 已实现文件 | 测试 |
+|---|---|---|---|
+| 1 | 真相文件唯一事实源 + 版本；作者偏好分离 | `arc/truth.ts`（实体 version + 文件 revision，`persistTruth` 守卫）、`arc/author-memory.ts`（`<project>/arc-author/`，candidate/confirmed/rejected） | `arc-truth.test.ts` |
+| 2 | 设定引用带版本失效 | `arc/citation.ts` | `arc-truth.test.ts` |
+| 3 | 工具三级 + 防绕过 | `arc/tools.ts`（`tierForAction` 映射上游 `ActionRisk`）；`persistTruth` 从磁盘核验已确认提案 | `arc-proposal.test.ts`、`arc-truth.test.ts` |
+| 4 | HITL 提案状态机 + 快照 + 人工已改阻断 | `arc/proposal.ts` | `arc-proposal.test.ts` |
+| 5 | 章节长任务状态机，可续跑 | `arc/chapter-job.ts` | `arc-chapter-job.test.ts` |
+| 6 | 四维审计 | `arc/audit.ts`（确定性断言 + 可注入 reviewer） | `arc-eval.test.ts` |
+| 7 | 双层评测 + 最小 RSI | `arc/eval/cases.ts`（13 例）、`arc/eval/consistency.ts`、`arc/eval/rsi.ts` | `arc-eval.test.ts` |
+| 8 | Trace / 预算熔断 | `arc/trace.ts` | `arc-chapter-job.test.ts` |
+| 9 | 演示 | `arc/demo.ts`、`packages/cli/src/commands/arc.ts`（`inkos arc demo` / `inkos arc eval`） | `arc-chapter-job.test.ts` |
+
+接入点：`packages/core/src/index.ts` 导出 `arc` 命名空间；CLI `program.ts` 注册 `arc` 子命令；根 `package.json` 加 `arc:test` / `arc:eval` / `arc:demo`。
+
+**尚未做（不要写成已实现）：**
+- 真实 LLM 适配器：目前只有 `ArcModel` 接口 + `ScriptedArcModel`（fake），还没包装 `llm/provider.ts`。
+- 没有接入上游 `runner.ts` / Studio / Agent 工具表；上游 InkOS 管线仍按原逻辑运行。
+- 草稿的结构化声明（`DraftClaims`）在生产环境需要模型抽取，目前由脚本提供；文本断言只覆盖“行首角色说出秘密关键词”这一种模式。
+- LLM Judge 只有接口和确定性 fake judge；RSI 只有晋级门，没有自动生成补丁。
+- trace 在撤销后重跑时会累计（第 2 章 8000 token = 两次运行之和）。

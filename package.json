@@ -2,7 +2,7 @@
   "name": "inkos",
   "version": "2.0.0",
   "private": true,
-  "description": "Story Creation AI Agent for novels, short fiction, scripts, interactive worlds, and multilingual translation",
+  "description": "Arc — author-governed story agent (fork of InkOS by Narcooo, AGPL-3.0-only)",
   "keywords": [
     "story-creation-ai-agent",
     "story-agent",
@@ -32,7 +32,10 @@
     "typecheck": "pnpm -r typecheck",
     "audit:semantic-patterns": "node scripts/audit-semantic-patterns.mjs",
     "verify:publish-manifests": "node scripts/verify-no-workspace-protocol.mjs packages/core packages/cli packages/studio",
-    "release": "pnpm build && pnpm test"
+    "release": "pnpm build && pnpm test",
+    "arc:test": "pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/arc-",
+    "arc:eval": "node packages/cli/dist/index.js arc eval --fake-judge",
+    "arc:demo": "node packages/cli/dist/index.js arc demo --dir arc-demo-output/run-$(date +%s)"
   },
   "engines": {
     "node": ">=22.16.0",
