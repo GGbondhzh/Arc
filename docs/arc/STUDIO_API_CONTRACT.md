@@ -526,7 +526,7 @@
 | 10 | 错误码 | 映射表按 §1.3 实现。另外新增 `ARC_TRACE_MISSING` 404、`ARC_MODEL_UNAVAILABLE` 503、`ARC_INVALID_REQUEST` 400；表里没有的 ArcError（如 `ARC_TRUTH_INVALID_OP`）返回 422。HTTP 调用方实际收不到 `ARC_ACTOR_FORBIDDEN`，因为服务端总是以 author 身份调用。 |
 | 11 | STALE / NOT_LATEST 的 details | core 已补：`ARC_PROPOSAL_STALE` 带 `{ baseRevision, currentRevision }`；`ARC_REVERT_NOT_LATEST` 带 `{ currentRevision, expectedRevision }`。 |
 | 12 | 提案详情 | 返回完整 `ChapterProposal`（含 `text / claims / citations / audit`），再合并上视图字段（`isStale / truthDiffPreview / revertEligibility / wordCount / auditSummary`）。 |
-| 13 | SSE 事件 | **未实现**。前端在操作后自行 refetch。 |
+| 13 | SSE 事件 | 服务端 **未实现**。前端（agy，`lib/arc-polling.ts`）用可见性感知的轮询自动刷新，操作后也会主动 refetch。 |
 | 14 | 初始化 / 生成章节入口 | **未实现**（契约也没有定义）。真相文件由 core `initTruth` 播种，章节由 `runChapterJob` 生成；前端联调可以用 `inkos arc demo --dir <空目录>` 生成数据，再用该目录作为 Studio 项目根。 |
 
 ### 5.1 阶段 F 增补（真实模型适配器）

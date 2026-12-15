@@ -259,11 +259,11 @@ draft → audited → awaiting_author → confirmed → committed → reverted
 
 先说清已完成什么，再主动讲边界：
 
-- 已完成：核心闭环和真实模型适配器（core 39 个 Arc 单测，适配器用 mock 的上游客户端）；Studio API（11 个 API 测试，含 run 端点、503、限流 429）；前端真数据接入；13/13 评测样例；3 章演示能在 Studio 里看到真数据；全仓 build / typecheck / test 通过（core 858、studio 328、cli 88）。
+- 已完成：核心闭环和真实模型适配器（core 39 个 Arc 单测，适配器用 mock 的上游客户端）；Studio API（11 个 API 测试，含 run 端点、503、限流 429）；前端真数据接入；13/13 评测样例；3 章演示能在 Studio 里看到真数据；前端自动刷新（轮询）；全仓 build / typecheck / test 通过（core 858、studio 339、cli 88）。
 - **未实现**：
   - 用真实密钥冒烟（适配器已实现，未测）；
-  - 接入上游 runner（Studio 的 “写下一章” 仍走上游管线）；
-  - SSE 推送；
+  - 接入上游 runner（Studio 的 “写下一章” 仍走上游管线；接入计划已写，未实施）；
+  - 服务端 SSE 推送（前端目前靠轮询自动刷新）；
   - LLM Judge reviewer 实现；
   - 自动补丁生成；
   - 分布式锁。

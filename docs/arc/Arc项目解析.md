@@ -56,7 +56,7 @@ Arc 是在开源项目 **InkOS**（Narcooo，AGPL-3.0-only）上魔改出来的�
 | Arc Studio API（10 个端点，见 §4.1） | `packages/studio/src/api/arc-routes.ts`（在 `server.ts` 注册）；core 只读投影 `arc/inspect.ts` |
 | Studio 工作台 Liquid Glass 重塑，接入真数据（agy） | `packages/studio/src/pages/Dashboard.tsx`、`components/workbench/ArcWorkbenchData.ts`、`lib/arc-api.ts`、`components/AboutArcDialog.tsx`、`index.css` |
 
-规模：`arc/` 约 2k 行 TS（含 index）。Arc 相关测试：core 5 个文件 39 个用例（含适配器 9 个，用 mock 的上游客户端），Studio API 11 个用例（`packages/studio/src/__tests__/arc-api.test.ts`），前端 API 客户端 6 个用例（`packages/studio/src/lib/arc-api.test.ts`，agy 写）。
+规模：`arc/` 约 2k 行 TS（含 index）。Arc 相关测试：core 5 个文件 39 个用例（含适配器 9 个，用 mock 的上游客户端），Studio API 11 个用例（`packages/studio/src/__tests__/arc-api.test.ts`），前端 API 客户端 9 个用例（`packages/studio/src/lib/arc-api.test.ts`）+ 自动刷新 8 个用例（`packages/studio/src/lib/arc-polling.test.ts`），前端两项由 agy 编写。
 
 ---
 
@@ -82,7 +82,7 @@ flowchart TB
     Eval["eval/<br/>13 例 + Judge + 回归集 + RSI 晋级门"]
   end
 
-  Upstream["上游 InkOS 管线 runner.ts<br/>（未接入 Arc 闭环）"]
+  Upstream["上游 InkOS 管线 runner.ts<br/>（未接入 Arc 闭环；接入计划见 RUNNER_INTEGRATION_PLAN.md）"]
 
   CLI --> Job
   Studio -->|/api/v1/books/:id/arc/*<br/>arc-routes.ts| Proposal
@@ -191,7 +191,7 @@ INKOS_STUDIO_PORT=4580 node packages/studio/dist/api/index.js "$PWD/arc-demo-out
 阶段 E 合并后实测（2026-12-16）：
 
 - build / typecheck / test 退出码均为 0
-- test（阶段 F）：core 149 文件 / 858 用例，studio 50 / 328，cli 24 / 88
+- test（阶段 I 合并后）：core 149 文件 / 858 用例，studio 51 / 339，cli 24 / 88
 - arc:eval：13/13
 - arc:demo：
   - 第 1–3 章落盘
@@ -212,8 +212,8 @@ INKOS_STUDIO_PORT=4580 node packages/studio/dist/api/index.js "$PWD/arc-demo-out
 ## 6. 未完成（如实）
 
 - **真实模型适配器已实现，但没有用真实密钥冒烟**：`arc/llm-adapter.ts` 只用 mock 的上游客户端测过。用户需要先在 Studio「模型配置」（或 inkos.json + secrets / 环境变量）里本地配置模型服务，Studio 的 run / resume 和 CLI 的 `arc chapter --real-model` 才会真正调用模型。没有配置时明确返回 503 `ARC_MODEL_UNAVAILABLE`。真实模型下的成本、耗时、抽取成功率、拦截率都是 XX（未测）。
-- **接入上游管线**：Arc 闭环没有接入 `pipeline/runner.ts` 和 Agent 工具表。Studio 的 “写下一章” 仍然走上游管线，不会产生 Arc 提案；Arc 章节目前只能用 core / CLI（`runChapterJob`、`arc demo`）生成。
-- **Studio API 已接**（阶段 D/E）：工作台的管线、真相、审计、提案读的是真数据，确认 / 拒绝 / 撤销调用真实端点。还没做：SSE 推送（前端操作后自己刷新）、续跑需要的模型注入（没有模型时返回 503）。
+- **接入上游管线**：Arc 闭环没有接入 `pipeline/runner.ts` 和 Agent 工具表。Studio 的 “写下一章” 仍然走上游管线，不会产生 Arc 提案；Arc 章节目前只能通过 core / CLI（`runChapterJob`、`arc demo`、`arc chapter`）或 Studio 的 `POST .../arc/chapters/:n/run` 生成。agy 已经写了接入计划 `docs/arc/RUNNER_INTEGRATION_PLAN.md`（结论：不改上游 `writeNextChapter` 默认直接落盘的行为，另加一条走作者确认关卡的路径），**未实施**。
+- **Studio API 已接**（阶段 D/E）：工作台的管线、真相、审计、提案读的是真数据，确认 / 拒绝 / 撤销调用真实端点。前端已加自动刷新（agy，`lib/arc-polling.ts`：轮询，页面不可见时暂停，刷新时不闪烁）。还没做：服务端 SSE 推送；没有配置模型时 run / resume 返回 503。
 - **claims 抽取**：适配器已实现 “正文 → 低温度 JSON 抽取 → zod 校验 → 1 次修复重试”。两次都失败时草稿带 `extractionError`，审计报 blocker `extraction_failed`，不会自动落盘。抽取质量 XX（未测）。文本断言仍只覆盖 “行首角色说出秘密关键词” 一种模式。
 - **LLM Judge reviewer**：计划里的 `createInkOSJudgeReviewer` 没有做（可选项）。
 - **评审与 RSI**：Judge 只有接口和确定性 fake；RSI 只有晋级门，没有自动生成补丁。

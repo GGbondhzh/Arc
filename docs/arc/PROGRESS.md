@@ -37,4 +37,4 @@
 ## 阶段 I（合并 + 验收）检查点
 - [x] I1 合并 arc/ui-liquid-glass（fc881999 前端误导小修、57dd8630 自动刷新、0dd8ca3c runner 计划）→ merge `8fb373bb`，无冲突；MODEL_ADAPTER_PLAN 阶段 F 已合并过，没有重复
 - [x] I2 验收：install / build / typecheck / test 全部通过（core 149 / 858，studio 51 / 339，cli 24 / 88）；arc:eval 13/13；arc:demo 3 章通过。Studio Arc 相关：API 11 + arc-api 9 + arc-polling 8
-- [ ] I3 文档 / 桌面同步
+- [x] I3 三篇文档、契约 #13、进度已更新：自动刷新已做（轮询）、runner 计划已写但未实施、真实模型适配器已接但未用真实密钥测；桌面已同步
