@@ -13,6 +13,6 @@
 
 ## 阶段 D（Studio API 接 Arc）检查点
 - [x] D1 core：`arc/inspect.ts`（listChapterJobs / previewTruthOpsDiff / checkRevertEligibility / draftWordCount）；`continueAfterAuthorDecision` + `NO_MODEL`（作者决策后无模型推进 job）；STALE / NOT_LATEST 错误补 details
-- [ ] D2 studio：`packages/studio/src/api/arc-routes.ts` 端点 + 在 server.ts 注册
+- [x] D2 studio：`packages/studio/src/api/arc-routes.ts` 端点 + 在 server.ts 注册（`registerArcRoutes`，`createStudioServer` 的 overrides 可注入 `arcModel`）；studio typecheck 通过（需要先 build core，因为 studio 读的是 core/dist）
 - [ ] D3 API 测试 `packages/studio/src/__tests__/arc-api.test.ts`
 - [ ] D4 契约文档修正注明

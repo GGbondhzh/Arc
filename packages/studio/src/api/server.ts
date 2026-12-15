@@ -168,6 +168,7 @@ import { summarizeToolResult } from "../shared/tool-result.js";
 import { access, mkdir, readFile, readdir, rename, rm, stat, lstat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isSafeBookId } from "./safety.js";
+import { registerArcRoutes, type ArcRouteDeps } from "./arc-routes.js";
 import { ApiError } from "./errors.js";
 import { buildStudioBookConfig, normalizeStudioPlatform } from "./book-create.js";
 import {
@@ -2481,7 +2482,7 @@ async function probeServiceCapabilities(args: {
 
 // --- Server factory ---
 
-export function createStudioServer(initialConfig: ProjectConfig, root: string, overrides: { readonly nodeImageGenerator?: NodeImageDeps; readonly hostname?: string; readonly allowedOrigins?: readonly string[] } = {}) {
+export function createStudioServer(initialConfig: ProjectConfig, root: string, overrides: { readonly nodeImageGenerator?: NodeImageDeps; readonly hostname?: string; readonly allowedOrigins?: readonly string[]; readonly arcModel?: ArcRouteDeps["arcModel"] } = {}) {
   const app = new Hono();
   const state = new StateManager(root);
   const recoveryStore = new CreativeEpisodeStore(join(root, ".inkos", "harness.sqlite"));
@@ -4182,6 +4183,9 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
   });
 
   // --- Truth files browser ---
+
+  // Arc core loop endpoints (docs/arc/STUDIO_API_CONTRACT.md)
+  registerArcRoutes(app, { bookDir: (bookId) => state.bookDir(bookId), projectRoot: root, ...(overrides.arcModel ? { arcModel: overrides.arcModel } : {}) });
 
   app.get("/api/v1/books/:id/truth", async (c) => {
     const id = c.req.param("id");
