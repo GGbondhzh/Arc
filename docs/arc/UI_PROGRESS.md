@@ -116,3 +116,15 @@
   - 独立二级页面 `#/arc-eval`，侧边栏「工具」区新增「评测与 RSI」胶囊入口；
   - 完整落地四区块：顶部评测触发与 Judge 状态诚实标注（LLM Judge 置灰标注未实现）、用例明细与历史记录、回归集守卫、RSI 白名单补丁试跑与作者确认应用；
   - 保持 Liquid Glass 功能层（浮动导航/顶栏）与 `.arc-surface-card` 内容层标准材质及可访问性不变。
+
+
+---
+
+## 阶段 N 前端：SSE 客户端与断线自动回退轮询
+
+- **新增 Arc SSE 订阅模块**（`packages/studio/src/lib/arc-sse.ts`、`arc-sse.test.ts`）：
+  - `subscribeArcEvents` 封装 `EventSource` 订阅（支持具名事件 `arc:job:updated` / `arc:proposal:updated` / `arc:truth:updated` / `arc:eval:updated` / `arc:change` / `write:*` 与 unnamed `message` JSON 帧），并通过 `isArcEventForBook` 按 `activeBookId` 精准过滤。
+  - 在 `packages/studio/src/hooks/use-sse.ts` 同步补充 `STUDIO_SSE_EVENTS` 的 `arc:*` 事件名。
+- **断线自动回退轮询**（`packages/studio/src/lib/arc-polling.ts`、`Dashboard.tsx`）：
+  - `deriveArcPollIntervalMs` 新增 `sseConnected` 参数：SSE 连接时暂停 5s 定时轮询、仅靠推送即时无闪烁刷新；SSE 断线或不可用时自动无缝回退 5s 定时轮询，且页面切后台（`visibilitychange`）仍暂停连接与轮询。
+  - 顶部状态徽章带 `aria-live="polite"` 明确区分「SSE 实时同步」与「断线回退 · 5s 轮询」。

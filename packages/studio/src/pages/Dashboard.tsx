@@ -24,6 +24,10 @@ import {
   mergeArcBundleRefresh,
 } from "../lib/arc-polling";
 import {
+  subscribeArcEvents,
+  type ArcSSEStatus,
+} from "../lib/arc-sse";
+import {
   PIPELINE_STAGES,
   classifyTruthFile,
   deriveAuditEmptyState,
@@ -302,6 +306,7 @@ export function Dashboard({
   const [isDocumentVisible, setIsDocumentVisible] = useState<boolean>(() =>
     typeof document === "undefined" ? true : document.visibilityState !== "hidden",
   );
+  const [arcSseStatus, setArcSseStatus] = useState<ArcSSEStatus>("disconnected");
   const errorBannerRef = useRef<HTMLDivElement>(null);
   const arcRequestSeqRef = useRef(0);
   const prevVisibleRef = useRef(isDocumentVisible);
@@ -378,14 +383,30 @@ export function Dashboard({
     void refreshArcBundle(activeBookId, { reset: true });
   }, [activeBookId, refreshArcBundle]);
 
+  // Subscribe to Arc SSE status-change stream; automatically falls back to polling on disconnect
+  useEffect(() => {
+    if (!activeBookId || !isDocumentVisible) {
+      setArcSseStatus("disconnected");
+      return;
+    }
+    return subscribeArcEvents({
+      activeBookId,
+      onStatusChange: setArcSseStatus,
+      onEvent: () => {
+        void refreshArcBundle(activeBookId, { silent: true });
+      },
+    });
+  }, [activeBookId, isDocumentVisible, refreshArcBundle]);
+
   const pollIntervalMs = useMemo(
     () =>
       deriveArcPollIntervalMs({
         hasActiveBook: Boolean(activeBookId),
         isDocumentVisible,
         bundle: arcBundle,
+        sseConnected: arcSseStatus === "connected",
       }),
-    [activeBookId, isDocumentVisible, arcBundle],
+    [activeBookId, isDocumentVisible, arcBundle, arcSseStatus],
   );
 
   useEffect(() => {
@@ -812,13 +833,29 @@ export function Dashboard({
               <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${dataSourceBadge.className}`}>
                 {dataSourceBadge.label}
               </span>
+              {activeBook && arcSseStatus === "connected" && (
+                <span
+                  data-testid="arc-sse-live-badge"
+                  aria-live="polite"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  <span>{tr("SSE 实时同步", "SSE Live Sync")}</span>
+                </span>
+              )}
               {pollIntervalMs !== null && (
                 <span
                   data-testid="arc-auto-poll-badge"
+                  aria-live="polite"
                   className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
                 >
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>{tr(`自动同步 ${pollIntervalMs / 1000}s`, `Auto-sync ${pollIntervalMs / 1000}s`)}</span>
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+                  <span>
+                    {tr(
+                      `断线回退 · ${pollIntervalMs / 1000}s 轮询`,
+                      `Fallback · ${pollIntervalMs / 1000}s poll`,
+                    )}
+                  </span>
                 </span>
               )}
             </div>

@@ -8,6 +8,8 @@ const ACTIVE_PROPOSAL_STATUSES = new Set(["draft", "audited", "awaiting_author",
 /**
  * Determine whether the Arc workbench should poll and at what interval.
  *  - Pauses immediately when the page is hidden (`!isDocumentVisible`).
+ *  - Pauses polling when SSE is connected (`sseConnected === true`), relying on
+ *    push events; automatically falls back to 5s polling when SSE disconnects.
  *  - Polls every 5s when any chapter job is running/halted/awaiting_author
  *    or any proposal is non-terminal (draft/audited/awaiting_author/confirmed).
  *  - Stops polling (`null`) when idle, uninitialized, or no book is active.
@@ -16,8 +18,10 @@ export function deriveArcPollIntervalMs(params: {
   readonly hasActiveBook: boolean;
   readonly isDocumentVisible: boolean;
   readonly bundle: ArcWorkbenchBundle | null;
+  readonly sseConnected?: boolean;
 }): number | null {
   if (!params.hasActiveBook || !params.isDocumentVisible) return null;
+  if (params.sseConnected) return null;
   const { bundle } = params;
   if (!bundle || bundle.mode !== "live") return null;
 
