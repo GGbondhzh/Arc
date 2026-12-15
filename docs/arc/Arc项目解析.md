@@ -1,0 +1,202 @@
+# Arc 项目解析
+
+> 结构参考《crm项目解析》（全栈视角 → Agent 架构视角 → 如何介绍），内容全部基于 `arc/core` 合并后实际代码（merge `d377e3a5`）。
+> 没有实现或没有测过的内容一律标注为 **未实现** 或 **XX（未测）**。
+
+---
+
+## 0. 一句话定位
+
+Arc 是在开源项目 **InkOS**（Narcooo，AGPL-3.0-only）上魔改出来的长篇写作 Agent。它借用 AI Native CRM 的治理方法论，在写作场景里落地一条核心闭环：
+
+**真相文件 → 章节提案 → 四维审计 → 作者确认落盘 → 评测回归**
+
+铁律：**真相文件拥有事实，Agent 拥有推理，作者拥有最终决策。**
+
+---
+
+## 1. 与 InkOS / CRM 的关系，以及贡献边界
+
+| 来源 | 角色 | 关系 |
+|---|---|---|
+| InkOS（上游） | 代码基座 | fork 自 `master@9a46f831`；Studio / CLI / TUI、多 Agent 管线、LLM provider、技能体系都是上游已有 |
+| AI Native CRM | 方法论参考 | 只借鉴治理思路（事实真源、工具分级、HITL 提案、双层评测、RSI、预算熔断），不拷贝代码 |
+| Arc（本次魔改） | 增量 | `packages/core/src/arc/` 核心闭环、CLI `arc` 子命令、Studio Liquid Glass 工作台重塑（agy 负责 UI） |
+
+**许可证**：仓库根 `LICENSE` 原样保留 GNU AGPL v3。README 顶部写明 Arc 是 InkOS 的 fork，上游 README 原文完整保留在 “上游 InkOS 原始说明” 一节。Arc 的修改同样以 AGPL-3.0-only 发布。
+
+**对外表述原则**：只把 “Arc 新增” 一栏写成自己的工作；“上游已有” 一栏必须说明来自 InkOS。
+
+### 1.1 上游已有（InkOS，非本次贡献）
+
+- 真相文件分级 `packages/core/src/interaction/truth-authority.ts`；运行态 `state/*`；落盘前真相校验 `pipeline/chapter-truth-validation.ts`
+- 章节管线 `pipeline/runner.ts`（写草稿 → 审查 → 校验 → 落盘），连续性审计 `agents/continuity.ts`
+- 动作风险三级 `harness/contracts.ts`（`read / recoverable-write / destructive-write`），授权判定在 `harness/runtime.ts` 的 `isActionAuthorized`
+- 快照 / 回滚 `state/manager.ts`（`snapshotState / restoreState / rollbackToChapter`）
+- 记忆检索 `utils/memory-retrieval.ts`（SQLite FTS5 BM25），素材检索 `materials/retrieve.ts`
+- 轨迹 `llm/agent-trajectory.ts`，token 用量归一化 `llm/text-call-evidence.ts`
+- Studio（Hono + Vite/React）、CLI（commander）、TUI（ink）、约 20 个内置 Skill
+
+### 1.2 本次魔改（Arc 新增）
+
+| 能力 | 文件 |
+|---|---|
+| 带版本的故事真相文件 + 落盘守卫 | `packages/core/src/arc/truth.ts` |
+| 作者偏好 / 文风记忆（独立命名空间） | `arc/author-memory.ts` |
+| 设定引用带版本、失效判定 | `arc/citation.ts` |
+| 工具三级：只读 / 提案 / 确认落盘 | `arc/tools.ts` |
+| HITL 提案状态机 + 快照 + 人工已改阻断撤销 | `arc/proposal.ts` |
+| 章节长任务状态机（持久化、可续跑） | `arc/chapter-job.ts` |
+| 四维确定性审计 + 可注入 reviewer | `arc/audit.ts` |
+| Trace + 单章预算熔断 | `arc/trace.ts` |
+| 模型端口 + 脚本化 fake 模型 | `arc/model.ts` |
+| 评测集 / Judge 接口 / 回归集 / RSI 晋级门 | `arc/eval/cases.ts`、`arc/eval/consistency.ts`、`arc/eval/rsi.ts` |
+| 3 章演示 | `arc/demo.ts`；CLI 入口 `packages/cli/src/commands/arc.ts` |
+| Studio 工作台 Liquid Glass 重塑（agy） | `packages/studio/src/pages/Dashboard.tsx`、`components/workbench/ArcWorkbenchData.ts`、`components/AboutArcDialog.tsx`、`index.css` |
+
+规模：`arc/` 共约 1.8k 行 TS（含 index）；Arc 测试 4 个文件、30 个用例。
+
+---
+
+## 2. 架构图
+
+```mermaid
+flowchart TB
+  subgraph Product["产品层（上游 InkOS + Arc UI 重塑）"]
+    Studio["Studio 工作台<br/>Dashboard.tsx（Liquid Glass）"]
+    CLI["CLI<br/>inkos arc demo / eval"]
+  end
+
+  subgraph ArcCore["Arc 核心闭环 packages/core/src/arc"]
+    Job["chapter-job.ts<br/>长任务状态机"]
+    Tools["tools.ts<br/>read / propose / commit"]
+    Proposal["proposal.ts<br/>提案状态机 + 快照"]
+    Audit["audit.ts<br/>人设 / 伏笔 / 时间线 / 文风"]
+    Truth[("truth.ts<br/>story_truth.json<br/>实体 version + revision")]
+    Memory[("author-memory.ts<br/>arc-author/preferences.json")]
+    Cite["citation.ts<br/>settingId + version"]
+    Trace["trace.ts<br/>token / 工具 / 耗时 / 预算"]
+    Model["model.ts<br/>ArcModel 端口<br/>（当前仅 ScriptedArcModel）"]
+    Eval["eval/<br/>13 例 + Judge + 回归集 + RSI 晋级门"]
+  end
+
+  Upstream["上游 InkOS 管线 runner.ts<br/>（未接入 Arc 闭环）"]
+
+  CLI --> Job
+  Studio -. 示例数据，后端未接 .-> Proposal
+  Job --> Model
+  Job --> Tools
+  Tools --> Proposal
+  Tools --> Cite
+  Job --> Audit
+  Audit --> Truth
+  Audit --> Memory
+  Proposal -->|persistTruth 核验已确认提案| Truth
+  Job --> Trace
+  Eval --> Audit
+  Upstream -.-x Job
+```
+
+---
+
+## 3. 端到端链路（单章）
+
+```mermaid
+sequenceDiagram
+  participant M as 模型（ArcModel）
+  participant J as chapter-job
+  participant T as tools（分级）
+  participant P as ProposalStore
+  participant A as audit
+  participant U as 作者
+  participant F as 真相文件 / 章节文件
+
+  J->>T: search_settings（read，带 version 的引用）
+  J->>M: outline → draft
+  M-->>J: ChapterDraft（正文 + ops + claims + citations）
+  J->>T: propose_chapter（propose，status=draft，不落盘）
+  J->>A: runAudit（确定性断言 → reviewer）
+  alt 有 blocker/major 且修订次数 < 上限
+    J->>M: revise(issues)
+    J->>T: revise_proposal → 重新审计
+  end
+  J->>P: submitToAuthor（awaiting_author，job 停在 await_author）
+  U->>P: authorDecide confirm / reject（有冲突必须逐条 override）
+  J->>P: commit：快照 → persistTruth（从磁盘核验 confirmed）→ 写章节
+  J->>F: state_update（arc/state/chapters.json）
+  U->>P: revert（章节 hash 不一致 → ARC_HUMAN_EDITED 阻断）
+```
+
+每一步都会写 `arc/jobs/chapter-XXXX.json` 和 `arc/traces/chapter-XXXX.json`，中断后从持久化的阶段续跑。
+
+---
+
+## 4. 模块源码位置速查
+
+| 主题 | 位置 |
+|---|---|
+| 真相文件 schema / ops | `arc/truth.ts`：`StoryTruthSchema`、`TruthOpSchema`、`applyTruthOps`（L129） |
+| 落盘守卫 | `arc/truth.ts`：`persistTruth`（L189） |
+| 提案状态迁移表 | `arc/proposal.ts`：`TRANSITIONS`（L22）、`authorDecide`（L125）、`commit`（L143）、`revert`（L170） |
+| 工具分级 | `arc/tools.ts`：`tierForAction`（L21）、`invokeArcTool`（L74） |
+| 长任务 | `arc/chapter-job.ts`：`runChapterJob`（L63）、`decideChapter`（L190） |
+| 审计 | `arc/audit.ts`：`auditDraftDeterministic`（L203）、`runAudit`（L214） |
+| 记忆分离 | `arc/author-memory.ts`：`AuthorMemory`（L30）、`styleRulesFrom`（L78） |
+| 引用失效 | `arc/citation.ts`：`citationStatus`（L26）、`searchSettings`（L40） |
+| Trace / 预算 | `arc/trace.ts`：`ChapterTracer`（L47）、`ArcBudgetExceeded`（L41） |
+| 评测 / RSI | `arc/eval/consistency.ts`：`runConsistencyEval`（L45）；`arc/eval/rsi.ts`：`EDITABLE`（L33）、`evaluatePatch`（L68） |
+| 磁盘布局 | `arc/paths.ts` |
+| 测试 | `packages/core/src/__tests__/arc-{truth,proposal,eval,chapter-job}.test.ts` |
+
+---
+
+## 5. 演示与验收命令
+
+环境：Node v26.14.0，`npx -y pnpm@9`（9.15.9）。上游官方支持 Node 22，Node 26 下实测通过，但不是官方支持版本。
+
+```bash
+cd ~/Arc
+npx -y pnpm@9 install --frozen-lockfile
+npx -y pnpm@9 build
+npx -y pnpm@9 typecheck
+npx -y pnpm@9 test
+npx -y pnpm@9 arc:eval     # 13 例一致性评测
+npx -y pnpm@9 arc:demo     # 3 章闭环演示，脚本化 fake 模型，不需要 API Key
+```
+
+合并后实测（2026-12-16）：
+
+- build / typecheck / test 退出码均为 0
+- test：core 148 文件 / 849 用例，studio 48 / 311，cli 24 / 88
+- arc:eval：13/13
+- arc:demo：
+  - 第 1–3 章落盘
+  - 审计拦截 1 次（knowledge_leak，修订后通过）
+  - 第 2 章撤销成功（revision 2→1）后重跑
+  - 第 3 章人工改过后撤销被阻断（ARC_HUMAN_EDITED）
+  - 最终 revision 3
+  - token（fake 模型上报）：6000 / 8000 / 4000（第 2 章是撤销前后两次运行的累计）
+- 证据样例：`docs/arc/demo-evidence-sample.jsonl`；UI 截图：`docs/arc/screenshots/`（4 张）
+
+---
+
+## 6. 未完成（如实）
+
+- **真实模型适配器**：只有 `ArcModel` 接口和 `ScriptedArcModel`，还没包装上游 `llm/provider.ts`。真实模型下的成本、耗时、拦截率都是 XX（未测）。
+- **接入上游**：Arc 闭环没有接入 `pipeline/runner.ts`、Agent 工具表和 Studio API。Studio 工作台的管线阶段、审计、提案三块目前是标注过的示例数据（见 `docs/arc/UI_PROGRESS.md`）。
+- **claims 抽取**：`DraftClaims` 在生产环境需要模型抽取，目前由脚本提供。文本断言只覆盖 “行首角色说出秘密关键词” 一种模式。
+- **评审与 RSI**：Judge 只有接口和确定性 fake；RSI 只有晋级门，没有自动生成补丁。
+- **环境**：Node 22 / pnpm 9 正式安装，待用户决定。
+
+---
+
+## 7. 如何向他人介绍（30 秒版）
+
+> “Arc 是我在开源写作 Agent InkOS 上做的魔改，许可证是 AGPL，上游的管线、Studio 和多 Agent 都是原作者的。我做的是把 CRM 里的治理方法搬到写作场景：
+> - 故事事实只存在带版本的真相文件里；
+> - 模型只能读和提案，落盘函数自己去磁盘核验作者已经确认；
+> - 章节走一个可续跑的状态机，四维审计先跑确定性断言；
+> - 人改过的章节不允许被撤销覆盖；
+> - 审计规则的调参要过回归不退化的晋级门。
+>
+> 目前用脚本化模型把 3 章闭环跑通，13 个评测样例全过；真实模型接入还没做。”

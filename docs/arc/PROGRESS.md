@@ -1,8 +1,12 @@
 # Arc 阶段进度（仓库内副本）
 
-主进度文件：`~/Desktop/AI Agent 学习/Arc进度.md`（含 commit hash 与下一步）。
+主进度文件：`~/Desktop/AI Agent 学习/Arc进度.md`。
 
-- 阶段 A（落地基 + 架构映射）：完成，`docs/arc/ARCHITECTURE_MAPPING.md`。
-- 阶段 B（核心闭环）：完成，代码在 `packages/core/src/arc/`，测试 `packages/core/src/__tests__/arc-*.test.ts`，演示 `pnpm arc:demo`（3 章），评测 `pnpm arc:eval`（13/13）。
-- 环境：Node v26.14.0 + `npx pnpm@9`（9.15.9，非全局）；全仓 build / typecheck / test 通过。
-- 未完成项见映射文档末尾“尚未做”。
+- 阶段 A：架构映射 `docs/arc/ARCHITECTURE_MAPPING.md`
+- 阶段 B：核心闭环 `packages/core/src/arc/`（d68041d1）
+- 阶段 C：合并 UI 分支 arc/ui-liquid-glass（af11c907 → merge d377e3a5）；三篇文档：
+  - `docs/arc/Arc项目解析.md`
+  - `docs/arc/Arc架构与面试深度QA指南.md`
+  - `docs/arc/Arc评测体系与RSI QA.md`
+- 合并后：build / typecheck / test 通过（core 849、studio 311、cli 88），arc:eval 13/13，arc:demo 3 章通过。
+- 未完成：真实模型适配器；接入上游 runner / Studio API；Node 22 / pnpm 正式安装待用户决定。
