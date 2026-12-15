@@ -1,7 +1,7 @@
 # Arc 评测体系与 RSI 链路：实现细节与面试 QA
 
 > 结构参考《CRM 评测体系与 RSI 链路》：评测体系 → RSI 链路 → 面试 QA。
-> 内容基于 `arc/core` 代码（阶段 J 之后）；阶段 F、I、J 重跑 `arc:eval` 都是 13/13。**数字只写实际跑出来的**；没做的写 **未实现**，没测的写 **XX（未测）**。
+> 内容基于 `arc/core` 代码（阶段 L：真实 Judge + 评测后端之后）；阶段 F、I、J、L 重跑 `arc:eval` 都是 13/13。**数字只写实际跑出来的**；没做的写 **未实现**，没测的写 **XX（未测）**。
 > 代码：`packages/core/src/arc/eval/`（`cases.ts`、`consistency.ts`、`rsi.ts`）。测试：`packages/core/src/__tests__/arc-eval.test.ts`。
 
 ---
@@ -57,13 +57,17 @@
 ## 5. 断言与 Judge 分工
 
 - **断言层**（`auditDraftDeterministic`）：不解析自由文本语义，只比对结构化 claims、ops、truth 和少量文本模式。任一断言失败，样例即失败。
-- **Judge 层**（`ArcJudge` 接口，可注入）：只在断言通过后参与，可以否决。目前只有确定性的 `fakeJudge`：检查报告的 verdict 是否和 “是否预期有阻断问题” 一致，实测 13/13 通过。
-- 测试 `lets an injected judge veto an assertion pass` 验证了 Judge 能否决断言层的通过。
-- 真实 LLM Judge、Rubric 打分、0/1/2 分制：**未实现**。
+- **Judge 层**（`ArcJudge` 接口，可注入），只能否决、不能放行断言失败。有三种模式：
+  - `none`：只跑断言层；
+  - `fake`：确定性替身 `fakeJudge`，检查审计 verdict 是否和 “是否预期有阻断问题” 一致，实测 13/13，结果上标注 `fake-verdict-judge`，不冒充 LLM；
+  - `llm`：**真实 LLM Judge**（阶段 L，`arc/eval/llm-judge.ts` 的 `createLLMJudge`）。它复用阶段 F 的模型适配器和上游传输层，temperature 0，输入是真相摘要、草稿、ops 和确定性审计结论，输出 `{ pass, score 0–1, rationale }` JSON，按 schema 校验，失败时修复 1 次。
+- **Judge 失败不冒充通过**：调用出错或输出仍不合格时，该用例记为 `judge.error = true`、不通过，并写进 `run.judgeErrors`，但**不会**写进回归集（基础设施故障不算语义回归）。测试：Judge 对每个用例都抛错时，通过数是 0/13。
+- **没有模型配置时**：`llm` 模式返回 503 `ARC_MODEL_UNAVAILABLE`，确定性层（`none`）照常可用。
+- 真实 LLM Judge 只用 mock 的上游客户端测过，**没有用真实密钥跑过**：真实评分质量、与人工的一致率、token 成本都是 XX（未测）。Rubric 多维打分（0/1/2 分制）：**未实现**（目前是单个 pass + score）。
 
 ## 6. Judge 校准 / 线上抽检
 
-**未实现**。目前没有真实 Judge，也没有线上流量。
+**未实现**。真实 Judge 已有，但没有校准样本（人工标注对照），也没有线上流量。
 
 ---
 
@@ -84,6 +88,8 @@
 | 晋级门 | `evaluatePatch`（L68）：在 “评测集 ∪ 回归集” 上分别跑 baseline 和 candidate |
 | 补丁自动生成（由模型提出补丁） | **未实现** |
 | 经验库 | **未实现** |
+| 持久化（阶段 L） | `arc/eval/store.ts`：`<项目>/.inkos/arc-eval/` 下存回归集、评测历史（`runs/index.json` + 每次一个文件）、RSI 状态（`rsi-state.json`：生效配置 + 决策历史） |
+| Studio 端点（阶段 L） | `packages/studio/src/api/arc-eval-routes.ts`：`POST /api/v1/arc/eval/run`、`GET history`、`GET runs/:runId`、`GET regressions`、`GET rsi`、`POST rsi/evaluate` |
 
 ## 3. 单轮流程
 
@@ -132,7 +138,7 @@ flowchart LR
 
 ## 7. 发布与回滚
 
-`evaluatePatch` 只返回决策和新配置，不负责持久化或发布。配置版本化、灰度、回滚：**未实现**。
+阶段 L 起，`POST /api/v1/arc/eval/rsi/evaluate` 会记录每次决策（是否晋级、是否应用、回归样例 id、baseline / candidate 通过数）。只有 **晋级成功且请求显式带 `applyIfPromoted: true`** 时，才会改动项目的生效配置，体现“作者最终决策”。生效配置会进入 Studio 的章节任务（审计配置、设定检索条数、提示词后缀；测试验证了提示词后缀能传到模型上下文）。配置回滚（恢复到某次决策之前）、灰度：**未实现**（可以再提交一个反向补丁，同样要过晋级门）。
 
 ---
 
@@ -144,8 +150,13 @@ flowchart LR
 **Q2：只有 13 个样例，够吗？**
 不够做统计结论，只够做规则回归门禁。它保证已知错误类型不退化。真实草稿上的拦截率需要真实模型产出的草稿和人工标注，目前是 XX（未测）。扩充方式：线上被作者 override 或推翻的审计结论，经过人工标注后进入回归集（流程 **未实现**，`recordRegressions` 已经提供写入能力）。
 
-**Q3：Judge 没实现，为什么还要留接口？**
-断言层只能判断可结构化的事实。“文风是否符合作者偏好” 这类问题需要模型判断。先把 “Judge 只能否决、不能放行断言失败” 这条规则固化在 `runConsistencyEval` 里，以后接真实 Judge 时不会削弱断言层。
+**Q3：真实 Judge 怎么保证不 “放水”？**
+三层保证：
+1. Judge 只能否决：`runConsistencyEval` 要求断言层先通过；
+2. 输出必须通过 schema 校验，失败修复 1 次，仍不合格就记为 Judge 出错，用例不通过；
+3. Judge 出错不写进回归集，避免把基础设施故障当成规则回归。
+
+真实评分质量没有用真实密钥测过，是 XX（未测）。
 
 **Q4：RSI 怎么防止 “为了过评测把检查关掉”？**
 关检查属于可编辑面，但一关就会让对应正例失败，比如关 timeline 会让 timeline-regress 失败，晋级门直接拒绝。真正危险的路径（严重度、断言代码、落盘守卫）根本不在白名单里。
@@ -154,4 +165,4 @@ flowchart LR
 目前每例都是纯函数，13 例在毫秒级（`arc-eval.test.ts` 10 个用例实测约 11ms）。规模上去之后的分层抽样：**未实现**。
 
 **Q6：和 CRM 评测体系的差别？**
-CRM 文档里有负分制、pass^k、Judge Rubric、线上抽检。Arc 目前只实现了：确定性断言层、可注入 Judge 接口、回归集、晋级门。pass^k（多次采样都通过才算通过）对确定性断言没有意义，要等真实模型接入后才需要（**未实现**）。
+CRM 文档里有负分制、pass^k、Judge Rubric、线上抽检。Arc 目前实现了：确定性断言层、Judge 接口加真实 LLM Judge（只用 mock 测过）、回归集、晋级门，以及评测历史和 RSI 决策的持久化与 Studio 端点。pass^k（多次采样都通过才算通过）对确定性断言没有意义，要等真实模型接入后才需要（**未实现**）。

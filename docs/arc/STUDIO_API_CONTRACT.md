@@ -545,3 +545,16 @@
 | 19 | 新端点 `POST /api/v1/books/:bookId/arc/chapters/write-next` | 章号 = `truth.lastCommittedChapter + 1`。请求体 `{ budget?: { maxTokens } }`。默认 **202** `{ status: "running", mode: "arc", bookId, chapter }`，后台跑到 `await_author` / 熔断 / 出错为止，通过 SSE 广播 `write:start` / `write:complete` / `write:error`（都带 `mode: "arc"`，错误消息已脱敏）；前端轮询 `/arc/pipeline` 也能看到进度。`?sync=true` 时同步返回 `{ job, proposal }`（熔断返回 429）。模型、乱序这类校验在返回 202 之前同步完成（503 / 409）。 |
 | 20 | 旧 `POST /api/v1/books/:id/write-next` | **只有**请求体显式带 `mode: "arc"` 时才分流到 #19（行为相同）。不带 mode 时完全是上游原逻辑（PipelineRunner，直接落盘），未做任何改动。计划里 “Arc 真相文件存在就自动分流” 的方案**没有采用**，因为它会悄悄改变已有按钮的默认语义；由前端在 Arc 工作台里显式传 `mode: "arc"`。 |
 | 21 | 防重入 | `write-next` / `run` / `resume` 共用进程内的书级锁。同一本书已有任务在跑时返回 **409 `ARC_JOB_RUNNING`**（`details.chapter`）。这个锁只在单进程内有效，多进程部署不适用。 |
+
+### 5.3 阶段 L 增补（评测与 RSI 端点，按 EVAL_PANEL_PLAN 实施）
+
+实现：`packages/studio/src/api/arc-eval-routes.ts`；存储：`packages/core/src/arc/eval/store.ts`（`<projectRoot>/.inkos/arc-eval/`）；测试：`packages/studio/src/__tests__/arc-eval-api.test.ts`。
+
+| # | 与计划的差异 / 补充 |
+|---|---|
+| 22 | `judgeMode: "llm"` 已实现（真实 LLM Judge，`arc/eval/llm-judge.ts`），所以不返回计划里的 `501 ARC_JUDGE_NOT_IMPLEMENTED`；没有配置模型时返回 **503 `ARC_MODEL_UNAVAILABLE`**，`none` / `fake` 照常可用。 |
+| 23 | 评测结果新增 `run.judgeErrors`（Judge 出错的用例 id；这些用例判为不通过，**不**写进回归集）和 `judgeUsage`（llm 模式累计的 token）。 |
+| 24 | 评测时使用项目的生效 RSI 配置（`rsi-state.json` 里的 `activeConfig.audit`）。 |
+| 25 | `POST rsi/evaluate` 的 `judgeMode` 只接受 `none` / `fake`（避免每次试跑补丁都消耗模型 token），传 `llm` 返回 400。响应包含 `decision`（含 `baselineFailed` / `candidateFailed`）、`applied` 和 `activeConfig`。 |
+| 26 | `GET regressions` 的 `path` 是相对路径 `.inkos/arc-eval/regression.json`，不暴露本机绝对路径。runId 格式校验 `^run-\d{14}-[0-9a-f]{6}$`，不合格返回 400，不存在返回 404 `ARC_EVAL_RUN_MISSING`。 |
+| 27 | 应用后的 RSI 配置会进入 Studio 章节任务（write-next / run / resume）：`auditConfig`、`settingSearchLimit`、`promptSuffix`。 |

@@ -50,4 +50,5 @@
 - [x] L2 core `arc/eval/store.ts`（`<root>/.inkos/arc-eval/`：regression.json、runs/index.json + runs/<id>.json、rsi-state.json；只有晋级且显式 apply 才改动生效配置）；`rsi.ts` 新增 `editablePatchPaths()` 和 `LOCKED_SURFACES`
 - [x] L3 core `arc/eval/llm-judge.ts`（`createLLMJudge`：temperature 0，校验 JSON 结构，失败修复 1 次，仍失败抛 ARC_JUDGE_OUTPUT_INVALID）；`runConsistencyEval` 把 Judge 出错记为 `judge.error=true` 并写入 `judgeErrors`：该用例判为不通过、不冒充通过，也不写进回归集；`llm-adapter.ts` 拆出 `resolveArcCompleterForProject`。测试 `arc-judge-store.test.ts` 7 个（mock 上游，没有用真实密钥测过）
 - [x] L4 studio `packages/studio/src/api/arc-eval-routes.ts` 6 个端点（run / history / runs/:id / regressions / rsi / rsi/evaluate）；judgeMode 只能是 none / fake / llm，llm 在没有模型时返回 503；RSI 生效配置已接进章节任务（auditConfig / settingSearchLimit / promptSuffix）。测试 `arc-eval-api.test.ts` 5 个
-- [ ] L5 文档 / 桌面
+- [x] L5 三篇文档、契约 §5.3、桌面已同步
+- 阶段 L 实测：build / typecheck / test / test:flows 全部通过（test：core 150 / 865，studio 53 / 350，cli 24 / 88；flows：core 193，studio 20，cli 11）；arc:eval 13/13；arc:demo 通过
