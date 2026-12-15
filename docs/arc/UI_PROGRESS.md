@@ -35,3 +35,30 @@
 - **章节管线 6 阶段状态机**：当前 `GET /api/v1/books/:id` 仅返回章节基础元数据与 `observations`，尚无独立 `pipelineStage` 字段；真实书籍目前基于字数/审计数/SSE 写作态推演，无书时使用标注清晰的示例数据。
 - **结构化审计接口**：当前优先展示章节 `observations`，若为空则显示标注「示例数据 · 待接入核心审计接口」的占位条目。
 - **作者确认提案接口**：后端尚无提案列表与 `approve / reject / undo` 落盘 API，目前为前端本地交互预览（UI 中已显式标注「示例交互预览 · 待接入核心提案确认接口」），待 `arc/core` 提供接口后直接替换数据源即可。
+
+
+---
+
+## 阶段 B & 阶段 D 进展（接口契约 + 前端接入真数据）
+
+### 阶段 B（Commit `e3739c1b`）
+- 只读对齐 `~/Arc/packages/core/src/arc/{proposal,chapter-job,audit,truth,trace,citation,hash,paths}.ts`，产出完整前后端契约 [STUDIO_API_CONTRACT.md](file:///Users/hzh/Arc-ui/docs/arc/STUDIO_API_CONTRACT.md)。
+
+### 阶段 D 前端（当前提交）
+- **新增前端 Arc API Client**（`packages/studio/src/lib/arc-api.ts`）：
+  - 对接全部契约端点：`GET /arc/truth`、`GET /arc/pipeline`、`GET /arc/audits`、`GET /arc/proposals`、`POST .../approve`、`POST .../reject`、`POST .../undo`、`POST /arc/chapters/:chapter/resume`。
+  - 实现 `ArcApiError` 与 `formatArcErrorForAuthor`，显式解析并向作者提示 `409 ARC_HUMAN_EDITED`（含 expected/actual hash）、`422 ARC_UNRESOLVED_CONFLICTS`（含缺失 `blockingCodes`）、`409 ARC_PROPOSAL_STALE`、`409 ARC_REVERT_NOT_LATEST`、`409 ARC_JOB_HALTED` / `429 ARC_BUDGET_EXCEEDED`。
+- **升级数据映射层**（`packages/studio/src/components/workbench/ArcWorkbenchData.ts`）：
+  - 移除默认示例数据填充；新增 5 类结构化真相映射（含 `secret`）、Core 8 阶段 → UI 6 阶段映射、`blocker/major/minor` 严重度映射与提案 diff 投影。
+- **改造主工作台**（`packages/studio/src/pages/Dashboard.tsx`）：
+  - 优先展示 Arc 真数据，无书/无数据时展示明确标注的空状态（不把示例数据冒充真数据）。
+  - 提案「确认 / 拒绝 / 撤销」按钮接入 API：支持 `422 ARC_UNRESOLVED_CONFLICTS` 阻断冲突豁免确认、支持 `409 ARC_HUMAN_EDITED` 保护阻断显式告警并自动滚动定位、支持 `halted` 预算熔断卡片「提高预算并续跑」。
+  - 保持 Liquid Glass 功能层与无障碍降级不变。
+- **单元测试**（`packages/studio/src/lib/arc-api.test.ts`）：
+  - Mock fetch 覆盖真数据加载、未初始化 vs 404 区分、`409 ARC_HUMAN_EDITED`、`422 ARC_UNRESOLVED_CONFLICTS`、approve/reject/resume payload 与 8 态→6 阶段映射（17/17 全部通过）。
+- **新增截图验证**：
+  - `/Users/hzh/Arc-ui/docs/arc/screenshots/arc-d-empty-state.png`（来源：本地真实启动 `test-project`，验证无书空状态）
+  - `/Users/hzh/Arc-ui/docs/arc/screenshots/arc-d-contract-live-error.png`（来源：Playwright `page.route` 按 `STUDIO_API_CONTRACT.md` 注入模拟真数据 + 触发 `409 ARC_HUMAN_EDITED`）
+
+### 待合流项（供 Claude / 后续接力）
+- 待 `arc/core` 侧的 Studio API 后端路由合并进同一分支后，无需修改前端调用路径，工作台会自动从 `Arc 后端接口待接入（404）` 切换为 `Arc 真数据 · rN`。
