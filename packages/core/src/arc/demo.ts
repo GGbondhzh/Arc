@@ -1,5 +1,6 @@
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { workDirectory } from "../harness/work-store.js";
 import { ArcError, readTextFile } from "./hash.js";
 import { arcPaths } from "./paths.js";
 import { initTruth, loadTruth, StoryTruthSchema, type StoryTruth } from "./truth.js";
@@ -78,7 +79,9 @@ export function demoScript(): Record<number, ScriptedChapter> {
 
 export async function runArcDemo(options: { readonly workDir: string; readonly chapters?: number; readonly log?: (line: string) => void }): Promise<DemoSummary> {
   const chapters = Math.min(Math.max(options.chapters ?? 3, 1), 3);
-  const bookDir = join(options.workDir, "books", "ember-sect");
+  // Same layout as Studio's StateManager.bookDir(): <projectRoot>/works/<id>/source,
+  // so the demo directory can be opened as a Studio project root.
+  const bookDir = join(workDirectory(options.workDir, "ember-sect"), "source");
   const evidencePath = join(options.workDir, "arc-demo-evidence.jsonl");
   await mkdir(options.workDir, { recursive: true });
   await writeFile(evidencePath, "", "utf-8");
