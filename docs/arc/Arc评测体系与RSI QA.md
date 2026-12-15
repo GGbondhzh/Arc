@@ -1,7 +1,7 @@
 # Arc 评测体系与 RSI 链路：实现细节与面试 QA
 
 > 结构参考《CRM 评测体系与 RSI 链路》：评测体系 → RSI 链路 → 面试 QA。
-> 内容基于 `arc/core` 合并后（`d377e3a5`）代码。**数字只写实际跑出来的**；没做的写 **未实现**，没测的写 **XX（未测）**。
+> 内容基于 `arc/core` 阶段 E 合并后（`674fca81` 之后）的代码；阶段 E 重跑 `arc:eval` 仍为 13/13。**数字只写实际跑出来的**；没做的写 **未实现**，没测的写 **XX（未测）**。
 > 代码：`packages/core/src/arc/eval/`（`cases.ts`、`consistency.ts`、`rsi.ts`）。测试：`packages/core/src/__tests__/arc-eval.test.ts`。
 
 ---

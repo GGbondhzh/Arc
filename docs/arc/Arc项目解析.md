@@ -1,6 +1,6 @@
 # Arc 项目解析
 
-> 结构参考《crm项目解析》（全栈视角 → Agent 架构视角 → 如何介绍），内容全部基于 `arc/core` 合并后实际代码（merge `d377e3a5`）。
+> 结构参考《crm项目解析》（全栈视角 → Agent 架构视角 → 如何介绍），内容全部基于 `arc/core` 实际代码（阶段 E：合并 UI 真数据分支 `674fca81` 之后）。
 > 没有实现或没有测过的内容一律标注为 **未实现** 或 **XX（未测）**。
 
 ---
@@ -52,9 +52,10 @@ Arc 是在开源项目 **InkOS**（Narcooo，AGPL-3.0-only）上魔改出来的�
 | 模型端口 + 脚本化 fake 模型 | `arc/model.ts` |
 | 评测集 / Judge 接口 / 回归集 / RSI 晋级门 | `arc/eval/cases.ts`、`arc/eval/consistency.ts`、`arc/eval/rsi.ts` |
 | 3 章演示 | `arc/demo.ts`；CLI 入口 `packages/cli/src/commands/arc.ts` |
-| Studio 工作台 Liquid Glass 重塑（agy） | `packages/studio/src/pages/Dashboard.tsx`、`components/workbench/ArcWorkbenchData.ts`、`components/AboutArcDialog.tsx`、`index.css` |
+| Arc Studio API（10 个端点，见 §4.1） | `packages/studio/src/api/arc-routes.ts`（在 `server.ts` 注册）；core 只读投影 `arc/inspect.ts` |
+| Studio 工作台 Liquid Glass 重塑，接入真数据（agy） | `packages/studio/src/pages/Dashboard.tsx`、`components/workbench/ArcWorkbenchData.ts`、`lib/arc-api.ts`、`components/AboutArcDialog.tsx`、`index.css` |
 
-规模：`arc/` 共约 1.8k 行 TS（含 index）；Arc 测试 4 个文件、30 个用例。
+规模：`arc/` 约 2k 行 TS（含 index）。Arc 相关测试：core 4 个文件 30 个用例，Studio API 9 个用例（`packages/studio/src/__tests__/arc-api.test.ts`），前端 API 客户端 6 个用例（`packages/studio/src/lib/arc-api.test.ts`，agy 写）。
 
 ---
 
@@ -83,7 +84,8 @@ flowchart TB
   Upstream["上游 InkOS 管线 runner.ts<br/>（未接入 Arc 闭环）"]
 
   CLI --> Job
-  Studio -. 示例数据，后端未接 .-> Proposal
+  Studio -->|/api/v1/books/:id/arc/*<br/>arc-routes.ts| Proposal
+  Studio --> Truth
   Job --> Model
   Job --> Tools
   Tools --> Proposal
@@ -146,7 +148,23 @@ sequenceDiagram
 | Trace / 预算 | `arc/trace.ts`：`ChapterTracer`（L47）、`ArcBudgetExceeded`（L41） |
 | 评测 / RSI | `arc/eval/consistency.ts`：`runConsistencyEval`（L45）；`arc/eval/rsi.ts`：`EDITABLE`（L33）、`evaluatePatch`（L68） |
 | 磁盘布局 | `arc/paths.ts` |
-| 测试 | `packages/core/src/__tests__/arc-{truth,proposal,eval,chapter-job}.test.ts` |
+| 测试 | `packages/core/src/__tests__/arc-{truth,proposal,eval,chapter-job}.test.ts`、`packages/studio/src/__tests__/arc-api.test.ts` |
+
+### 4.1 Studio API 端点（`/api/v1/books/:id/arc/` 下）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `truth` | 结构化真相文件 + hash + 计数 |
+| GET | `pipeline` | 各章 job 阶段、提案状态、审计摘要、trace 摘要 |
+| GET | `chapters/:n/trace` | 单章完整 trace |
+| POST | `chapters/:n/resume` | 熔断后续跑（需服务端注入模型，没有则 503） |
+| GET | `audits` | 各章最新审计 |
+| GET | `proposals`、`proposals/:pid` | 提案列表 / 详情（含 diff 预览、能否撤销） |
+| POST | `proposals/:pid/approve` | 以 author 身份确认，走 core 落盘路径 |
+| POST | `proposals/:pid/reject` | 拒绝 |
+| POST | `proposals/:pid/undo` | 快照撤销；人工改过返回 409 |
+
+契约与实现差异见 `docs/arc/STUDIO_API_CONTRACT.md` §5。
 
 ---
 
@@ -162,12 +180,16 @@ npx -y pnpm@9 typecheck
 npx -y pnpm@9 test
 npx -y pnpm@9 arc:eval     # 13 例一致性评测
 npx -y pnpm@9 arc:demo     # 3 章闭环演示，脚本化 fake 模型，不需要 API Key
+
+# 在 Studio 里看演示真数据（演示目录本身就是 Studio 项目根，书 id 为 ember-sect）
+node packages/cli/dist/index.js arc demo --dir arc-demo-output/live
+INKOS_STUDIO_PORT=4580 node packages/studio/dist/api/index.js "$PWD/arc-demo-output/live"
 ```
 
-合并后实测（2026-12-16）：
+阶段 E 合并后实测（2026-12-16）：
 
 - build / typecheck / test 退出码均为 0
-- test：core 148 文件 / 849 用例，studio 48 / 311，cli 24 / 88
+- test：core 148 文件 / 849 用例，studio 50 / 326，cli 24 / 88
 - arc:eval：13/13
 - arc:demo：
   - 第 1–3 章落盘
@@ -176,14 +198,20 @@ npx -y pnpm@9 arc:demo     # 3 章闭环演示，脚本化 fake 模型，不需�
   - 第 3 章人工改过后撤销被阻断（ARC_HUMAN_EDITED）
   - 最终 revision 3
   - token（fake 模型上报）：6000 / 8000 / 4000（第 2 章是撤销前后两次运行的累计）
-- 证据样例：`docs/arc/demo-evidence-sample.jsonl`；UI 截图：`docs/arc/screenshots/`（4 张）
+- 证据样例：`docs/arc/demo-evidence-sample.jsonl`
+- UI 截图：`docs/arc/screenshots/`
+  - `arc-e-live.png`：Studio 连演示目录的真数据（管线 3 章落盘、真相 r3）
+  - `arc-d-*.png`：agy 截的空状态和错误提示，其中契约图是 `page.route` 模拟的响应
+  - 其余 4 张是阶段 A–C 的示例数据界面
+- 截图里审计栏显示 “当前无待处理审计冲突”，是因为第 1 章的拦截已经被修订解决；书目旁的章节数 (0) 读的是上游 InkOS 章节索引，Arc 章节不在里面。
 
 ---
 
 ## 6. 未完成（如实）
 
 - **真实模型适配器**：只有 `ArcModel` 接口和 `ScriptedArcModel`，还没包装上游 `llm/provider.ts`。真实模型下的成本、耗时、拦截率都是 XX（未测）。
-- **接入上游**：Arc 闭环没有接入 `pipeline/runner.ts`、Agent 工具表和 Studio API。Studio 工作台的管线阶段、审计、提案三块目前是标注过的示例数据（见 `docs/arc/UI_PROGRESS.md`）。
+- **接入上游管线**：Arc 闭环没有接入 `pipeline/runner.ts` 和 Agent 工具表。Studio 的 “写下一章” 仍然走上游管线，不会产生 Arc 提案；Arc 章节目前只能用 core / CLI（`runChapterJob`、`arc demo`）生成。
+- **Studio API 已接**（阶段 D/E）：工作台的管线、真相、审计、提案读的是真数据，确认 / 拒绝 / 撤销调用真实端点。还没做：SSE 推送（前端操作后自己刷新）、续跑需要的模型注入（没有模型时返回 503）。
 - **claims 抽取**：`DraftClaims` 在生产环境需要模型抽取，目前由脚本提供。文本断言只覆盖 “行首角色说出秘密关键词” 一种模式。
 - **评审与 RSI**：Judge 只有接口和确定性 fake；RSI 只有晋级门，没有自动生成补丁。
 - **环境**：Node 22 / pnpm 9 正式安装，待用户决定。

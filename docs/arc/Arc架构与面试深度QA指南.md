@@ -1,7 +1,7 @@
 # Arc 架构与面试深度 QA 指南
 
 > 结构参考《CRM 架构与面试深度 QA 指南》：每题按 “考察意图 / 机制与取舍 / 代码位置 / 追问 / 回答范式” 展开。
-> 内容只写 `arc/core` 合并后（`d377e3a5`）真实存在的代码。路径默认相对 `packages/core/src/`。没做的写 **未实现**，没测的写 **XX（未测）**。
+> 内容只写 `arc/core` 阶段 E 合并后（`674fca81` 之后）真实存在的代码。路径默认相对 `packages/core/src/`。没做的写 **未实现**，没测的写 **XX（未测）**。
 > 贡献边界：凡标 “上游” 的都是 InkOS 原有能力；标 “Arc” 的才是本次魔改。
 
 ## 目录
@@ -99,6 +99,8 @@ draft → audited → awaiting_author → confirmed → committed → reverted
 - 确认之前，章节文件和真相文件都不会被写。
 
 **代码位置**：`arc/proposal.ts`（`TRANSITIONS` L22、`authorDecide` L125）。
+
+**HTTP 层**：`packages/studio/src/api/arc-routes.ts` 的 approve / reject / undo 在服务端固定以 `actor: "author"` 调用，客户端传的 actor 被忽略。approve 不直接写 truth，而是推进 job 的 persist 阶段，或调用 `ProposalStore.commit`，最终都由 `persistTruth` 从磁盘核验。阻断冲突未豁免时返回 422，人工改过后 undo 返回 409。测试：`packages/studio/src/__tests__/arc-api.test.ts`（9 个用例）。
 
 **测试**：`arc-proposal.test.ts` 覆盖了这几点：迁移合法性、模型不能确认、有冲突时不点名不能确认、确认前不写文件。
 
@@ -239,9 +241,10 @@ draft → audited → awaiting_author → confirmed → committed → reverted
 - 我写的是：
   - `packages/core/src/arc/` 全部；
   - `packages/cli/src/commands/arc.ts`；
+  - Studio 后端 `packages/studio/src/api/arc-routes.ts`；
   - 对应测试；
   - 文档。
-- Studio Liquid Glass 重塑由 agy（另一个 AI 编码代理）在 `arc/ui-liquid-glass` 分支完成，再合并进来。
+- Studio Liquid Glass 重塑和前端接真数据（`lib/arc-api.ts`、Dashboard）由 agy（另一个 AI 编码代理）在 `arc/ui-liquid-glass` 分支完成，再合并进来。
 - LICENSE 原样保留，README 写明 fork 来源，修改同样以 AGPL-3.0-only 发布。
 
 ## B4 作者体验：Agent 会不会太烦人
@@ -255,10 +258,11 @@ draft → audited → awaiting_author → confirmed → committed → reverted
 
 先说清已完成什么，再主动讲边界：
 
-- 已完成：核心闭环 + 30 个单测，13/13 评测样例，3 章演示，全仓 build / typecheck / test 通过。
+- 已完成：核心闭环（core 30 个单测）、Studio API（9 个 API 测试）和前端真数据接入；13/13 评测样例；3 章演示能在 Studio 里看到真数据；全仓 build / typecheck / test 通过（core 849、studio 326、cli 88）。
 - **未实现**：
   - 真实模型适配器；
-  - 接入上游 runner / Studio API（UI 的管线、审计、提案目前是示例数据）；
+  - 接入上游 runner（Studio 的 “写下一章” 仍走上游管线）；
+  - SSE 推送；
   - claims 模型抽取；
   - LLM Judge 实现；
   - 自动补丁生成；
