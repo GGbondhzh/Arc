@@ -1,4 +1,17 @@
 import { FOUNDATION_FILE_LABELS, roleFromPath } from "../../lib/truth-display";
+import type {
+  ArcAuditReportItem,
+  ArcPipelineChapter,
+  ArcProposalSummary,
+  ArcRevertEligibility,
+  ArcStoryTruth,
+  ArcTruthDiffPreview,
+  CoreAuditDimension,
+  CoreAuditSeverity,
+  CoreChapterJobStatus,
+  CoreChapterStage,
+  CoreProposalStatus,
+} from "../../lib/arc-api";
 
 export type PipelineStage = "outline" | "draft" | "audit" | "revise" | "confirm" | "commit";
 
@@ -19,7 +32,7 @@ export const PIPELINE_STAGES: ReadonlyArray<PipelineStageMeta> = [
   { id: "commit", labelZh: "落盘", labelEn: "Commit", ownerZh: "真相落盘", ownerEn: "Committed" },
 ];
 
-export type TruthCategory = "character" | "setting" | "hook" | "timeline";
+export type TruthCategory = "character" | "setting" | "secret" | "hook" | "timeline";
 
 export interface WorkbenchTruthItem {
   readonly id: string;
@@ -27,8 +40,8 @@ export interface WorkbenchTruthItem {
   readonly title: string;
   readonly filePath: string;
   readonly summary: string;
-  readonly sizeLabel: string;
-  readonly isSample: boolean;
+  readonly metaLabel: string;
+  readonly version?: number;
 }
 
 export interface WorkbenchChapterItem {
@@ -36,8 +49,14 @@ export interface WorkbenchChapterItem {
   readonly title: string;
   readonly wordCount: number;
   readonly stage: PipelineStage;
+  readonly jobStatus?: CoreChapterJobStatus;
+  readonly proposalId?: string;
+  readonly proposalStatus?: CoreProposalStatus;
   readonly observationCount: number;
-  readonly isSample: boolean;
+  readonly blockingCount: number;
+  readonly totalTokens?: number;
+  readonly budgetExceeded?: boolean;
+  readonly lastError?: { readonly code: string; readonly message: string };
   readonly stageInferred: boolean;
 }
 
@@ -45,30 +64,41 @@ export type AuditSeverity = "high" | "medium" | "low";
 
 export interface WorkbenchAuditItem {
   readonly id: string;
+  readonly code: string;
   readonly chapterNumber: number;
+  readonly proposalId?: string;
+  readonly dimension: CoreAuditDimension;
   readonly categoryZh: string;
   readonly categoryEn: string;
   readonly severity: AuditSeverity;
+  readonly coreSeverity: CoreAuditSeverity;
   readonly title: string;
   readonly detail: string;
+  readonly quote?: string;
+  readonly line?: number;
   readonly sourceTruthFile: string;
-  readonly isSample: boolean;
 }
-
-export type ProposalDecision = "pending" | "approved" | "rejected";
 
 export interface WorkbenchProposalItem {
   readonly id: string;
-  readonly targetTypeZh: string;
-  readonly targetTypeEn: string;
+  readonly chapter: number;
+  readonly title: string;
+  readonly status: CoreProposalStatus;
+  readonly baseRevision: number;
+  readonly isStale: boolean;
+  readonly revisions: number;
+  readonly wordCount?: number;
   readonly targetFile: string;
   readonly chapterRef: string;
-  readonly title: string;
-  readonly reason: string;
-  readonly beforeSnippet: string;
-  readonly afterSnippet: string;
-  readonly isSample: boolean;
+  readonly blockingCodes: ReadonlyArray<string>;
+  readonly totalIssues: number;
+  readonly authorOverrides: ReadonlyArray<string>;
+  readonly diffItems: ReadonlyArray<ArcTruthDiffPreview>;
+  readonly revertEligibility: ArcRevertEligibility;
+  readonly committedAt?: string;
 }
+
+// ── Legacy / Fallback Raw Types (when Arc API is not mounted yet) ──
 
 export interface RawTruthFile {
   readonly name: string;
@@ -85,6 +115,222 @@ export interface RawChapterMeta {
   readonly observations?: ReadonlyArray<unknown>;
 }
 
+// ── Core Arc API → UI View Mappers ──
+
+export function mapCoreStageToPipelineStage(stage: CoreChapterStage): PipelineStage {
+  switch (stage) {
+    case "outline":
+      return "outline";
+    case "draft":
+      return "draft";
+    case "audit":
+      return "audit";
+    case "revise":
+      return "revise";
+    case "await_author":
+      return "confirm";
+    case "persist":
+    case "state_update":
+    case "done":
+      return "commit";
+  }
+}
+
+export function mapCoreSeverity(severity: CoreAuditSeverity): AuditSeverity {
+  switch (severity) {
+    case "blocker":
+      return "high";
+    case "major":
+      return "medium";
+    case "minor":
+      return "low";
+  }
+}
+
+function dimensionLabels(dimension: CoreAuditDimension): { zh: string; en: string } {
+  switch (dimension) {
+    case "persona":
+      return { zh: "人设 / 认知", en: "Persona" };
+    case "hook":
+      return { zh: "伏笔追踪", en: "Hook" };
+    case "timeline":
+      return { zh: "时间线", en: "Timeline" };
+    case "style":
+      return { zh: "文风规则", en: "Style" };
+    case "truth":
+      return { zh: "真相 / 引用", en: "Truth" };
+  }
+}
+
+export function mapArcTruthToItems(truth: ArcStoryTruth): ReadonlyArray<WorkbenchTruthItem> {
+  const items: WorkbenchTruthItem[] = [];
+
+  for (const c of Object.values(truth.characters)) {
+    const parts: string[] = [];
+    if (c.traits.length) parts.push(`特质：${c.traits.join("、")}`);
+    if (c.inventory.length) parts.push(`持有：${c.inventory.join("、")}`);
+    if (c.knows.length) parts.push(`已知秘密：${c.knows.length} 项`);
+    items.push({
+      id: `char:${c.id}`,
+      category: "character",
+      title: c.name,
+      filePath: `arc/truth/story_truth.json#characters.${c.id}`,
+      summary: parts.join(" · ") || "（暂无特质与持有物记录）",
+      metaLabel: `v${c.version}`,
+      version: c.version,
+    });
+  }
+
+  for (const s of Object.values(truth.settings)) {
+    items.push({
+      id: `setting:${s.id}`,
+      category: "setting",
+      title: s.title,
+      filePath: `arc/truth/story_truth.json#settings.${s.id}`,
+      summary: compactPreview(s.body),
+      metaLabel: `v${s.version}`,
+      version: s.version,
+    });
+  }
+
+  for (const sec of Object.values(truth.secrets)) {
+    items.push({
+      id: `secret:${sec.id}`,
+      category: "secret",
+      title: sec.description,
+      filePath: `arc/truth/story_truth.json#secrets.${sec.id}`,
+      summary: `触发词：${sec.keywords.join("、")}`,
+      metaLabel: `v${sec.version}`,
+      version: sec.version,
+    });
+  }
+
+  for (const h of Object.values(truth.hooks)) {
+    items.push({
+      id: `hook:${h.id}`,
+      category: "hook",
+      title: h.description,
+      filePath: `arc/truth/story_truth.json#hooks.${h.id}`,
+      summary:
+        h.status === "resolved"
+          ? `第 ${h.plantedChapter} 章埋设 · 第 ${h.resolvedChapter ?? h.dueByChapter} 章已回收`
+          : `第 ${h.plantedChapter} 章埋设 · 预期第 ${h.dueByChapter} 章回收`,
+      metaLabel: h.status === "resolved" ? `已回收 · v${h.version}` : `待回收 · v${h.version}`,
+      version: h.version,
+    });
+  }
+
+  for (const ev of truth.timeline) {
+    items.push({
+      id: `timeline:${ev.id}`,
+      category: "timeline",
+      title: `Day ${ev.day}${ev.flashback ? "（闪回）" : ""} · 第 ${ev.chapter} 章`,
+      filePath: `arc/truth/story_truth.json#timeline.${ev.id}`,
+      summary: ev.description,
+      metaLabel: `v${ev.version}`,
+      version: ev.version,
+    });
+  }
+
+  return items;
+}
+
+export function mapArcPipelineToItems(
+  chapters: ReadonlyArray<ArcPipelineChapter>,
+): ReadonlyArray<WorkbenchChapterItem> {
+  return [...chapters]
+    .sort((a, b) => a.chapter - b.chapter)
+    .map((ch) => ({
+      number: ch.chapter,
+      title: ch.title || `第 ${ch.chapter} 章`,
+      wordCount: ch.wordCount ?? 0,
+      stage: mapCoreStageToPipelineStage(ch.stage),
+      jobStatus: ch.status,
+      proposalId: ch.proposalId,
+      proposalStatus: ch.proposalStatus,
+      observationCount: ch.auditSummary?.totalIssues ?? 0,
+      blockingCount: ch.auditSummary?.blockingIssues ?? 0,
+      totalTokens: ch.traceSummary?.tokens.total,
+      budgetExceeded: ch.traceSummary?.budgetExceeded ?? ch.status === "halted",
+      lastError: ch.lastError,
+      stageInferred: false,
+    }));
+}
+
+export function mapArcAuditsToItems(
+  reports: ReadonlyArray<ArcAuditReportItem>,
+): ReadonlyArray<WorkbenchAuditItem> {
+  const items: WorkbenchAuditItem[] = [];
+  for (const rep of reports) {
+    rep.issues.forEach((issue, idx) => {
+      const dims = dimensionLabels(issue.dimension);
+      const quoteEv = issue.evidence.find((e) => e.quote || e.line !== undefined);
+      const truthEv = issue.evidence.find((e) => e.truthRef);
+      const refText = truthEv?.truthRef
+        ? `${truthEv.truthRef.kind}:${truthEv.truthRef.id}${truthEv.truthRef.version ? ` (v${truthEv.truthRef.version})` : ""}`
+        : `proposal:${rep.proposalId}`;
+      items.push({
+        id: `${rep.proposalId}:${issue.code}:${idx}`,
+        code: issue.code,
+        chapterNumber: rep.chapter,
+        proposalId: rep.proposalId,
+        dimension: issue.dimension,
+        categoryZh: dims.zh,
+        categoryEn: dims.en,
+        severity: mapCoreSeverity(issue.severity),
+        coreSeverity: issue.severity,
+        title: issue.code,
+        detail: issue.message,
+        quote: quoteEv?.quote,
+        line: quoteEv?.line,
+        sourceTruthFile: refText,
+      });
+    });
+  }
+  return items;
+}
+
+export function mapArcProposalsToItems(
+  proposals: ReadonlyArray<ArcProposalSummary>,
+): ReadonlyArray<WorkbenchProposalItem> {
+  return proposals.map((p) => {
+    const diffItems: ReadonlyArray<ArcTruthDiffPreview> =
+      p.truthDiffPreview && p.truthDiffPreview.length > 0
+        ? p.truthDiffPreview
+        : p.ops.map((op, idx) => ({
+            op: String(op.op ?? `op#${idx + 1}`),
+            targetKind: "truth",
+            targetId: String(op.characterId ?? op.hookId ?? op.secretId ?? ""),
+            before: `revision ${p.baseRevision}`,
+            after: JSON.stringify(op),
+          }));
+
+    return {
+      id: p.id,
+      chapter: p.chapter,
+      title: p.title || `第 ${p.chapter} 章提案`,
+      status: p.status,
+      baseRevision: p.baseRevision,
+      isStale: p.isStale === true,
+      revisions: p.revisions,
+      wordCount: p.wordCount,
+      targetFile: `arc/chapters/${String(p.chapter).padStart(4, "0")}.md`,
+      chapterRef: `CH.${String(p.chapter).padStart(2, "0")} · ${p.id}`,
+      blockingCodes: p.auditSummary?.blockingCodes ?? [],
+      totalIssues: p.auditSummary?.totalIssues ?? 0,
+      authorOverrides: p.authorOverrides ?? [],
+      diffItems,
+      revertEligibility: p.revertEligibility ?? {
+        canRevert: p.status === "committed",
+        ...(p.status !== "committed" ? { reason: "not_committed" } : {}),
+      },
+      committedAt: p.commit?.committedAt,
+    };
+  });
+}
+
+// ── Legacy Markdown Truth / Chapter Fallbacks (real files from InkOS API) ──
+
 export function classifyTruthFile(file: RawTruthFile): WorkbenchTruthItem | null {
   if (file.readonlyReason === "runtime-diagnostic") return null;
 
@@ -96,8 +342,7 @@ export function classifyTruthFile(file: RawTruthFile): WorkbenchTruthItem | null
       title: role.name,
       filePath: file.name,
       summary: compactPreview(file.preview),
-      sizeLabel: `${file.size.toLocaleString()} 字`,
-      isSample: false,
+      metaLabel: `${file.size.toLocaleString()} 字`,
     };
   }
 
@@ -108,8 +353,7 @@ export function classifyTruthFile(file: RawTruthFile): WorkbenchTruthItem | null
       title: FOUNDATION_FILE_LABELS[file.name] ?? "伏笔池",
       filePath: file.name,
       summary: compactPreview(file.preview),
-      sizeLabel: `${file.size.toLocaleString()} 字`,
-      isSample: false,
+      metaLabel: `${file.size.toLocaleString()} 字`,
     };
   }
 
@@ -120,8 +364,7 @@ export function classifyTruthFile(file: RawTruthFile): WorkbenchTruthItem | null
       title: FOUNDATION_FILE_LABELS[file.name] ?? "当前状态与时间线",
       filePath: file.name,
       summary: compactPreview(file.preview),
-      sizeLabel: `${file.size.toLocaleString()} 字`,
-      isSample: false,
+      metaLabel: `${file.size.toLocaleString()} 字`,
     };
   }
 
@@ -131,8 +374,7 @@ export function classifyTruthFile(file: RawTruthFile): WorkbenchTruthItem | null
     title: FOUNDATION_FILE_LABELS[file.name] ?? file.name,
     filePath: file.name,
     summary: compactPreview(file.preview),
-    sizeLabel: `${file.size.toLocaleString()} 字`,
-    isSample: false,
+    metaLabel: `${file.size.toLocaleString()} 字`,
   };
 }
 
@@ -166,7 +408,7 @@ export function mapChaptersToPipeline(
       wordCount: ch.wordCount ?? 0,
       stage,
       observationCount: obsCount,
-      isSample: false,
+      blockingCount: 0,
       stageInferred: true,
     };
   });
@@ -186,155 +428,27 @@ export function extractRealAuditItems(
           : String(obj?.message ?? obj?.description ?? obj?.summary ?? JSON.stringify(raw));
       const severityRaw = String(obj?.severity ?? "medium").toLowerCase();
       const severity: AuditSeverity =
-        severityRaw === "high" || severityRaw === "critical" || severityRaw === "error"
+        severityRaw === "high" || severityRaw === "critical" || severityRaw === "error" || severityRaw === "blocker"
           ? "high"
-          : severityRaw === "low" || severityRaw === "info"
+          : severityRaw === "low" || severityRaw === "info" || severityRaw === "minor"
             ? "low"
             : "medium";
+      const coreSeverity: CoreAuditSeverity =
+        severity === "high" ? "blocker" : severity === "low" ? "minor" : "major";
       items.push({
         id: `real-obs-${ch.number}-${idx}`,
+        code: String(obj?.code ?? "observation"),
         chapterNumber: ch.number,
+        dimension: "truth",
         categoryZh: String(obj?.category ?? "连续性观察"),
         categoryEn: String(obj?.category ?? "Continuity"),
         severity,
+        coreSeverity,
         title: String(obj?.title ?? `第 ${ch.number} 章审计观察 #${idx + 1}`),
         detail: text,
         sourceTruthFile: String(obj?.source ?? "story/current_state.md"),
-        isSample: false,
       });
     });
   }
   return items;
 }
-
-// ── Sample / Placeholder Data (Explicitly badged in UI when backend has no data yet) ──
-
-export const SAMPLE_TRUTH_ITEMS: ReadonlyArray<WorkbenchTruthItem> = [
-  {
-    id: "sample-role-lin",
-    category: "character",
-    title: "林砚（主角 · 档案官）",
-    filePath: "roles/主要角色/林砚.md",
-    summary: "旧港档案局夜班书记，左腕有潮汐灼痕；核心动机是追查三年前沉船卷宗被篡改的真相。",
-    sizeLabel: "示例 · 1,420 字",
-    isSample: true,
-  },
-  {
-    id: "sample-role-shen",
-    category: "character",
-    title: "沈清弦（调查记者）",
-    filePath: "roles/主要角色/沈清弦.md",
-    summary: "持有半份灯塔值班日志，与林砚存在信息不对称的合作关系，第 8 章前尚未得知潮汐协议的存在。",
-    sizeLabel: "示例 · 980 字",
-    isSample: true,
-  },
-  {
-    id: "sample-setting-rules",
-    category: "setting",
-    title: "世界观与叙事规则",
-    filePath: "book_rules.md",
-    summary: "潮汐钟每逢朔望失准 17 分钟；任何未在档案登记的物品不得在港务局密室中凭空出现。",
-    sizeLabel: "示例 · 2,150 字",
-    isSample: true,
-  },
-  {
-    id: "sample-hook-01",
-    category: "hook",
-    title: "伏笔 #H-04：失踪的铜钥匙",
-    filePath: "pending_hooks.md",
-    summary: "第 3 章林砚在旧雨衣口袋摸到刻有「09」编号的铜钥匙，预期在第 12 章暗闸开启时回收。",
-    sizeLabel: "示例 · 待回收",
-    isSample: true,
-  },
-  {
-    id: "sample-timeline-state",
-    category: "timeline",
-    title: "第 11 章末时间线与当前状态",
-    filePath: "current_state.md",
-    summary: "1994 年 11 月 14 日 22:40 · 暴雨将至 · 林砚位于旧港三号码头，沈清弦正前往电报房。",
-    sizeLabel: "示例 · 已同步",
-    isSample: true,
-  },
-];
-
-export const SAMPLE_CHAPTER_PIPELINE: ReadonlyArray<WorkbenchChapterItem> = [
-  { number: 9, title: "雾港值班表", wordCount: 3420, stage: "commit", observationCount: 0, isSample: true, stageInferred: false },
-  { number: 10, title: "失准的十七分钟", wordCount: 3680, stage: "confirm", observationCount: 0, isSample: true, stageInferred: false },
-  { number: 11, title: "三号码头的回声", wordCount: 3510, stage: "revise", observationCount: 2, isSample: true, stageInferred: false },
-  { number: 12, title: "九号暗闸（待审）", wordCount: 2890, stage: "audit", observationCount: 1, isSample: true, stageInferred: false },
-];
-
-export const SAMPLE_AUDIT_ITEMS: ReadonlyArray<WorkbenchAuditItem> = [
-  {
-    id: "sample-audit-1",
-    chapterNumber: 11,
-    categoryZh: "时间线冲突",
-    categoryEn: "Timeline Conflict",
-    severity: "high",
-    title: "电报房闭馆时间与第 7 章设定冲突",
-    detail: "草稿中沈清弦于 22:40 推门进入电报房，但 book_rules.md 记载港务电报房 22:00 落锁，需补充备用通道或调整时间点。",
-    sourceTruthFile: "book_rules.md",
-    isSample: true,
-  },
-  {
-    id: "sample-audit-2",
-    chapterNumber: 11,
-    categoryZh: "角色认知越界",
-    categoryEn: "Knowledge Leak",
-    severity: "medium",
-    title: "沈清弦提前提及「潮汐协议」名称",
-    detail: "根据角色真相文件，沈清弦在第 12 章看到密室档案前尚不知晓协议全称，建议改为仅描述其现象。",
-    sourceTruthFile: "roles/主要角色/沈清弦.md",
-    isSample: true,
-  },
-  {
-    id: "sample-audit-3",
-    chapterNumber: 12,
-    categoryZh: "伏笔提醒",
-    categoryEn: "Hook Payoff",
-    severity: "low",
-    title: "伏笔 #H-04 已到达预期回收窗口",
-    detail: "pending_hooks.md 标记「09 号铜钥匙」计划在第 12 章暗闸处回收，当前草稿尚未呼应。",
-    sourceTruthFile: "pending_hooks.md",
-    isSample: true,
-  },
-];
-
-export const SAMPLE_PROPOSALS: ReadonlyArray<WorkbenchProposalItem> = [
-  {
-    id: "sample-prop-1",
-    targetTypeZh: "真相文件更新",
-    targetTypeEn: "Truth Update",
-    targetFile: "current_state.md",
-    chapterRef: "第 10 章落盘",
-    title: "更新林砚持有物与伤势状态",
-    reason: "第 10 章确认定稿后，林砚已将「潮汐钟齿轮」交由陈伯保管，需同步至当前状态真相文件。",
-    beforeSnippet: "持有物：09号铜钥匙、旧潮汐钟齿轮、值班日志复印件",
-    afterSnippet: "持有物：09号铜钥匙、值班日志复印件（潮汐钟齿轮已寄存于钟表铺陈伯处）",
-    isSample: true,
-  },
-  {
-    id: "sample-prop-2",
-    targetTypeZh: "章节修订提案",
-    targetTypeEn: "Chapter Revision",
-    targetFile: "chapters/011.md",
-    chapterRef: "第 11 章修订",
-    title: "修正电报房进入方式以消除时间线冲突",
-    reason: "依据审计 #1：保留 22:40 暴雨节点，改为由值夜学徒阿周开侧门放行，维持港务局 22:00 落锁规则不变。",
-    beforeSnippet: "沈清弦收起雨伞，推开电报房虚掩的橡木大门。",
-    afterSnippet: "沈清弦绕到后巷敲响三下铜环，值夜学徒阿周探出头，侧身替她留出一道门缝。",
-    isSample: true,
-  },
-  {
-    id: "sample-prop-3",
-    targetTypeZh: "伏笔状态变更",
-    targetTypeEn: "Hook Transition",
-    targetFile: "pending_hooks.md",
-    chapterRef: "第 12 章预埋",
-    title: "将伏笔 #H-04 状态标记为「待回收确认」",
-    reason: "已在第 12 章大纲中安排 09 号铜钥匙开启暗闸，等待作者确认后推进至回收态。",
-    beforeSnippet: "| H-04 | 主线伏笔 | 已埋设 | 第 12 章 |",
-    afterSnippet: "| H-04 | 主线伏笔 | 待回收确认 | 第 12 章 |",
-    isSample: true,
-  },
-];

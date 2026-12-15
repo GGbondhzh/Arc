@@ -1,0 +1,338 @@
+import { describe, expect, it } from "vitest";
+import {
+  ArcApiError,
+  approveArcProposal,
+  fetchArcWorkbenchBundle,
+  formatArcErrorForAuthor,
+  rejectArcProposal,
+  resumeArcChapter,
+  undoArcProposal,
+  type ArcAuditsResponse,
+  type ArcPipelineResponse,
+  type ArcProposalsResponse,
+  type ArcTruthResponse,
+} from "./arc-api";
+import {
+  mapArcAuditsToItems,
+  mapArcPipelineToItems,
+  mapArcProposalsToItems,
+  mapArcTruthToItems,
+  mapCoreStageToPipelineStage,
+} from "../components/workbench/ArcWorkbenchData";
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const SAMPLE_LIVE_TRUTH: ArcTruthResponse = {
+  truth: {
+    schemaVersion: 1,
+    bookId: "fog-harbor",
+    revision: 4,
+    lastCommittedChapter: 10,
+    characters: {
+      lin_yan: {
+        id: "lin_yan",
+        name: "林砚",
+        traits: ["旧港档案官"],
+        knows: ["sec_tide"],
+        inventory: ["09号铜钥匙"],
+        version: 3,
+      },
+    },
+    settings: {
+      curfew: {
+        id: "curfew",
+        title: "电报房落锁规则",
+        body: "每晚 22:00 落锁。",
+        keywords: ["电报房", "22:00"],
+        version: 2,
+      },
+    },
+    secrets: {
+      sec_tide: {
+        id: "sec_tide",
+        description: "潮汐协议真相",
+        keywords: ["潮汐协议"],
+        version: 1,
+      },
+    },
+    hooks: {
+      h_04: {
+        id: "h_04",
+        description: "09 号铜钥匙",
+        plantedChapter: 3,
+        dueByChapter: 12,
+        status: "open",
+        version: 1,
+      },
+    },
+    timeline: [
+      {
+        id: "ev_10",
+        chapter: 10,
+        day: 14,
+        description: "林砚寄存潮汐钟齿轮",
+        flashback: false,
+        version: 1,
+      },
+    ],
+  },
+  truthHash: "abc12345",
+  counts: { characters: 1, settings: 1, secrets: 1, openHooks: 1, resolvedHooks: 0, timeline: 1 },
+};
+
+const SAMPLE_LIVE_PIPELINE: ArcPipelineResponse = {
+  bookId: "fog-harbor",
+  truthRevision: 4,
+  chapters: [
+    {
+      chapter: 10,
+      stage: "done",
+      status: "done",
+      revisions: 0,
+      proposalId: "ch0010-p1",
+      proposalStatus: "committed",
+      title: "失准的十七分钟",
+      wordCount: 3680,
+      auditSummary: { verdict: "pass", totalIssues: 0, blockingIssues: 0 },
+    },
+    {
+      chapter: 11,
+      stage: "await_author",
+      status: "awaiting_author",
+      revisions: 2,
+      proposalId: "ch0011-p1",
+      proposalStatus: "awaiting_author",
+      title: "三号码头的回声",
+      wordCount: 3510,
+      auditSummary: { verdict: "needs_author", totalIssues: 2, blockingIssues: 1 },
+    },
+    {
+      chapter: 12,
+      stage: "revise",
+      status: "halted",
+      revisions: 1,
+      proposalId: "ch0012-p1",
+      proposalStatus: "audited",
+      title: "九号暗闸",
+      wordCount: 2890,
+      lastError: { code: "ARC_BUDGET_EXCEEDED", message: "Chapter 12 over budget" },
+      traceSummary: {
+        durationMs: 92000,
+        tokens: { input: 38900, output: 13500, total: 52400 },
+        modelCalls: 4,
+        auditCount: 2,
+        revisionCount: 1,
+        budgetExceeded: true,
+      },
+    },
+  ],
+};
+
+const SAMPLE_LIVE_AUDITS: ArcAuditsResponse = {
+  bookId: "fog-harbor",
+  reports: [
+    {
+      proposalId: "ch0011-p1",
+      proposalStatus: "awaiting_author",
+      chapter: 11,
+      verdict: "needs_author",
+      checkedDimensions: ["truth", "persona", "hook", "timeline", "style"],
+      issues: [
+        {
+          code: "knowledge_leak",
+          dimension: "persona",
+          severity: "blocker",
+          message: "沈清弦提前提及潮汐协议",
+          source: "assertion",
+          evidence: [
+            { line: 42, quote: "沈清弦道：「潮汐协议早就改了卷宗。」" },
+            { truthRef: { kind: "secret", id: "sec_tide", version: 1 } },
+          ],
+        },
+        {
+          code: "sentence_too_long",
+          dimension: "style",
+          severity: "minor",
+          message: "1 sentence exceeds 80 chars",
+          source: "assertion",
+          evidence: [],
+        },
+      ],
+    },
+  ],
+};
+
+const SAMPLE_LIVE_PROPOSALS: ArcProposalsResponse = {
+  bookId: "fog-harbor",
+  truthRevision: 4,
+  proposals: [
+    {
+      id: "ch0011-p1",
+      chapter: 11,
+      title: "三号码头的回声",
+      status: "awaiting_author",
+      baseRevision: 4,
+      isStale: false,
+      revisions: 2,
+      wordCount: 3510,
+      ops: [{ op: "hook.resolve", hookId: "h_04" }],
+      truthDiffPreview: [
+        {
+          op: "hook.resolve",
+          targetKind: "hook",
+          targetId: "h_04",
+          before: "status: open",
+          after: "status: resolved (chapter 11)",
+        },
+      ],
+      auditSummary: { verdict: "needs_author", blockingCodes: ["knowledge_leak"], totalIssues: 2 },
+      revertEligibility: { canRevert: false, reason: "not_committed" },
+      history: [{ from: null, to: "awaiting_author", actor: "system", at: "2026-12-16T01:00:00.000Z" }],
+    },
+  ],
+};
+
+describe("arc-api client & workbench mappers", () => {
+  it("loads live workbench bundle and maps truth, pipeline, audits, and proposals", async () => {
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/arc/truth")) return jsonResponse(SAMPLE_LIVE_TRUTH);
+      if (url.endsWith("/arc/pipeline")) return jsonResponse(SAMPLE_LIVE_PIPELINE);
+      if (url.endsWith("/arc/audits")) return jsonResponse(SAMPLE_LIVE_AUDITS);
+      if (url.endsWith("/arc/proposals")) return jsonResponse(SAMPLE_LIVE_PROPOSALS);
+      return jsonResponse({ error: "not found" }, 404);
+    };
+
+    const bundle = await fetchArcWorkbenchBundle("fog-harbor", { fetchImpl: mockFetch });
+    expect(bundle.mode).toBe("live");
+    expect(bundle.truth?.truth.revision).toBe(4);
+
+    const truthItems = mapArcTruthToItems(bundle.truth!.truth);
+    expect(truthItems.map((i) => i.category)).toEqual(["character", "setting", "secret", "hook", "timeline"]);
+
+    const pipelineItems = mapArcPipelineToItems(bundle.pipeline!.chapters);
+    expect(pipelineItems.map((c) => [c.number, c.stage, c.jobStatus])).toEqual([
+      [10, "commit", "done"],
+      [11, "confirm", "awaiting_author"],
+      [12, "revise", "halted"],
+    ]);
+    expect(pipelineItems[2].budgetExceeded).toBe(true);
+
+    const auditItems = mapArcAuditsToItems(bundle.audits!.reports);
+    expect(auditItems).toHaveLength(2);
+    expect(auditItems[0].severity).toBe("high");
+    expect(auditItems[0].sourceTruthFile).toBe("secret:sec_tide (v1)");
+    expect(auditItems[1].severity).toBe("low");
+
+    const proposalItems = mapArcProposalsToItems(bundle.proposals!.proposals);
+    expect(proposalItems).toHaveLength(1);
+    expect(proposalItems[0].blockingCodes).toEqual(["knowledge_leak"]);
+    expect(proposalItems[0].diffItems[0].after).toContain("resolved");
+  });
+
+  it("distinguishes ARC_TRUTH_MISSING (uninitialized) from 404 backend_unavailable", async () => {
+    const uninitFetch: typeof fetch = async () =>
+      jsonResponse({ error: { code: "ARC_TRUTH_MISSING", message: "No story truth" } }, 404);
+    const uninitBundle = await fetchArcWorkbenchBundle("new-book", { fetchImpl: uninitFetch });
+    expect(uninitBundle.mode).toBe("uninitialized");
+
+    const missingRouteFetch: typeof fetch = async () => new Response("Not Found", { status: 404 });
+    const missingBundle = await fetchArcWorkbenchBundle("new-book", { fetchImpl: missingRouteFetch });
+    expect(missingBundle.mode).toBe("backend_unavailable");
+  });
+
+  it("surfaces 409 ARC_HUMAN_EDITED with hash details on undo", async () => {
+    const mockFetch: typeof fetch = async () =>
+      jsonResponse(
+        {
+          error: {
+            code: "ARC_HUMAN_EDITED",
+            message: "Chapter 11 was changed after commit; revert blocked",
+            details: { expectedHash: "a1b2c3d4e5f6", actualHash: "998877665544" },
+          },
+        },
+        409,
+      );
+
+    await expect(undoArcProposal("fog-harbor", "ch0011-p1", { fetchImpl: mockFetch })).rejects.toThrow(ArcApiError);
+    try {
+      await undoArcProposal("fog-harbor", "ch0011-p1", { fetchImpl: mockFetch });
+    } catch (e) {
+      const formatted = formatArcErrorForAuthor(e);
+      expect(formatted.code).toBe("ARC_HUMAN_EDITED");
+      expect(formatted.detail).toContain("a1b2c3d4");
+      expect(formatted.detail).toContain("99887766");
+    }
+  });
+
+  it("surfaces 422 ARC_UNRESOLVED_CONFLICTS with missing blocking codes on approve", async () => {
+    const mockFetch: typeof fetch = async () =>
+      jsonResponse(
+        {
+          error: {
+            code: "ARC_UNRESOLVED_CONFLICTS",
+            message: "Blocking audit issues not accepted",
+            details: { missing: ["knowledge_leak", "timeline_regression"] },
+          },
+        },
+        422,
+      );
+
+    try {
+      await approveArcProposal("fog-harbor", "ch0011-p1", {}, { fetchImpl: mockFetch });
+      expect.unreachable("should have thrown");
+    } catch (e) {
+      const formatted = formatArcErrorForAuthor(e);
+      expect(formatted.code).toBe("ARC_UNRESOLVED_CONFLICTS");
+      expect(formatted.blockingCodes).toEqual(["knowledge_leak", "timeline_regression"]);
+    }
+  });
+
+  it("sends approve, reject, and resume payloads matching contract", async () => {
+    const calls: Array<{ url: string; method: string; body: unknown }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      calls.push({
+        url: String(input),
+        method: init?.method ?? "GET",
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      });
+      return jsonResponse({ proposal: { id: "ch0011-p1", status: "committed" }, job: SAMPLE_LIVE_PIPELINE.chapters[2] });
+    };
+
+    await approveArcProposal("fog-harbor", "ch0011-p1", { overrideIssueCodes: ["knowledge_leak"] }, { fetchImpl: mockFetch });
+    await rejectArcProposal("fog-harbor", "ch0011-p1", { note: "重写结尾" }, { fetchImpl: mockFetch });
+    await resumeArcChapter("fog-harbor", 12, { resumeHalted: true, budget: { maxTokens: 80000 } }, { fetchImpl: mockFetch });
+
+    expect(calls[0]).toEqual({
+      url: "/api/v1/books/fog-harbor/arc/proposals/ch0011-p1/approve",
+      method: "POST",
+      body: { autoCommit: true, overrideIssueCodes: ["knowledge_leak"] },
+    });
+    expect(calls[1]).toEqual({
+      url: "/api/v1/books/fog-harbor/arc/proposals/ch0011-p1/reject",
+      method: "POST",
+      body: { note: "重写结尾" },
+    });
+    expect(calls[2]).toEqual({
+      url: "/api/v1/books/fog-harbor/arc/chapters/12/resume",
+      method: "POST",
+      body: { resumeHalted: true, budget: { maxTokens: 80000 } },
+    });
+  });
+
+  it("maps all 8 core chapter stages to the 6-stage UI track", () => {
+    expect(mapCoreStageToPipelineStage("outline")).toBe("outline");
+    expect(mapCoreStageToPipelineStage("draft")).toBe("draft");
+    expect(mapCoreStageToPipelineStage("audit")).toBe("audit");
+    expect(mapCoreStageToPipelineStage("revise")).toBe("revise");
+    expect(mapCoreStageToPipelineStage("await_author")).toBe("confirm");
+    expect(mapCoreStageToPipelineStage("persist")).toBe("commit");
+    expect(mapCoreStageToPipelineStage("state_update")).toBe("commit");
+    expect(mapCoreStageToPipelineStage("done")).toBe("commit");
+  });
+});
