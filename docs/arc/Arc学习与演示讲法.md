@@ -90,3 +90,11 @@
 | **Day 5：前后端契约与 Studio UI** | 读 `docs/arc/STUDIO_API_CONTRACT.md` + `studio/src/api/arc-routes.ts` + `studio/src/lib/{arc-api,arc-polling,arc-eval-api}.ts` + `Dashboard.tsx` | 启动 Studio 连接 `/tmp/arc-demo-live` 亲自点一遍确认/撤销/自动刷新/`#/arc-eval` | 能讲清 Apple HIG Liquid Glass 分层规范、前端如何处理 `409`/`422`/`503` 错误以及无闪烁轮询机制 |
 | **Day 6：模型适配器与上游接入设计** | 读 `docs/arc/MODEL_ADAPTER_PLAN.md` + `docs/arc/RUNNER_INTEGRATION_PLAN.md` + `core/src/arc/llm-adapter.ts` | `pnpm --filter @actalk/inkos-core exec vitest run src/__tests__/arc-llm-adapter.test.ts` | 能讲清「正文 + 抽取两步法」为何比单次大 JSON 更稳、密钥脱敏红线、以及为什么选择 Studio 分流而非直接改老 `runner.ts` |
 | **Day 7：模拟面试与演示彩排** | 读 `docs/arc/Arc架构与面试深度QA指南.md` + 本文 §1–§3 | 从头到尾计时演练 1 分钟讲法 + 3 分钟讲法 + 6 步实机演示 | 脱离笔记能流畅回答 T1–T9 与 B1–B5，且每题都能准确报出对应文件名与核心函数 |
+
+---
+
+## 校对注（阶段 N，Claude，按最终代码核对）
+- **T6 “100% 拦截”**：只在内置的 13 个一致性样例上实测过（13/13）。对真实模型写出的草稿，拦截率是 XX（未测），面试时请说 “在评测集上全部拦截”，不要说 “100% 拦截”。
+- **演示第 6 步 “LLM 语义 Judge（未实现）”**：后端在阶段 L 已实现（`arc/eval/llm-judge.ts`，`judgeMode: "llm"`），没有配置模型时返回 503 `ARC_MODEL_UNAVAILABLE`，只用 mock 测过。面板上的置灰文案是前端待更新项。
+- **服务端 SSE**：阶段 N 已加（`arc:*` 事件 + `GET /api/v1/arc/events?bookId=`，契约 §5.4）。前端仍保留轮询兜底。
+- **最终实测数字**（阶段 N）：test：core 865，studio 356，cli 88；test:flows：core 193，studio 20，cli 11；arc:eval 13/13；arc:demo 3 章通过。

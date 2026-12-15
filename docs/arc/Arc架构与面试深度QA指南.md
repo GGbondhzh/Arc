@@ -1,7 +1,7 @@
 # Arc 架构与面试深度 QA 指南
 
 > 结构参考《CRM 架构与面试深度 QA 指南》：每题按 “考察意图 / 机制与取舍 / 代码位置 / 追问 / 回答范式” 展开。
-> 内容只写 `arc/core` 真实存在的代码（阶段 L 之后）。路径默认相对 `packages/core/src/`。没做的写 **未实现**，没测的写 **XX（未测）**。
+> 内容只写 `arc/core` 真实存在的代码（阶段 N 收官：merge `709e8553` 之后）。路径默认相对 `packages/core/src/`。没做的写 **未实现**，没测的写 **XX（未测）**。
 > 贡献边界：凡标 “上游” 的都是 InkOS 原有能力；标 “Arc” 的才是本次魔改。
 
 ## 目录
@@ -261,11 +261,10 @@ draft → audited → awaiting_author → confirmed → committed → reverted
 
 先说清已完成什么，再主动讲边界：
 
-- 已完成：核心闭环和真实模型适配器（core 39 个 Arc 单测，适配器用 mock 的上游客户端）；Studio API（11 个 API 测试，含 run 端点、503、限流 429）；前端真数据接入；13/13 评测样例；3 章演示能在 Studio 里看到真数据；前端自动刷新（轮询）；Studio “写下一章” 的 Arc 关卡（新端点 + 旧端点 `mode:"arc"` 显式开启，默认走上游不变，5 个流程测试）；评测后端（6 个端点）和真实 LLM Judge（只用 mock 测过），RSI 应用后的配置会进入章节任务；全仓 build / typecheck / test 通过（core 865、studio 350、cli 88），test:flows 通过。
+- 已完成：核心闭环和真实模型适配器（core 39 个 Arc 单测，适配器用 mock 的上游客户端）；Studio API（11 个 API 测试，含 run 端点、503、限流 429）；前端真数据接入；13/13 评测样例；3 章演示能在 Studio 里看到真数据；前端自动刷新（轮询）；Studio “写下一章” 的 Arc 关卡（新端点 + 旧端点 `mode:"arc"` 显式开启，默认走上游不变，5 个流程测试）；评测后端（6 个端点）和真实 LLM Judge（只用 mock 测过），RSI 应用后的配置会进入章节任务；服务端 SSE 变更事件（`arc:*`，`/api/v1/arc/events`）；评测面板前端；全仓 build / typecheck / test 通过（core 865、studio 356、cli 88），test:flows 通过。
 - **未实现**：
   - 用真实密钥冒烟（适配器已实现，未测）；
   - 按书目自动走 Arc 关卡（目前需显式 `mode:"arc"` 或调用新端点）；Agent 工具表 / CLI 批量写作接入；
-  - 服务端 SSE 推送（前端目前靠轮询自动刷新）；
   - 审计层语义 reviewer 接真实模型；Judge 用真实密钥校准；
   - 自动补丁生成；
   - 分布式锁。

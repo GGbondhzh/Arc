@@ -1,7 +1,7 @@
 # Arc 评测体系与 RSI 链路：实现细节与面试 QA
 
 > 结构参考《CRM 评测体系与 RSI 链路》：评测体系 → RSI 链路 → 面试 QA。
-> 内容基于 `arc/core` 代码（阶段 L：真实 Judge + 评测后端之后）；阶段 F、I、J、L 重跑 `arc:eval` 都是 13/13。**数字只写实际跑出来的**；没做的写 **未实现**，没测的写 **XX（未测）**。
+> 内容基于 `arc/core` 代码（阶段 N 收官：merge `709e8553` 之后）；阶段 F、I、J、L、N 重跑 `arc:eval` 都是 13/13。**数字只写实际跑出来的**；没做的写 **未实现**，没测的写 **XX（未测）**。
 > 代码：`packages/core/src/arc/eval/`（`cases.ts`、`consistency.ts`、`rsi.ts`）。测试：`packages/core/src/__tests__/arc-eval.test.ts`。
 
 ---
@@ -89,6 +89,7 @@
 | 补丁自动生成（由模型提出补丁） | **未实现** |
 | 经验库 | **未实现** |
 | 持久化（阶段 L） | `arc/eval/store.ts`：`<项目>/.inkos/arc-eval/` 下存回归集、评测历史（`runs/index.json` + 每次一个文件）、RSI 状态（`rsi-state.json`：生效配置 + 决策历史） |
+| 评测面板（阶段 N，agy） | `packages/studio/src/pages/ArcEvalPage.tsx`：评测明细、历史、回归集、RSI 试跑；截图 `docs/arc/screenshots/arc-final-eval.png`。注意：面板上的 “LLM 语义 Judge” 选项仍标为 “未实现”，但后端阶段 L 已实现（没有模型时返回 503），这个文案需要前端更新 |
 | Studio 端点（阶段 L） | `packages/studio/src/api/arc-eval-routes.ts`：`POST /api/v1/arc/eval/run`、`GET history`、`GET runs/:runId`、`GET regressions`、`GET rsi`、`POST rsi/evaluate` |
 
 ## 3. 单轮流程

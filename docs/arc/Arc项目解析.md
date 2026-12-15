@@ -1,6 +1,6 @@
 # Arc 项目解析
 
-> 结构参考《crm项目解析》（全栈视角 → Agent 架构视角 → 如何介绍），内容全部基于 `arc/core` 实际代码（阶段 L：真实 Judge + 评测后端之后）。
+> 结构参考《crm项目解析》（全栈视角 → Agent 架构视角 → 如何介绍），内容全部基于 `arc/core` 实际代码（阶段 N 收官：merge `709e8553` 之后）。
 > 没有实现或没有测过的内容一律标注为 **未实现** 或 **XX（未测）**。
 
 ---
@@ -58,7 +58,7 @@ Arc 是在开源项目 **InkOS**（Narcooo，AGPL-3.0-only）上魔改出来的�
 | Arc Studio API（见 §4.1） | `packages/studio/src/api/arc-routes.ts`（在 `server.ts` 注册）；core 只读投影 `arc/inspect.ts` |
 | Studio 工作台 Liquid Glass 重塑，接入真数据（agy） | `packages/studio/src/pages/Dashboard.tsx`、`components/workbench/ArcWorkbenchData.ts`、`lib/arc-api.ts`、`components/AboutArcDialog.tsx`、`index.css` |
 
-规模：`arc/` 约 2k 行 TS（含 index）。Arc 相关测试：core 6 个文件 46 个用例（含 Judge 与评测存储 7 个）（含适配器 9 个，用 mock 的上游客户端），Studio API 11 个用例（`packages/studio/src/__tests__/arc-api.test.ts`）+ 写章关卡流程测试 5 个（`arc-write-gate.flow.test.ts`）+ 评测 API 5 个（`arc-eval-api.test.ts`），前端 API 客户端 9 个用例（`packages/studio/src/lib/arc-api.test.ts`）+ 自动刷新 8 个用例（`packages/studio/src/lib/arc-polling.test.ts`），前端两项由 agy 编写。
+规模：`arc/` 约 2k 行 TS（含 index）。Arc 相关测试：core 6 个文件 46 个用例（含 Judge 与评测存储 7 个）（含适配器 9 个，用 mock 的上游客户端），Studio API 11 个用例（`packages/studio/src/__tests__/arc-api.test.ts`）+ 写章关卡流程测试 5 个（`arc-write-gate.flow.test.ts`）+ 评测 API 5 个（`arc-eval-api.test.ts`）+ 事件 2 个（`arc-events.test.ts`），前端 API 客户端 9 个用例（`packages/studio/src/lib/arc-api.test.ts`）+ 自动刷新 8 个用例（`packages/studio/src/lib/arc-polling.test.ts`），前端两项由 agy 编写。
 
 ---
 
@@ -194,7 +194,7 @@ INKOS_STUDIO_PORT=4580 node packages/studio/dist/api/index.js "$PWD/arc-demo-out
 阶段 E 合并后实测（2026-12-16）：
 
 - build / typecheck / test 退出码均为 0
-- test（阶段 L）：core 150 文件 / 865 用例，studio 53 / 350，cli 24 / 88；test:flows：core 193、studio 20、cli 11 个用例通过
+- test（阶段 N 最终）：core 150 文件 / 865 用例，studio 55 / 356，cli 24 / 88；test:flows：core 45 / 193，studio 9 / 20，cli 2 / 11；arc:eval 13/13；arc:demo 3 章通过
 - arc:eval：13/13
 - arc:demo：
   - 第 1–3 章落盘
@@ -205,6 +205,7 @@ INKOS_STUDIO_PORT=4580 node packages/studio/dist/api/index.js "$PWD/arc-demo-out
   - token（fake 模型上报）：6000 / 8000 / 4000（第 2 章是撤销前后两次运行的累计）
 - 证据样例：`docs/arc/demo-evidence-sample.jsonl`
 - UI 截图：`docs/arc/screenshots/`
+  - `arc-final.png` / `arc-final-eval.png`（阶段 N）：演示目录作为 Studio 项目根时的工作台真数据，以及评测面板真数据（2 次评测运行，13/13）
   - `arc-e-live.png`：Studio 连演示目录的真数据（管线 3 章落盘、真相 r3）
   - `arc-d-*.png`：agy 截的空状态和错误提示，其中契约图是 `page.route` 模拟的响应
   - 其余 4 张是阶段 A–C 的示例数据界面
@@ -216,7 +217,7 @@ INKOS_STUDIO_PORT=4580 node packages/studio/dist/api/index.js "$PWD/arc-demo-out
 
 - **真实模型适配器已实现，但没有用真实密钥冒烟**：`arc/llm-adapter.ts` 只用 mock 的上游客户端测过。用户需要先在 Studio「模型配置」（或 inkos.json + secrets / 环境变量）里本地配置模型服务，Studio 的 run / resume 和 CLI 的 `arc chapter --real-model` 才会真正调用模型。没有配置时明确返回 503 `ARC_MODEL_UNAVAILABLE`。真实模型下的成本、耗时、抽取成功率、拦截率都是 XX（未测）。
 - **接入上游管线（阶段 J，方案 A）**：没有改 `pipeline/runner.ts`，而是在 Studio 入口分流。新端点 `POST .../arc/chapters/write-next`；旧的 `POST /api/v1/books/:id/write-next` 只有在请求体显式带 `mode:"arc"` 时才走 Arc 关卡。不带 mode 时完全走上游原路径，默认行为不变（流程测试已证明）。没有做的：按书目自动分流（计划里写的 “真相文件存在即分流”，为了不改变已有按钮的默认语义，改成显式开启）、Agent 工具表接入、CLI / 守护进程的批量写作仍走上游。前端 “写下一章” 按钮是否带 `mode:"arc"` 由 agy 在前端接。
-- **Studio API 已接**（阶段 D/E）：工作台的管线、真相、审计、提案读的是真数据，确认 / 拒绝 / 撤销调用真实端点。前端已加自动刷新（agy，`lib/arc-polling.ts`：轮询，页面不可见时暂停，刷新时不闪烁）。还没做：服务端 SSE 推送；没有配置模型时 run / resume 返回 503。
+- **Studio API 已接**（阶段 D/E）：工作台的管线、真相、审计、提案读的是真数据，确认 / 拒绝 / 撤销调用真实端点。前端已加自动刷新（agy，`lib/arc-polling.ts`：轮询，页面不可见时暂停，刷新时不闪烁）。阶段 N 加了服务端 SSE：复用 Studio 现有的事件总线，推送 `arc:job / proposal / truth / eval / rsi` 等变更事件，并新增只推 Arc 事件的 `GET /api/v1/arc/events?bookId=`（契约 §5.4）。事件只是 “有变化” 的通知，断线期间的事件不补发，前端轮询兜底。没有配置模型时 run / resume / write-next 返回 503。评测面板（agy，`pages/ArcEvalPage.tsx`）已经接上评测端点。
 - **claims 抽取**：适配器已实现 “正文 → 低温度 JSON 抽取 → zod 校验 → 1 次修复重试”。两次都失败时草稿带 `extractionError`，审计报 blocker `extraction_failed`，不会自动落盘。抽取质量 XX（未测）。文本断言仍只覆盖 “行首角色说出秘密关键词” 一种模式。
 - **审计层的 LLM reviewer**：评测层的 LLM Judge 已做（阶段 L），但章节审计里的语义 reviewer（`SemanticReviewer`）还没接真实模型。
 - **评审与 RSI**：真实 LLM Judge 已实现但没用真实密钥测过（评分质量 XX）；RSI 有晋级门、决策持久化和 “晋级 + 作者显式应用” 两道关，没有自动生成补丁，也没有配置回滚。
