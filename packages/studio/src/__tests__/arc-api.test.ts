@@ -144,6 +144,24 @@ describe("Arc Studio API", () => {
     expect(((await resume.json()) as Json).error.code).toBe("ARC_MODEL_UNAVAILABLE");
   });
 
+  it("an `arc demo` directory works as a Studio project root (book listed, live Arc data served)", async () => {
+    const demoRoot = await mkdtemp(join(tmpdir(), "arc-studio-demo-"));
+    try {
+      await arc.runArcDemo({ workDir: demoRoot, chapters: 3, log: () => undefined });
+      const demoApp = createStudioServer({} as never, demoRoot);
+      const books = await (await demoApp.request("/api/v1/books")).json() as Json;
+      expect(books.books.map((b: Json) => b.id)).toEqual(["ember-sect"]);
+      const pipeline = await (await demoApp.request("/api/v1/books/ember-sect/arc/pipeline")).json() as Json;
+      expect(pipeline.chapters.map((c: Json) => `${c.chapter}:${c.status}`)).toEqual(["1:done", "2:done", "3:done"]);
+      expect(pipeline.truthRevision).toBe(3);
+      const proposals = await (await demoApp.request("/api/v1/books/ember-sect/arc/proposals")).json() as Json;
+      expect(proposals.proposals.map((p: Json) => `${p.id}:${p.status}`)).toEqual(["ch0001-p1:committed", "ch0002-p1:reverted", "ch0002-p2:committed", "ch0003-p1:committed"]);
+      expect(proposals.proposals.at(-1).revertEligibility).toEqual({ canRevert: false, reason: "human_edited" });
+    } finally {
+      await rm(demoRoot, { recursive: true, force: true });
+    }
+  });
+
   it("resume with an injected model: halted job stays halted under a tight budget (429), resumes with a larger one", async () => {
     const model = new arc.ScriptedArcModel(script());
     const server = createStudioServer({} as never, root, { arcModel: () => model });

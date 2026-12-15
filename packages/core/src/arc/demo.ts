@@ -1,6 +1,8 @@
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { workDirectory } from "../harness/work-store.js";
+import { createInitialWorkManifestWrite } from "../harness/source-sync.js";
+import { BookConfigSchema } from "../models/book.js";
 import { ArcError, readTextFile } from "./hash.js";
 import { arcPaths } from "./paths.js";
 import { initTruth, loadTruth, StoryTruthSchema, type StoryTruth } from "./truth.js";
@@ -90,6 +92,15 @@ export async function runArcDemo(options: { readonly workDir: string; readonly c
     await appendFile(evidencePath, `${JSON.stringify({ at: new Date().toISOString(), kind, ...data })}\n`, "utf-8");
   };
 
+  // Register an InkOS longform Work + book.json so Studio lists the demo book.
+  const createdAt = new Date().toISOString();
+  const manifest = createInitialWorkManifestWrite({ workId: "ember-sect", title: "烬火宗（Arc 演示）", profileId: "longform-novel", language: "zh", writes: [], createdAt });
+  await mkdir(bookDir, { recursive: true });
+  await writeFile(join(options.workDir, manifest.write.relativePath), manifest.write.content, "utf-8");
+  await writeFile(join(bookDir, "book.json"), `${JSON.stringify(BookConfigSchema.parse({
+    id: "ember-sect", title: "烬火宗（Arc 演示）", platform: "local", genre: "xianxia", status: "active",
+    targetChapters: 3, chapterWordCount: 500, language: "zh", createdAt, updatedAt: createdAt,
+  }), null, 2)}\n`, "utf-8");
   await initTruth(bookDir, demoSeed());
   const memory = new AuthorMemory(options.workDir);
   await memory.set({ id: "no-bujin", kind: "banned_word", value: "不禁" });
