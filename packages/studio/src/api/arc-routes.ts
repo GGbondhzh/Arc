@@ -50,6 +50,8 @@ const STATUS_BY_CODE: Readonly<Record<string, number>> = {
   ARC_STAGE_FAILED: 502,
   ARC_CHAPTER_OUT_OF_ORDER: 409,
   ARC_JOB_RUNNING: 409,
+  ARC_EVAL_RUN_MISSING: 404,
+  ARC_JUDGE_OUTPUT_INVALID: 502,
 };
 
 const PROPOSAL_ID = /^ch\d{4}-p\d+$/;
@@ -60,7 +62,7 @@ function fail(c: Context, code: string, message: string, details?: Record<string
   return c.json({ error: { code, message, ...(details ? { details } : {}) } }, status as 400);
 }
 
-function handle(fn: (c: Context) => Promise<Response>) {
+export function handle(fn: (c: Context) => Promise<Response>) {
   return async (c: Context) => {
     try {
       return await fn(c);
@@ -229,7 +231,14 @@ export function registerArcRoutes(app: Hono, deps: ArcRouteDeps): ArcRouteHandle
 
   const execute = async (bookDir: string, model: arc.ArcModel, chapter: number, budget: { maxTokens: number } | undefined, resumeHalted: boolean) => {
     const style = await new arc.AuthorMemory(deps.projectRoot).styleRules();
-    return arc.runChapterJob({ bookDir, model, style, ...(budget ? { budget } : {}) }, chapter, { resumeHalted });
+    // RSI: the project's active tunable config (changed only by an applied, promoted patch).
+    const { activeConfig } = await new arc.ArcEvalStore(deps.projectRoot).loadRsiState();
+    return arc.runChapterJob({
+      bookDir, model, style, ...(budget ? { budget } : {}),
+      auditConfig: activeConfig.audit,
+      settingSearchLimit: activeConfig.retrieval.settingSearchLimit,
+      ...(activeConfig.prompt.promptSuffix ? { promptSuffix: activeConfig.prompt.promptSuffix } : {}),
+    }, chapter, { resumeHalted });
   };
 
   const runJob = async (c: Context, mode: "run" | "resume") => {

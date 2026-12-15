@@ -169,6 +169,7 @@ import { access, mkdir, readFile, readdir, rename, rm, stat, lstat, writeFile } 
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isSafeBookId } from "./safety.js";
 import { registerArcRoutes, type ArcRouteDeps } from "./arc-routes.js";
+import { registerArcEvalRoutes, type ArcEvalRouteDeps } from "./arc-eval-routes.js";
 import { ApiError } from "./errors.js";
 import { buildStudioBookConfig, normalizeStudioPlatform } from "./book-create.js";
 import {
@@ -2482,7 +2483,7 @@ async function probeServiceCapabilities(args: {
 
 // --- Server factory ---
 
-export function createStudioServer(initialConfig: ProjectConfig, root: string, overrides: { readonly nodeImageGenerator?: NodeImageDeps; readonly hostname?: string; readonly allowedOrigins?: readonly string[]; readonly arcModel?: ArcRouteDeps["arcModel"] } = {}) {
+export function createStudioServer(initialConfig: ProjectConfig, root: string, overrides: { readonly nodeImageGenerator?: NodeImageDeps; readonly hostname?: string; readonly allowedOrigins?: readonly string[]; readonly arcModel?: ArcRouteDeps["arcModel"]; readonly arcJudgeCompleter?: ArcEvalRouteDeps["judgeCompleter"] } = {}) {
   const app = new Hono();
   const state = new StateManager(root);
   const recoveryStore = new CreativeEpisodeStore(join(root, ".inkos", "harness.sqlite"));
@@ -4193,6 +4194,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
 
   // Arc core loop endpoints (docs/arc/STUDIO_API_CONTRACT.md)
   const arcRoutes = registerArcRoutes(app, { bookDir: (bookId) => state.bookDir(bookId), projectRoot: root, events: (event, data) => broadcast(event, data), ...(overrides.arcModel ? { arcModel: overrides.arcModel } : {}) });
+  registerArcEvalRoutes(app, { projectRoot: root, ...(overrides.arcJudgeCompleter ? { judgeCompleter: overrides.arcJudgeCompleter } : {}) });
 
   app.get("/api/v1/books/:id/truth", async (c) => {
     const id = c.req.param("id");
