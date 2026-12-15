@@ -49,6 +49,7 @@ import {
   Film,
   Languages,
   Compass,
+  FlaskConical,
   Info,
   X,
 } from "lucide-react";
@@ -90,6 +91,7 @@ interface Nav {
   toImport: (tab?: "chapters" | "canon" | "fanfic" | "spinoff" | "imitation") => void;
   toRadar: () => void;
   toDoctor: () => void;
+  toArcEval?: () => void;
   toFilmStudio: (id: string) => void;
 }
 
@@ -681,8 +683,16 @@ export function Sidebar({ nav, activePage, sse, t, mobileOpen = false, onCloseMo
               label={t("nav.doctor")}
               icon={<Stethoscope size={16} />}
               active={activePage === "doctor"}
-              onClick={nav.toDoctor}
+              onClick={wrapNav(nav.toDoctor)}
             />
+            {nav.toArcEval && (
+              <SidebarItem
+                label={tr("评测与 RSI", "Eval & RSI")}
+                icon={<FlaskConical size={16} />}
+                active={activePage === "arc-eval"}
+                onClick={wrapNav(nav.toArcEval)}
+              />
+            )}
           </div>
         </div>
         </div>
