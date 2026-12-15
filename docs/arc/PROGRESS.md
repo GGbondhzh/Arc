@@ -15,4 +15,4 @@
 - [x] D1 core：`arc/inspect.ts`（listChapterJobs / previewTruthOpsDiff / checkRevertEligibility / draftWordCount）；`continueAfterAuthorDecision` + `NO_MODEL`（作者决策后无模型推进 job）；STALE / NOT_LATEST 错误补 details
 - [x] D2 studio：`packages/studio/src/api/arc-routes.ts` 端点 + 在 server.ts 注册（`registerArcRoutes`，`createStudioServer` 的 overrides 可注入 `arcModel`）；studio typecheck 通过（需要先 build core，因为 studio 读的是 core/dist）
 - [x] D3 API 测试 `packages/studio/src/__tests__/arc-api.test.ts`，8/8 通过；demo 书目录改成和 Studio 一致：`<root>/works/<id>/source`
-- [ ] D4 契约文档修正注明
+- [x] D4 契约文档 §5 写入实现对照与修正

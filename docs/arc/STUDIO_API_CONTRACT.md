@@ -1,6 +1,6 @@
 # Arc Studio API 接口契约（Core ↔ UI）
 
-> **状态**：阶段 B 接口契约（只读对齐 `arc/core`，暂不改 UI 代码）
+> **状态**：阶段 D 已按本契约实现后端（`packages/studio/src/api/arc-routes.ts`）。与原稿不一致之处以代码为准，见文末 **§5 实现对照与修正**。
 > **Core 参考源**：`packages/core/src/arc/{proposal,chapter-job,audit,truth,trace,citation,hash,paths}.ts`
 > **UI 对照源**：`packages/studio/src/components/workbench/ArcWorkbenchData.ts`、`packages/studio/src/pages/Dashboard.tsx`
 
@@ -499,3 +499,32 @@
 2. **接入 `GET /arc/pipeline` + `GET /arc/chapters/:chapter/trace` + `POST .../resume`**：替换 `SAMPLE_CHAPTER_PIPELINE` 和启发式阶段推演，补上 `halted` 预算熔断卡片与续跑交互。
 3. **接入 `GET /arc/audits`**：替换 `SAMPLE_AUDIT_ITEMS`，实现 `blocker/major/minor` 映射与 `evidence.truthRef` 联动高亮。
 4. **接入 `GET /arc/proposals` + `approve / reject / undo`**：替换 `SAMPLE_PROPOSALS` 与本地状态，补齐冲突豁免弹窗（`ARC_UNRESOLVED_CONFLICTS`）与人工编辑保护提示（`ARC_HUMAN_EDITED`）。
+
+
+---
+
+## 5. 实现对照与修正（阶段 D，Claude，以代码安全为准）
+
+实现文件：
+- `packages/studio/src/api/arc-routes.ts`（`registerArcRoutes`，在 `server.ts` 里注册）
+- core 新增 `packages/core/src/arc/inspect.ts`（`listChapterJobs`、`previewTruthOpsDiff`、`checkRevertEligibility`、`draftWordCount`）
+- core 新增 `continueAfterAuthorDecision`（`chapter-job.ts`）
+
+测试：`packages/studio/src/__tests__/arc-api.test.ts`。
+
+| # | 原契约 | 实际实现 / 修正 |
+|---|---|---|
+| 1 | `<bookDir>/arc/...` | Studio 的 `bookDir` 是 `StateManager.bookDir(id)` = `<projectRoot>/works/<id>/source`，所以 Arc 文件在 `<projectRoot>/works/<id>/source/arc/{truth,proposals,jobs,traces,chapters,state}/`。作者偏好在 `<projectRoot>/arc-author/`。`arc demo` 已改成同一布局，demo 目录可以直接当 Studio 项目根（书 id 为 `ember-sect`）。 |
+| 2 | approve 由 API 依次调 `authorDecide` → `commit` | 服务端固定 `actor: "author"`，客户端传的 `actor` 被忽略。`autoCommit` 默认为 true：如果该章 job 正停在 `await_author` 且属于这个提案，就推进 job（persist → `ProposalStore.commit` → `persistTruth` 磁盘核验 → state_update → done），响应里附 `job`；否则直接调 `ProposalStore.commit`。API 层不写 truth，也不跳过核验。`autoCommit: false` 只确认、不落盘。 |
+| 3 | reject 只返回 proposal | 如果有对应 job，同时推进为 `rejected`，响应附 `job`。 |
+| 4 | resume 直接续跑 | 续跑需要模型。Studio 目前没有真实 Arc 模型适配器，所以 `createStudioServer(config, root, { arcModel })` 没有注入模型时返回 **503 `ARC_MODEL_UNAVAILABLE`**（新错误码）。新预算仍不够时返回 429 `ARC_BUDGET_EXCEEDED`，`details: { chapter, job }`。trace 里的 `budgetExceeded` 一旦熔断就保持 true（作为历史记录）。 |
+| 5 | pipeline `traceSummary` | 多一个字段 `toolCallCount`；`events` 只在 `?includeTraceEvents=true` 时返回。`auditSummary` 多 `blockingCodes`。真相文件还没初始化时 `truthRevision: null`（不报 404）。没有 job 的章节不出现在列表里。 |
+| 6 | proposals 列表 `auditSummary` | 字段为 `{ verdict, totalIssues, blockingIssues, blockingCodes }`；没有审计时为 `null`。 |
+| 7 | `truthDiffPreview` | 对比当前 truth 计算，只在非终态提案上返回；`committed / rejected / reverted` 返回 `[]`，避免拿已经变化的 truth 计算出误导性的 diff。 |
+| 8 | `isStale` | 只有非终态提案（含 `confirmed`）且 `baseRevision !== truth.revision` 时为 true。 |
+| 9 | 参数校验 | `proposalId` 必须匹配 `^ch\d{4}-p\d+$`（防止拼进路径造成穿越），`chapter` 必须是 ≥1 的整数，否则返回 **400 `ARC_INVALID_REQUEST`**（新错误码）。`bookId` 沿用上游 `isSafeBookId` 中间件（400 `INVALID_BOOK_ID`，该错误体不含 details）。 |
+| 10 | 错误码 | 映射表按 §1.3 实现。另外新增 `ARC_TRACE_MISSING` 404、`ARC_MODEL_UNAVAILABLE` 503、`ARC_INVALID_REQUEST` 400；表里没有的 ArcError（如 `ARC_TRUTH_INVALID_OP`）返回 422。HTTP 调用方实际收不到 `ARC_ACTOR_FORBIDDEN`，因为服务端总是以 author 身份调用。 |
+| 11 | STALE / NOT_LATEST 的 details | core 已补：`ARC_PROPOSAL_STALE` 带 `{ baseRevision, currentRevision }`；`ARC_REVERT_NOT_LATEST` 带 `{ currentRevision, expectedRevision }`。 |
+| 12 | 提案详情 | 返回完整 `ChapterProposal`（含 `text / claims / citations / audit`），再合并上视图字段（`isStale / truthDiffPreview / revertEligibility / wordCount / auditSummary`）。 |
+| 13 | SSE 事件 | **未实现**。前端在操作后自行 refetch。 |
+| 14 | 初始化 / 生成章节入口 | **未实现**（契约也没有定义）。真相文件由 core `initTruth` 播种，章节由 `runChapterJob` 生成；前端联调可以用 `inkos arc demo --dir <空目录>` 生成数据，再用该目录作为 Studio 项目根。 |
