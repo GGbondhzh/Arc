@@ -3343,7 +3343,14 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
 
   app.post("/api/v1/books/:id/write-next", async (c) => {
     const id = c.req.param("id");
-    const body = await c.req.json<{ wordCount?: number }>().catch(() => ({ wordCount: undefined }));
+    const body = await c.req.json<{ wordCount?: number; mode?: string; budget?: unknown }>().catch(() => ({ wordCount: undefined } as { wordCount?: number; mode?: string; budget?: unknown }));
+
+    // Arc gate (opt-in only): body.mode === "arc" routes to the Arc chapter job, which
+    // stops at await_author and persists nothing until the author approves. Without
+    // mode the upstream PipelineRunner path below is unchanged.
+    if (body.mode === "arc") {
+      return arcRoutes.writeNext(c, body as Record<string, unknown>);
+    }
 
     broadcast("write:start", { bookId: id });
 
@@ -4185,7 +4192,7 @@ export function createStudioServer(initialConfig: ProjectConfig, root: string, o
   // --- Truth files browser ---
 
   // Arc core loop endpoints (docs/arc/STUDIO_API_CONTRACT.md)
-  registerArcRoutes(app, { bookDir: (bookId) => state.bookDir(bookId), projectRoot: root, ...(overrides.arcModel ? { arcModel: overrides.arcModel } : {}) });
+  const arcRoutes = registerArcRoutes(app, { bookDir: (bookId) => state.bookDir(bookId), projectRoot: root, events: (event, data) => broadcast(event, data), ...(overrides.arcModel ? { arcModel: overrides.arcModel } : {}) });
 
   app.get("/api/v1/books/:id/truth", async (c) => {
     const id = c.req.param("id");

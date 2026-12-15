@@ -38,3 +38,9 @@
 - [x] I1 合并 arc/ui-liquid-glass（fc881999 前端误导小修、57dd8630 自动刷新、0dd8ca3c runner 计划）→ merge `8fb373bb`，无冲突；MODEL_ADAPTER_PLAN 阶段 F 已合并过，没有重复
 - [x] I2 验收：install / build / typecheck / test 全部通过（core 149 / 858，studio 51 / 339，cli 24 / 88）；arc:eval 13/13；arc:demo 3 章通过。Studio Arc 相关：API 11 + arc-api 9 + arc-polling 8
 - [x] I3 三篇文档、契约 #13、进度已更新：自动刷新已做（轮询）、runner 计划已写但未实施、真实模型适配器已接但未用真实密钥测；桌面已同步
+
+## 阶段 J（接入上游 runner：Arc 写章关卡）检查点
+- 方案：按 RUNNER_INTEGRATION_PLAN 推荐的方案 A（在 Studio 入口分流，零改动 `runner.ts`）。安全调整：旧的 `/write-next` **不按真相文件是否存在自动分流**，只有请求体显式带 `mode:"arc"` 才走 Arc，默认行为完全不变
+- [x] J1 `POST /api/v1/books/:id/arc/chapters/write-next`（默认异步 202 + write:start/complete/error 事件，事件带 mode:"arc"；`?sync=true` 同步返回 { job, proposal }）；书级防重入锁（run / resume / write-next 共用，运行中再触发返回 409 `ARC_JOB_RUNNING`）；旧 `/write-next` 支持 `mode:"arc"` 分流
+- [ ] J2 流程测试 `packages/studio/src/__tests__/arc-write-gate.flow.test.ts`
+- [ ] J3 全仓验收 + 文档

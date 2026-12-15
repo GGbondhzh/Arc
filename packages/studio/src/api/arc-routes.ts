@@ -21,6 +21,8 @@ export interface ArcRouteDeps {
    * (arc.resolveArcModelForProject). Resolving to undefined → 503 ARC_MODEL_UNAVAILABLE.
    */
   readonly arcModel?: (bookId: string) => arc.ArcModel | undefined | Promise<arc.ArcModel | undefined>;
+  /** Optional event sink (Studio SSE broadcast). */
+  readonly events?: (event: string, data: unknown) => void;
 }
 
 const STATUS_BY_CODE: Readonly<Record<string, number>> = {
@@ -47,6 +49,7 @@ const STATUS_BY_CODE: Readonly<Record<string, number>> = {
   ARC_MODEL_FAILED: 502,
   ARC_STAGE_FAILED: 502,
   ARC_CHAPTER_OUT_OF_ORDER: 409,
+  ARC_JOB_RUNNING: 409,
 };
 
 const PROPOSAL_ID = /^ch\d{4}-p\d+$/;
@@ -132,7 +135,13 @@ async function requireTruth(bookDir: string): Promise<arc.StoryTruth> {
   return arc.loadTruth(bookDir);
 }
 
-export function registerArcRoutes(app: Hono, deps: ArcRouteDeps): void {
+export interface ArcRouteHandles {
+  /** Used by the legacy POST /books/:id/write-next when the body says mode: "arc". */
+  readonly writeNext: (c: Context, input: Record<string, unknown>) => Promise<Response>;
+}
+
+export function registerArcRoutes(app: Hono, deps: ArcRouteDeps): ArcRouteHandles {
+  const running = new Map<string, number>();
   const base = "/api/v1/books/:id/arc";
   const dir = (c: Context) => deps.bookDir(c.req.param("id") ?? "");
 
@@ -191,14 +200,18 @@ export function registerArcRoutes(app: Hono, deps: ArcRouteDeps): void {
     return model;
   };
 
-  const runJob = async (c: Context, mode: "run" | "resume") => {
-    const chapter = chapterParam(c);
-    const bookDir = dir(c);
-    const input = await body(c);
+  const parseBudget = (input: Record<string, unknown>): { maxTokens: number } | undefined => {
     const budget = input.budget as { maxTokens?: unknown } | undefined;
-    if (budget !== undefined && (typeof budget !== "object" || budget === null || !Number.isInteger(budget.maxTokens) || (budget.maxTokens as number) < 1)) {
+    if (budget === undefined) return undefined;
+    if (typeof budget !== "object" || budget === null || !Number.isInteger(budget.maxTokens) || (budget.maxTokens as number) < 1) {
       invalid("budget.maxTokens must be a positive integer");
     }
+    return { maxTokens: budget.maxTokens as number };
+  };
+
+  /** Validate, resolve the model and take the per-book run lock. Throws ArcError (sync errors → HTTP status). */
+  const prepareRun = async (bookId: string, chapter: number, mode: "run" | "resume") => {
+    const bookDir = deps.bookDir(bookId);
     if (mode === "run") {
       const existing = await arc.loadChapterJob(bookDir, chapter);
       const truth = await arc.loadTruth(bookDir);
@@ -206,22 +219,77 @@ export function registerArcRoutes(app: Hono, deps: ArcRouteDeps): void {
         throw new arc.ArcError("ARC_CHAPTER_OUT_OF_ORDER", `Next chapter to start is ${truth.lastCommittedChapter + 1}`, { chapter, nextChapter: truth.lastCommittedChapter + 1 });
       }
     }
-    const model = await modelFor(c.req.param("id") ?? "");
-    const style = await new arc.AuthorMemory(deps.projectRoot).styleRules();
-    const result = await arc.runChapterJob(
-      { bookDir, model, style, ...(budget ? { budget: { maxTokens: budget.maxTokens as number } } : {}) },
-      chapter, { resumeHalted: mode === "resume" && input.resumeHalted === true },
-    );
-    if (result.job.status === "halted" && result.job.lastError?.code === "ARC_BUDGET_EXCEEDED") {
-      return fail(c, "ARC_BUDGET_EXCEEDED", result.job.lastError.message, { chapter, job: result.job });
+    const model = await modelFor(bookId);
+    if (running.has(bookDir)) {
+      throw new arc.ArcError("ARC_JOB_RUNNING", "An Arc chapter job is already running for this book", { chapter: running.get(bookDir) });
     }
-    return c.json(result);
+    running.set(bookDir, chapter);
+    return { bookDir, model, release: () => { running.delete(bookDir); } };
+  };
+
+  const execute = async (bookDir: string, model: arc.ArcModel, chapter: number, budget: { maxTokens: number } | undefined, resumeHalted: boolean) => {
+    const style = await new arc.AuthorMemory(deps.projectRoot).styleRules();
+    return arc.runChapterJob({ bookDir, model, style, ...(budget ? { budget } : {}) }, chapter, { resumeHalted });
+  };
+
+  const runJob = async (c: Context, mode: "run" | "resume") => {
+    const chapter = chapterParam(c);
+    const input = await body(c);
+    const budget = parseBudget(input);
+    const { bookDir, model, release } = await prepareRun(c.req.param("id") ?? "", chapter, mode);
+    try {
+      const result = await execute(bookDir, model, chapter, budget, mode === "resume" && input.resumeHalted === true);
+      if (result.job.status === "halted" && result.job.lastError?.code === "ARC_BUDGET_EXCEEDED") {
+        return fail(c, "ARC_BUDGET_EXCEEDED", result.job.lastError.message, { chapter, job: result.job });
+      }
+      return c.json(result);
+    } finally {
+      release();
+    }
   };
 
   /** Start (or continue) a chapter job with the configured model; runs until await_author / halt / error. */
   app.post(`${base}/chapters/:chapter/run`, handle((c) => runJob(c, "run")));
   /** Continue a halted job (explicit resumeHalted + optional larger budget). */
   app.post(`${base}/chapters/:chapter/resume`, handle((c) => runJob(c, "resume")));
+
+  /**
+   * "写下一章" through the Arc gate: chapter = truth.lastCommittedChapter + 1, runs to
+   * await_author (nothing is persisted until the author approves). Async by default
+   * (202 + events + polling); `?sync=true` waits and returns { job, proposal }.
+   */
+  const writeNext = async (c: Context, input: Record<string, unknown>, sync: boolean) => {
+    const bookId = c.req.param("id") ?? "";
+    const budget = parseBudget(input);
+    const truth = await arc.loadTruth(deps.bookDir(bookId));
+    const chapter = truth.lastCommittedChapter + 1;
+    const { bookDir, model, release } = await prepareRun(bookId, chapter, "run");
+    const emit = deps.events ?? (() => undefined);
+    emit("write:start", { bookId, mode: "arc", chapter });
+    const job = execute(bookDir, model, chapter, budget, false).then(
+      (result) => {
+        emit("write:complete", { bookId, mode: "arc", chapter, status: result.job.status, stage: result.job.stage, proposalId: result.proposal?.id ?? null });
+        return result;
+      },
+      (error) => {
+        const code = error instanceof arc.ArcError ? error.code : "ARC_STAGE_FAILED";
+        emit("write:error", { bookId, mode: "arc", chapter, code, error: arc.redactSecretLikeText(error instanceof Error ? error.message : String(error)) });
+        throw error;
+      },
+    ).finally(release);
+    if (!sync) {
+      job.catch(() => undefined); // recorded in the job file (lastError) and emitted above
+      return c.json({ status: "running", mode: "arc", bookId, chapter }, 202);
+    }
+    const result = await job;
+    if (result.job.status === "halted" && result.job.lastError?.code === "ARC_BUDGET_EXCEEDED") {
+      return fail(c, "ARC_BUDGET_EXCEEDED", result.job.lastError.message, { chapter, job: result.job });
+    }
+    return c.json(result);
+  };
+
+  app.post(`${base}/chapters/write-next`, handle(async (c) => writeNext(c, await body(c), c.req.query("sync") === "true")));
+
 
   app.get(`${base}/audits`, handle(async (c) => {
     const bookDir = dir(c);
@@ -308,4 +376,6 @@ export function registerArcRoutes(app: Hono, deps: ArcRouteDeps): void {
     const truth = await requireTruth(bookDir);
     return c.json({ proposal: await proposalView(bookDir, await store.get(id), truth), truthRevision: truth.revision });
   }));
+
+  return { writeNext: (c: Context, input: Record<string, unknown>) => handle(() => writeNext(c, input, c.req.query("sync") === "true"))(c) };
 }
