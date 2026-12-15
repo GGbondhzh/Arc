@@ -16,3 +16,5 @@
 - [x] D2 studio：`packages/studio/src/api/arc-routes.ts` 端点 + 在 server.ts 注册（`registerArcRoutes`，`createStudioServer` 的 overrides 可注入 `arcModel`）；studio typecheck 通过（需要先 build core，因为 studio 读的是 core/dist）
 - [x] D3 API 测试 `packages/studio/src/__tests__/arc-api.test.ts`，8/8 通过；demo 书目录改成和 Studio 一致：`<root>/works/<id>/source`
 - [x] D4 契约文档 §5 写入实现对照与修正
+- 阶段 D 验收（2026-12-16）：build / typecheck / test 全部通过（core 849、studio 319（含 Arc API 8 个）、cli 88），arc:eval 13/13，arc:demo 3 章通过。
+- 给 agy 的接手提示：前端按契约 §2 + §5 对接；联调数据用 `node packages/cli/dist/index.js arc demo --dir <空目录>` 生成，然后用该目录作为 Studio 项目根（书 id `ember-sect`）。
