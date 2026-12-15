@@ -246,14 +246,14 @@ export function createInkOSArcModel(deps: InkOSArcModelDeps): ArcModel {
 }
 
 /**
- * Build a real Arc model from the project's InkOS LLM configuration
- * (inkos.json + secrets / env, resolved by upstream). Returns undefined when no
- * usable model is configured, so callers can answer 503 ARC_MODEL_UNAVAILABLE.
+ * Resolve the project's configured upstream model into a text completer
+ * (inkos.json + secrets / env via upstream loadProjectConfig). Returns undefined
+ * when no usable model service is configured. Key values are never read here.
  */
-export async function resolveArcModelForProject(
+export async function resolveArcCompleterForProject(
   projectRoot: string,
   options: { readonly loadConfig?: typeof loadProjectConfig } = {},
-): Promise<ArcModel | undefined> {
+): Promise<{ readonly complete: ArcTextCompleter; readonly model: string; readonly temperature?: number } | undefined> {
   const load = options.loadConfig ?? loadProjectConfig;
   let config;
   try {
@@ -266,8 +266,23 @@ export async function resolveArcModelForProject(
   if (!llm?.model) return undefined;
   const client = createLLMClient(llm);
   const model = llm.model;
-  return createInkOSArcModel({
+  return {
     complete: (messages, opts) => chatCompletion(client, model, messages, opts),
-    ...(typeof llm.temperature === "number" ? { writingTemperature: llm.temperature } : {}),
-  });
+    model,
+    ...(typeof llm.temperature === "number" ? { temperature: llm.temperature } : {}),
+  };
+}
+
+/**
+ * Build a real Arc model from the project's InkOS LLM configuration.
+ * Returns undefined when no usable model is configured, so callers can answer
+ * 503 ARC_MODEL_UNAVAILABLE.
+ */
+export async function resolveArcModelForProject(
+  projectRoot: string,
+  options: { readonly loadConfig?: typeof loadProjectConfig } = {},
+): Promise<ArcModel | undefined> {
+  const resolved = await resolveArcCompleterForProject(projectRoot, options);
+  if (!resolved) return undefined;
+  return createInkOSArcModel({ complete: resolved.complete, ...(resolved.temperature !== undefined ? { writingTemperature: resolved.temperature } : {}) });
 }

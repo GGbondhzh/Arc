@@ -40,6 +40,19 @@ const EDITABLE: Readonly<Record<string, (v: unknown) => boolean>> = {
   "prompt.promptSuffix": (v) => typeof v === "string" && v.length <= 2000,
 };
 
+/** Dotted paths a patch may change (the RSI editable surface). */
+export function editablePatchPaths(): string[] {
+  return Object.keys(EDITABLE);
+}
+
+/** Human-readable list of surfaces no patch may touch. */
+export const LOCKED_SURFACES: ReadonlyArray<string> = [
+  "断言代码与严重度映射（arc/audit.ts）",
+  "真相文件 schema 与 ops（arc/truth.ts）",
+  "落盘守卫 persistTruth 与提案状态机（arc/truth.ts、arc/proposal.ts）",
+  "评测样例本身（arc/eval/cases.ts）",
+];
+
 export function applyPatch(config: ArcTunableConfig, patch: ArcPatch): ArcTunableConfig {
   const next = structuredClone(config) as unknown as Record<string, unknown>;
   for (const [path, value] of Object.entries(patch.changes)) {

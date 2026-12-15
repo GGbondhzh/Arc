@@ -13,6 +13,8 @@ export interface JudgeVerdict {
   readonly pass: boolean;
   readonly score: number;
   readonly rationale: string;
+  /** True when the judge could not produce a valid verdict (call failed / invalid output). Never counts as a pass. */
+  readonly error?: boolean;
 }
 
 export interface ArcJudge {
@@ -33,6 +35,8 @@ export interface EvalRun {
   readonly total: number;
   readonly passed: number;
   readonly failed: ReadonlyArray<string>;
+  /** Case ids whose judge errored (no verdict). They are failed, but not semantic failures. */
+  readonly judgeErrors?: ReadonlyArray<string>;
   readonly results: ReadonlyArray<CaseResult>;
 }
 
@@ -51,21 +55,31 @@ export async function runConsistencyEval(
     const report = auditDraftDeterministic(c.draft, c.truth, c.style, options.auditConfig ?? DEFAULT_AUDIT_CONFIG);
     const actualCodes = [...new Set(report.issues.map((i) => i.code))].sort();
     const assertionPass = sameSet(actualCodes, c.expectedCodes);
-    const judge = options.judge ? await options.judge.judge(c, report) : undefined;
+    let judge: JudgeVerdict | undefined;
+    if (options.judge) {
+      try {
+        judge = await options.judge.judge(c, report);
+      } catch (error) {
+        judge = { pass: false, score: 0, error: true, rationale: `judge error: ${error instanceof Error ? error.message : String(error)}` };
+      }
+    }
     results.push({
       id: c.id, assertionPass, pass: assertionPass && (judge ? judge.pass : true),
       expectedCodes: [...c.expectedCodes].sort(), actualCodes, ...(judge ? { judge } : {}),
     });
   }
   const failed = results.filter((r) => !r.pass).map((r) => r.id);
-  return { total: results.length, passed: results.length - failed.length, failed, results };
+  const judgeErrors = results.filter((r) => r.judge?.error).map((r) => r.id);
+  return { total: results.length, passed: results.length - failed.length, failed, ...(options.judge ? { judgeErrors } : {}), results };
 }
 
 /** Append failing cases to the regression set file (deduplicated by id). Returns ids added. */
 export async function recordRegressions(path: string, cases: ReadonlyArray<ConsistencyCase>, run: EvalRun): Promise<string[]> {
   const existing = (await readJsonFile<{ cases: ConsistencyCase[] }>(path))?.cases ?? [];
   const known = new Set(existing.map((c) => c.id));
-  const added = cases.filter((c) => run.failed.includes(c.id) && !known.has(c.id));
+  // Judge errors are infrastructure failures, not regressions worth pinning.
+  const judgeErrors = new Set(run.judgeErrors ?? []);
+  const added = cases.filter((c) => run.failed.includes(c.id) && !judgeErrors.has(c.id) && !known.has(c.id));
   if (added.length || existing.length === 0) await writeJsonFile(path, { cases: [...existing, ...added] });
   return added.map((c) => c.id);
 }

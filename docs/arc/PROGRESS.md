@@ -47,7 +47,7 @@
 
 ## 阶段 L（评测后端 + 真实 Judge）检查点
 - [x] L1 合并 arc/ui-liquid-glass（1d088922 前端 Arc 写章入口、a14ce636 EVAL_PANEL_PLAN）→ merge `14801b43`，无冲突；验收：build / typecheck / test 通过（core 149 / 858，studio 52 / 345，cli 24 / 88），arc:eval 13/13，arc:demo 通过
-- [ ] L2 core `arc/eval/store.ts`（项目级评测历史 / 回归集 / RSI 状态，存在 `<root>/.inkos/arc-eval/`）
-- [ ] L3 core `arc/eval/llm-judge.ts`（真实 Judge，基于阶段 F 适配器）+ runConsistencyEval 记录 judge 出错（不冒充通过）
+- [x] L2 core `arc/eval/store.ts`（`<root>/.inkos/arc-eval/`：regression.json、runs/index.json + runs/<id>.json、rsi-state.json；只有晋级且显式 apply 才改动生效配置）；`rsi.ts` 新增 `editablePatchPaths()` 和 `LOCKED_SURFACES`
+- [x] L3 core `arc/eval/llm-judge.ts`（`createLLMJudge`：temperature 0，校验 JSON 结构，失败修复 1 次，仍失败抛 ARC_JUDGE_OUTPUT_INVALID）；`runConsistencyEval` 把 Judge 出错记为 `judge.error=true` 并写入 `judgeErrors`：该用例判为不通过、不冒充通过，也不写进回归集；`llm-adapter.ts` 拆出 `resolveArcCompleterForProject`。测试 `arc-judge-store.test.ts` 7 个（mock 上游，没有用真实密钥测过）
 - [ ] L4 studio `arc-eval-routes.ts`（6 个端点）+ 测试
 - [ ] L5 文档 / 桌面
