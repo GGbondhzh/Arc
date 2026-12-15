@@ -31,4 +31,5 @@
 - [x] F1 core `arc/llm-adapter.ts`：`createInkOSArcModel`（正文 + 结构化抽取两步，zod 校验，1 次修复重试；失败时设 `extractionError`，审计报 blocker `extraction_failed`，不会落盘）、`resolveArcModelForProject`（复用上游 loadProjectConfig / createLLMClient / chatCompletion；没有配置返回 undefined）、错误映射（RATE_LIMITED / TIMEOUT / CONTEXT_EXCEEDED / UNAVAILABLE / FAILED）、`redactSecretLikeText`。测试 `src/__tests__/arc-llm-adapter.test.ts` 9 个（计划原定放 `src/arc/__tests__/`，但 vitest 只收 `src/__tests__/`，所以放在这里）
 - [x] F2 Studio：没有注入模型时默认用 `resolveArcModelForProject(projectRoot)`；新增 `POST chapters/:n/run`（只能从下一章开始，否则 409 `ARC_CHAPTER_OUT_OF_ORDER`）；新增错误码映射：RATE_LIMITED 429 / TIMEOUT 504 / CONTEXT_EXCEEDED 422 / MODEL_FAILED 502 / STAGE_FAILED 502。API 测试 11 个
 - [x] F3 CLI：`inkos arc chapter <n> [--root] [--book] [--real-model] [--max-tokens] [--resume-halted]`、`inkos arc decide <n> confirm|reject [--override] [--note]`；默认用脚本化模型，`--real-model` 显式开启；没有配置时报 ARC_MODEL_UNAVAILABLE（已实测）
-- [ ] F4 文档
+- [x] F4 三篇文档、契约 §5.1、进度已更新（真实模型适配器已实现，但没有用真实密钥冒烟）
+- 阶段 F 实测：build / typecheck / test 全部通过（core 149 文件 / 858，studio 50 / 328，cli 24 / 88），arc:eval 13/13，arc:demo 3 章通过

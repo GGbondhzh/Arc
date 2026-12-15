@@ -1,6 +1,6 @@
 # Arc 项目解析
 
-> 结构参考《crm项目解析》（全栈视角 → Agent 架构视角 → 如何介绍），内容全部基于 `arc/core` 实际代码（阶段 E：合并 UI 真数据分支 `674fca81` 之后）。
+> 结构参考《crm项目解析》（全栈视角 → Agent 架构视角 → 如何介绍），内容全部基于 `arc/core` 实际代码（阶段 F：真实模型适配器之后）。
 > 没有实现或没有测过的内容一律标注为 **未实现** 或 **XX（未测）**。
 
 ---
@@ -50,12 +50,13 @@ Arc 是在开源项目 **InkOS**（Narcooo，AGPL-3.0-only）上魔改出来的�
 | 四维确定性审计 + 可注入 reviewer | `arc/audit.ts` |
 | Trace + 单章预算熔断 | `arc/trace.ts` |
 | 模型端口 + 脚本化 fake 模型 | `arc/model.ts` |
+| 真实模型适配器（复用上游 `llm/provider.ts` 的 createLLMClient / chatCompletion 和 inkos.json / secrets 配置；正文与结构化抽取两步，zod 校验；错误映射与脱敏） | `arc/llm-adapter.ts` |
 | 评测集 / Judge 接口 / 回归集 / RSI 晋级门 | `arc/eval/cases.ts`、`arc/eval/consistency.ts`、`arc/eval/rsi.ts` |
 | 3 章演示 | `arc/demo.ts`；CLI 入口 `packages/cli/src/commands/arc.ts` |
 | Arc Studio API（10 个端点，见 §4.1） | `packages/studio/src/api/arc-routes.ts`（在 `server.ts` 注册）；core 只读投影 `arc/inspect.ts` |
 | Studio 工作台 Liquid Glass 重塑，接入真数据（agy） | `packages/studio/src/pages/Dashboard.tsx`、`components/workbench/ArcWorkbenchData.ts`、`lib/arc-api.ts`、`components/AboutArcDialog.tsx`、`index.css` |
 
-规模：`arc/` 约 2k 行 TS（含 index）。Arc 相关测试：core 4 个文件 30 个用例，Studio API 9 个用例（`packages/studio/src/__tests__/arc-api.test.ts`），前端 API 客户端 6 个用例（`packages/studio/src/lib/arc-api.test.ts`，agy 写）。
+规模：`arc/` 约 2k 行 TS（含 index）。Arc 相关测试：core 5 个文件 39 个用例（含适配器 9 个，用 mock 的上游客户端），Studio API 11 个用例（`packages/studio/src/__tests__/arc-api.test.ts`），前端 API 客户端 6 个用例（`packages/studio/src/lib/arc-api.test.ts`，agy 写）。
 
 ---
 
@@ -77,7 +78,7 @@ flowchart TB
     Memory[("author-memory.ts<br/>arc-author/preferences.json")]
     Cite["citation.ts<br/>settingId + version"]
     Trace["trace.ts<br/>token / 工具 / 耗时 / 预算"]
-    Model["model.ts<br/>ArcModel 端口<br/>（当前仅 ScriptedArcModel）"]
+    Model["model.ts / llm-adapter.ts<br/>ArcModel 端口<br/>ScriptedArcModel 或 上游 LLM 适配器"]
     Eval["eval/<br/>13 例 + Judge + 回归集 + RSI 晋级门"]
   end
 
@@ -157,7 +158,8 @@ sequenceDiagram
 | GET | `truth` | 结构化真相文件 + hash + 计数 |
 | GET | `pipeline` | 各章 job 阶段、提案状态、审计摘要、trace 摘要 |
 | GET | `chapters/:n/trace` | 单章完整 trace |
-| POST | `chapters/:n/resume` | 熔断后续跑（需服务端注入模型，没有则 503） |
+| POST | `chapters/:n/run` | 用项目已配置的模型开始 / 继续下一章 job，跑到等作者为止（没有配置模型返回 503；只能从下一章开始，否则 409） |
+| POST | `chapters/:n/resume` | 熔断后续跑（同样使用项目已配置的模型，没有则 503） |
 | GET | `audits` | 各章最新审计 |
 | GET | `proposals`、`proposals/:pid` | 提案列表 / 详情（含 diff 预览、能否撤销） |
 | POST | `proposals/:pid/approve` | 以 author 身份确认，走 core 落盘路径 |
@@ -189,7 +191,7 @@ INKOS_STUDIO_PORT=4580 node packages/studio/dist/api/index.js "$PWD/arc-demo-out
 阶段 E 合并后实测（2026-12-16）：
 
 - build / typecheck / test 退出码均为 0
-- test：core 148 文件 / 849 用例，studio 50 / 326，cli 24 / 88
+- test（阶段 F）：core 149 文件 / 858 用例，studio 50 / 328，cli 24 / 88
 - arc:eval：13/13
 - arc:demo：
   - 第 1–3 章落盘
@@ -209,10 +211,11 @@ INKOS_STUDIO_PORT=4580 node packages/studio/dist/api/index.js "$PWD/arc-demo-out
 
 ## 6. 未完成（如实）
 
-- **真实模型适配器**：只有 `ArcModel` 接口和 `ScriptedArcModel`，还没包装上游 `llm/provider.ts`。真实模型下的成本、耗时、拦截率都是 XX（未测）。
+- **真实模型适配器已实现，但没有用真实密钥冒烟**：`arc/llm-adapter.ts` 只用 mock 的上游客户端测过。用户需要先在 Studio「模型配置」（或 inkos.json + secrets / 环境变量）里本地配置模型服务，Studio 的 run / resume 和 CLI 的 `arc chapter --real-model` 才会真正调用模型。没有配置时明确返回 503 `ARC_MODEL_UNAVAILABLE`。真实模型下的成本、耗时、抽取成功率、拦截率都是 XX（未测）。
 - **接入上游管线**：Arc 闭环没有接入 `pipeline/runner.ts` 和 Agent 工具表。Studio 的 “写下一章” 仍然走上游管线，不会产生 Arc 提案；Arc 章节目前只能用 core / CLI（`runChapterJob`、`arc demo`）生成。
 - **Studio API 已接**（阶段 D/E）：工作台的管线、真相、审计、提案读的是真数据，确认 / 拒绝 / 撤销调用真实端点。还没做：SSE 推送（前端操作后自己刷新）、续跑需要的模型注入（没有模型时返回 503）。
-- **claims 抽取**：`DraftClaims` 在生产环境需要模型抽取，目前由脚本提供。文本断言只覆盖 “行首角色说出秘密关键词” 一种模式。
+- **claims 抽取**：适配器已实现 “正文 → 低温度 JSON 抽取 → zod 校验 → 1 次修复重试”。两次都失败时草稿带 `extractionError`，审计报 blocker `extraction_failed`，不会自动落盘。抽取质量 XX（未测）。文本断言仍只覆盖 “行首角色说出秘密关键词” 一种模式。
+- **LLM Judge reviewer**：计划里的 `createInkOSJudgeReviewer` 没有做（可选项）。
 - **评审与 RSI**：Judge 只有接口和确定性 fake；RSI 只有晋级门，没有自动生成补丁。
 - **环境**：Node 22 / pnpm 9 正式安装，待用户决定。
 
@@ -227,4 +230,4 @@ INKOS_STUDIO_PORT=4580 node packages/studio/dist/api/index.js "$PWD/arc-demo-out
 > - 人改过的章节不允许被撤销覆盖；
 > - 审计规则的调参要过回归不退化的晋级门。
 >
-> 目前用脚本化模型把 3 章闭环跑通，13 个评测样例全过；真实模型接入还没做。”
+> 目前用脚本化模型把 3 章闭环跑通，13 个评测样例全过；真实模型适配器已经写好并用 mock 测过，但还没用真实密钥跑过。”

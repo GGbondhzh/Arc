@@ -528,3 +528,12 @@
 | 12 | 提案详情 | 返回完整 `ChapterProposal`（含 `text / claims / citations / audit`），再合并上视图字段（`isStale / truthDiffPreview / revertEligibility / wordCount / auditSummary`）。 |
 | 13 | SSE 事件 | **未实现**。前端在操作后自行 refetch。 |
 | 14 | 初始化 / 生成章节入口 | **未实现**（契约也没有定义）。真相文件由 core `initTruth` 播种，章节由 `runChapterJob` 生成；前端联调可以用 `inkos arc demo --dir <空目录>` 生成数据，再用该目录作为 Studio 项目根。 |
+
+### 5.1 阶段 F 增补（真实模型适配器）
+
+| # | 项 | 实现 |
+|---|---|---|
+| 15 | 模型来源 | `run` / `resume` 默认调用 core `arc.resolveArcModelForProject(projectRoot)`，复用上游 `loadProjectConfig` / `createLLMClient` / `chatCompletion`，配置来自 inkos.json 加 secrets 或环境变量。拿不到可用配置时返回 **503 `ARC_MODEL_UNAVAILABLE`**。测试可以通过 `createStudioServer(..., { arcModel })` 注入模型。 |
+| 16 | 新端点 `POST /api/v1/books/:bookId/arc/chapters/:chapter/run` | 开始（或继续）一章，跑到 `await_author`、熔断或出错为止。请求体 `{ budget?: { maxTokens } }`；成功返回 `{ job, proposal? }`。没有 job 时只能从 `truth.lastCommittedChapter + 1` 开始，否则返回 **409 `ARC_CHAPTER_OUT_OF_ORDER`**（`details.nextChapter`）。这是同步请求，真实模型下可能耗时较长，耗时 XX（未测）。 |
+| 17 | 新错误码 | `ARC_MODEL_RATE_LIMITED` 429、`ARC_MODEL_TIMEOUT` 504、`ARC_CONTEXT_EXCEEDED` 422、`ARC_MODEL_FAILED` 502、`ARC_STAGE_FAILED` 502。出错后 job 停在原阶段（status `running`，带 lastError），可以再次调用 `run` 续跑。错误消息会经过 `redactSecretLikeText` 脱敏（Bearer / sk- / api_key= 等）。 |
+| 18 | 结构化抽取失败 | 不单独返回错误码：草稿带 `extractionError`，审计报 blocker `extraction_failed`，按正常流程进入修订或等作者，不会自动落盘。 |

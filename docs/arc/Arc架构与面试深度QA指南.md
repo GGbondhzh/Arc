@@ -1,7 +1,7 @@
 # Arc 架构与面试深度 QA 指南
 
 > 结构参考《CRM 架构与面试深度 QA 指南》：每题按 “考察意图 / 机制与取舍 / 代码位置 / 追问 / 回答范式” 展开。
-> 内容只写 `arc/core` 阶段 E 合并后（`674fca81` 之后）真实存在的代码。路径默认相对 `packages/core/src/`。没做的写 **未实现**，没测的写 **XX（未测）**。
+> 内容只写 `arc/core` 真实存在的代码（阶段 F：真实模型适配器之后）。路径默认相对 `packages/core/src/`。没做的写 **未实现**，没测的写 **XX（未测）**。
 > 贡献边界：凡标 “上游” 的都是 InkOS 原有能力；标 “Arc” 的才是本次魔改。
 
 ## 目录
@@ -169,7 +169,7 @@ draft → audited → awaiting_author → confirmed → committed → reverted
 
 **代码位置**：`arc/audit.ts`（`auditDraftDeterministic` L203、`runAudit` L214）。
 
-**取舍与边界**：确定性断言只有在 claims 结构化时才可靠。生产环境的 claims 需要模型抽取（**未实现**）；文本启发式只覆盖一种对白写法，召回率 XX（未测）。
+**取舍与边界**：确定性断言只有在 claims 结构化时才可靠。生产环境的 claims 由真实模型适配器抽取（`arc/llm-adapter.ts`：正文与抽取分两次调用，抽取用 temperature 0、zod 校验、1 次修复重试；仍失败就报 blocker `extraction_failed`，不让没抽到事实的草稿默默通过）。抽取质量 XX（未测，没有用真实密钥冒烟）；文本启发式只覆盖一种对白写法，召回率 XX（未测）。
 
 ---
 
@@ -208,7 +208,7 @@ draft → audited → awaiting_author → confirmed → committed → reverted
 
 **测试**：`arc-chapter-job.test.ts` “records trace … and halts on budget”：3 次调用共 6000 token；预算 3000 时在 draft 阶段熔断。
 
-**边界**：token 来自模型适配器上报，目前是 fake 模型的固定值；真实计价和金额预算 **未实现**。上游有 `llm/text-call-evidence.ts` 可以复用。
+**边界**：token 来自模型适配器上报。真实适配器把上游 `LLMResponse.usage` 的 promptTokens / completionTokens 映射成 input / output，草稿的正文和抽取两次调用会相加（mock 测试验证过累加和熔断）。真实模型下的 token 数 XX（未测）；真实计价和金额预算 **未实现**。上游有 `llm/text-call-evidence.ts` 可以复用。
 
 ---
 
@@ -223,7 +223,7 @@ draft → audited → awaiting_author → confirmed → committed → reverted
 > - 人改过的章节不能被撤销覆盖；
 > - 审计规则的调参要过回归不退化的晋级门。
 >
-> 现在用脚本化模型跑通了 3 章演示，13 个评测样例全过，真实模型还没接。”
+> 现在用脚本化模型跑通了 3 章演示，13 个评测样例全过；真实模型适配器复用上游 LLM 层，已经用 mock 测过，还没用真实密钥跑过。”
 
 ## B2 为什么是写作场景、为什么借 CRM 方法论
 
@@ -242,6 +242,7 @@ draft → audited → awaiting_author → confirmed → committed → reverted
   - `packages/core/src/arc/` 全部；
   - `packages/cli/src/commands/arc.ts`；
   - Studio 后端 `packages/studio/src/api/arc-routes.ts`；
+  - 真实模型适配器 `packages/core/src/arc/llm-adapter.ts`（底层传输和配置是上游 InkOS 的）；
   - 对应测试；
   - 文档。
 - Studio Liquid Glass 重塑和前端接真数据（`lib/arc-api.ts`、Dashboard）由 agy（另一个 AI 编码代理）在 `arc/ui-liquid-glass` 分支完成，再合并进来。
@@ -258,13 +259,12 @@ draft → audited → awaiting_author → confirmed → committed → reverted
 
 先说清已完成什么，再主动讲边界：
 
-- 已完成：核心闭环（core 30 个单测）、Studio API（9 个 API 测试）和前端真数据接入；13/13 评测样例；3 章演示能在 Studio 里看到真数据；全仓 build / typecheck / test 通过（core 849、studio 326、cli 88）。
+- 已完成：核心闭环和真实模型适配器（core 39 个 Arc 单测，适配器用 mock 的上游客户端）；Studio API（11 个 API 测试，含 run 端点、503、限流 429）；前端真数据接入；13/13 评测样例；3 章演示能在 Studio 里看到真数据；全仓 build / typecheck / test 通过（core 858、studio 328、cli 88）。
 - **未实现**：
-  - 真实模型适配器；
+  - 用真实密钥冒烟（适配器已实现，未测）；
   - 接入上游 runner（Studio 的 “写下一章” 仍走上游管线）；
   - SSE 推送；
-  - claims 模型抽取；
-  - LLM Judge 实现；
+  - LLM Judge reviewer 实现；
   - 自动补丁生成；
   - 分布式锁。
 - 真实模型下的指标全是 XX（未测），不报数字。
