@@ -18,3 +18,9 @@
 - [x] D4 契约文档 §5 写入实现对照与修正
 - 阶段 D 验收（2026-12-16）：build / typecheck / test 全部通过（core 849、studio 319（含 Arc API 8 个）、cli 88），arc:eval 13/13，arc:demo 3 章通过。
 - 给 agy 的接手提示：前端按契约 §2 + §5 对接；联调数据用 `node packages/cli/dist/index.js arc demo --dir <空目录>` 生成，然后用该目录作为 Studio 项目根（书 id `ember-sect`）。
+
+## 阶段 E 检查点
+- [x] E1 合并 arc/ui-liquid-glass `e0e60572` → merge `674fca81`，无冲突（契约 §5 保留）
+- [x] E2 合并后验收：build / typecheck / test 通过（core 849，studio 50 文件 / 325 用例，其中 Arc API 8 个 + 前端 arc-api 6 个；cli 88），arc:eval 13/13，arc:demo 3 章通过
+- [ ] E3 真数据截图 `docs/arc/screenshots/arc-e-live.png`
+- [ ] E4 文档更新
