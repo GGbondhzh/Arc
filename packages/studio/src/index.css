@@ -1,5 +1,6 @@
 /*
-  InkOS Studio — Atmospheric Literary Workbench
+  Arc Studio — Author-First Narrative Workbench (derived from InkOS, AGPL-3.0)
+  Liquid Glass Functional Chrome + Crisp Standard Content Surfaces
   Fonts: Instrument Serif (Headings/Literary), DM Sans (UI), JetBrains Mono (Data)
 */
 @import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=DM+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500&display=swap');
@@ -87,6 +88,17 @@
   --border: oklch(0.84 0.01 76);
   --input: oklch(0.92 0.005 76);
   --ring: oklch(0.45 0.12 25);
+
+  /* ── Liquid Glass Functional Layer Tokens (Light, Regular variant) ──
+     No inherent hue tint; high-contrast monochrome ink over adaptive luminance glass */
+  --arc-glass-bg: oklch(0.99 0.003 80 / 0.72);
+  --arc-glass-bg-elevated: oklch(0.995 0.002 80 / 0.82);
+  --arc-glass-border: oklch(0.18 0.01 60 / 0.10);
+  --arc-glass-specular: inset 0 1px 0 0 oklch(1 0 0 / 0.85), inset 0 -0.5px 0 0 oklch(0.18 0.01 60 / 0.06);
+  --arc-glass-shadow: 0 12px 32px -12px oklch(0.18 0.02 60 / 0.14), 0 2px 8px -2px oklch(0.18 0.02 60 / 0.08);
+  --arc-glass-pill-bg: oklch(0.16 0.01 60 / 0.07);
+  --arc-glass-pill-active-bg: oklch(0.18 0.015 60 / 0.11);
+  --arc-scroll-edge-color: var(--background);
 }
 
 /* ── Dark Mode: Obsidian & Candlelight ── */
@@ -125,6 +137,16 @@
   --border: oklch(0.30 0.02 250);
   --input: oklch(0.25 0.02 250);
   --ring: oklch(0.78 0.14 85);
+
+  /* ── Liquid Glass Functional Layer Tokens (Dark, Regular variant) ── */
+  --arc-glass-bg: oklch(0.17 0.012 250 / 0.72);
+  --arc-glass-bg-elevated: oklch(0.20 0.014 250 / 0.82);
+  --arc-glass-border: oklch(0.96 0.005 250 / 0.12);
+  --arc-glass-specular: inset 0 1px 0 0 oklch(1 0 0 / 0.16), inset 0 -0.5px 0 0 oklch(0 0 0 / 0.35);
+  --arc-glass-shadow: 0 16px 36px -12px oklch(0 0 0 / 0.55), 0 2px 10px -2px oklch(0 0 0 / 0.35);
+  --arc-glass-pill-bg: oklch(0.96 0.005 250 / 0.08);
+  --arc-glass-pill-active-bg: oklch(0.96 0.005 250 / 0.15);
+  --arc-scroll-edge-color: var(--background);
 }
 
 body {
@@ -188,7 +210,7 @@ h1, h2, h3, h4 {
   font-weight: 500;
 }
 
-h1 { font-size: 2.25rem; font-style: italic; }
+h1 { font-size: 2.25rem; }
 h2 { font-size: 1.75rem; }
 h3 { font-size: 1.25rem; }
 
@@ -233,25 +255,111 @@ h3 { font-size: 1.25rem; }
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* ── Premium Layout Utilities ── */
+/* ── Liquid Glass Functional Layer (Apple HIG Principles) ──
+   Reserved strictly for floating navigation, toolbars, sidebars, and floating controls.
+   Never apply to content cards, prose, or tables. */
+.arc-glass-regular {
+  background-color: var(--arc-glass-bg);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--arc-glass-border);
+  box-shadow: var(--arc-glass-shadow), var(--arc-glass-specular);
+}
+
+.arc-glass-elevated {
+  background-color: var(--arc-glass-bg-elevated);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid var(--arc-glass-border);
+  box-shadow: var(--arc-glass-shadow), var(--arc-glass-specular);
+}
+
+.arc-glass-capsule {
+  border-radius: 9999px;
+  background-color: var(--arc-glass-pill-bg);
+  border: 1px solid var(--arc-glass-border);
+  box-shadow: inset 0 1px 0 0 oklch(1 0 0 / 0.22);
+}
+
+.arc-glass-pill-active {
+  background-color: var(--arc-glass-pill-active-bg);
+  color: var(--foreground);
+  box-shadow: inset 0 1px 0 0 oklch(1 0 0 / 0.28), 0 1px 2px 0 oklch(0 0 0 / 0.08);
+}
+
+/* Scroll edge soft fade under floating glass bars */
+.arc-scroll-edge-top {
+  background: linear-gradient(
+    to bottom,
+    var(--arc-scroll-edge-color) 0%,
+    color-mix(in oklch, var(--arc-scroll-edge-color) 75%, transparent) 48%,
+    transparent 100%
+  );
+}
+
+.arc-scroll-edge-bottom {
+  background: linear-gradient(
+    to top,
+    var(--arc-scroll-edge-color) 0%,
+    color-mix(in oklch, var(--arc-scroll-edge-color) 75%, transparent) 48%,
+    transparent 100%
+  );
+}
+
+/* Standard opaque surface for content layer (truth cards, chapters, audits, proposals) */
+.arc-surface-card {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.arc-surface-card:hover {
+  border-color: color-mix(in oklch, var(--foreground) 22%, var(--border));
+  box-shadow: var(--shadow-md);
+}
+
+/* Legacy utility kept compatible, fixed valid backdrop-filter syntax */
 .glass-panel {
-  backdrop-blur: 16px;
-  background-color: color-mix(in oklch, var(--card) 70%, transparent);
-  border: 1px solid color-mix(in oklch, var(--border) 50%, transparent);
-  box-shadow: var(--shadow-3d);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  background-color: var(--arc-glass-bg);
+  border: 1px solid var(--arc-glass-border);
+  box-shadow: var(--arc-glass-shadow), var(--arc-glass-specular);
 }
 
 .paper-sheet {
   background-color: var(--card);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow-md);
-  transition: box-shadow 0.3s cubic-bezier(0.16, 1, 0.3, 1),
-              border-color 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .paper-sheet:hover {
-  box-shadow: var(--shadow-3d-hover);
-  border-color: var(--primary);
+  box-shadow: var(--shadow-md);
+  border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+}
+
+/* ── Accessibility Fallbacks (Apple HIG Required) ── */
+@media (prefers-reduced-transparency: reduce) {
+  .arc-glass-regular,
+  .arc-glass-elevated,
+  .glass-panel {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: var(--card);
+    border-color: var(--border);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* ── ChatPanel Animations ── */

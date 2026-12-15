@@ -48,8 +48,11 @@ import {
   Rows3,
   Film,
   Languages,
+  Compass,
+  Info,
+  X,
 } from "lucide-react";
-import { InkosLogo } from "./InkosLogo";
+import { ArcLogo } from "./InkosLogo";
 
 // 历史记录里的会话混装多种类型（chat / short / play / book-create），用图标区分。
 function SessionKindIcon({ kind, className }: { readonly kind?: string; readonly className?: string }) {
@@ -90,11 +93,14 @@ interface Nav {
   toFilmStudio: (id: string) => void;
 }
 
-export function Sidebar({ nav, activePage, sse, t }: {
+export function Sidebar({ nav, activePage, sse, t, mobileOpen = false, onCloseMobile, onOpenAbout }: {
   nav: Nav;
   activePage: string;
   sse: { messages: ReadonlyArray<SSEMessage> };
   t: TFunction;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
+  onOpenAbout?: () => void;
 }) {
   const { data, refetch: refetchBooks, mutate: mutateBooks } = useApi<{ books: ReadonlyArray<BookSummary> }>("/books");
   const { data: filmsData, refetch: refetchFilms } = useApi<{ films: ReadonlyArray<{ projectId: string; title: string }> }>("/interactive-films");
@@ -290,44 +296,85 @@ export function Sidebar({ nav, activePage, sse, t }: {
     setDeleteTarget(null);
   };
 
-  return (
-    <aside className="w-[260px] shrink-0 border-r border-border bg-background/80 backdrop-blur-md flex flex-col h-full overflow-hidden select-none">
-      {/* Logo Area */}
-      <div className="px-6 py-8">
+  const wrapNav = (fn: () => void) => () => {
+    fn();
+    onCloseMobile?.();
+  };
+
+  const sidebarShell = (
+    <aside
+      aria-label={tr("主导航", "Primary navigation")}
+      className="arc-glass-regular w-[268px] shrink-0 rounded-[24px] flex flex-col h-full overflow-hidden select-none text-foreground"
+    >
+      {/* Brand Header */}
+      <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-2 shrink-0">
         <button
-          onClick={nav.toDashboard}
-          className="group flex items-center gap-3 hover:opacity-80 transition-all duration-300"
+          type="button"
+          onClick={wrapNav(nav.toDashboard)}
+          className="group flex items-center gap-3 rounded-[16px] px-2 py-1.5 hover:bg-[var(--arc-glass-pill-bg)] transition-colors text-left"
         >
-          <InkosLogo className="w-11 h-11 shrink-0 group-hover:scale-105 transition-transform" />
+          <ArcLogo className="w-9 h-9 shrink-0 text-foreground group-hover:scale-[1.03] transition-transform" />
           <div className="flex flex-col">
-            <span className="font-serif text-[27px] leading-none italic font-medium">InkOS</span>
-            <span className="text-[13px] uppercase tracking-[0.22em] text-muted-foreground font-bold mt-1.5">Studio</span>
+            <span className="font-serif text-[24px] leading-none font-medium tracking-tight text-foreground">Arc</span>
+            <span className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground font-semibold mt-1">
+              {tr("叙事工作台", "Studio")}
+            </span>
           </div>
+        </button>
+
+        {onCloseMobile && (
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label={tr("关闭导航栏", "Close navigation")}
+            className="lg:hidden flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-[var(--arc-glass-pill-bg)] transition-colors"
+          >
+            <X size={16} />
+          </button>
+        )}
+      </div>
+
+      {/* First-class Workbench Entry */}
+      <div className="px-3 pb-2 shrink-0">
+        <button
+          type="button"
+          onClick={wrapNav(nav.toDashboard)}
+          aria-current={activePage === "dashboard" ? "page" : undefined}
+          className={`w-full flex items-center gap-2.5 rounded-full px-3.5 py-2 text-sm font-medium transition-all ${
+            activePage === "dashboard"
+              ? "arc-glass-pill-active"
+              : "text-muted-foreground hover:text-foreground hover:bg-[var(--arc-glass-pill-bg)]"
+          }`}
+        >
+          <Compass size={16} className="shrink-0" />
+          <span className="flex-1 text-left">{tr("作者工作台", "Author Workbench")}</span>
         </button>
       </div>
 
-      {/* Main Navigation */}
-      <div className="flex-1 overflow-y-auto px-4 py-2 space-y-6">
-        {/* InkOS Create Section — always visible, two columns. */}
+      {/* Main Navigation with scroll-edge fade */}
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        <div className="pointer-events-none absolute top-0 left-0 right-0 h-4 z-10 arc-scroll-edge-top opacity-70" />
+        <div className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
+        {/* Arc Create Section — always visible, two columns. */}
         <div>
-          <div className="px-3 mb-2.5">
-            <span className="text-[16px] leading-6 uppercase tracking-[0.1em] text-muted-foreground font-bold">
+          <div className="px-3 mb-2">
+            <span className="text-[11px] leading-5 uppercase tracking-[0.14em] text-muted-foreground font-semibold">
               {t("nav.createSection")}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-1">
-            <CreateItem icon={<BookPlus size={16} />} label={t("nav.createNovel")} active={activePage === "book-create"} onClick={handleOpenBookCreate} />
-            <CreateItem icon={<ScrollText size={16} />} label={t("nav.createShort")} onClick={() => launchProjectMode("short")} />
-            <CreateItem icon={<Clapperboard size={16} />} label={t("nav.createScript")} onClick={() => launchProjectMode("script")} />
-            <CreateItem icon={<Rows3 size={16} />} label={t("nav.createStoryboard")} onClick={() => launchProjectMode("storyboard")} />
-            <CreateItem icon={<Film size={16} />} label={t("nav.createInteractiveFilm")} onClick={() => launchProjectMode("interactive-film")} />
-            <CreateItem icon={<Feather size={16} />} label={t("nav.createFanfic")} onClick={() => handleCreateProjectChatSession("fanfic_init")} />
-            <CreateItem icon={<BookCopy size={16} />} label={t("nav.createSpinoff")} onClick={() => handleCreateProjectChatSession("spinoff_create")} />
-            <CreateItem icon={<Wand2 size={16} />} label={t("nav.createImitation")} onClick={() => handleCreateProjectChatSession("style_imitation")} />
-            <CreateItem icon={<FileInput size={16} />} label={t("nav.createContinuation")} onClick={() => handleCreateProjectChatSession("continuation_import")} />
-            <CreateItem icon={<Languages size={16} />} label={t("nav.createTranslation")} onClick={() => handleCreateProjectChatSession("translation_create")} />
-            <CreateItem icon={<GitBranch size={16} />} label={t("nav.createBranching")} onClick={() => launchProjectMode("play", "guided")} />
-            <CreateItem icon={<Gamepad2 size={16} />} label={t("nav.createFree")} onClick={() => launchProjectMode("play", "open")} />
+            <CreateItem icon={<BookPlus size={15} />} label={t("nav.createNovel")} active={activePage === "book-create"} onClick={wrapNav(handleOpenBookCreate)} />
+            <CreateItem icon={<ScrollText size={15} />} label={t("nav.createShort")} onClick={wrapNav(() => launchProjectMode("short"))} />
+            <CreateItem icon={<Clapperboard size={15} />} label={t("nav.createScript")} onClick={wrapNav(() => launchProjectMode("script"))} />
+            <CreateItem icon={<Rows3 size={15} />} label={t("nav.createStoryboard")} onClick={wrapNav(() => launchProjectMode("storyboard"))} />
+            <CreateItem icon={<Film size={15} />} label={t("nav.createInteractiveFilm")} onClick={wrapNav(() => launchProjectMode("interactive-film"))} />
+            <CreateItem icon={<Feather size={15} />} label={t("nav.createFanfic")} onClick={wrapNav(() => handleCreateProjectChatSession("fanfic_init"))} />
+            <CreateItem icon={<BookCopy size={15} />} label={t("nav.createSpinoff")} onClick={wrapNav(() => handleCreateProjectChatSession("spinoff_create"))} />
+            <CreateItem icon={<Wand2 size={15} />} label={t("nav.createImitation")} onClick={wrapNav(() => handleCreateProjectChatSession("style_imitation"))} />
+            <CreateItem icon={<FileInput size={15} />} label={t("nav.createContinuation")} onClick={wrapNav(() => handleCreateProjectChatSession("continuation_import"))} />
+            <CreateItem icon={<Languages size={15} />} label={t("nav.createTranslation")} onClick={wrapNav(() => handleCreateProjectChatSession("translation_create"))} />
+            <CreateItem icon={<GitBranch size={15} />} label={t("nav.createBranching")} onClick={wrapNav(() => launchProjectMode("play", "guided"))} />
+            <CreateItem icon={<Gamepad2 size={15} />} label={t("nav.createFree")} onClick={wrapNav(() => launchProjectMode("play", "open"))} />
           </div>
         </div>
 
@@ -638,19 +685,32 @@ export function Sidebar({ nav, activePage, sse, t }: {
             />
           </div>
         </div>
+        </div>
+        <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-5 z-10 arc-scroll-edge-bottom opacity-70" />
       </div>
 
-      {/* Footer / Status Area — only show when agent is online */}
-      {daemon?.running && (
-        <div className="p-4 border-t border-border bg-secondary/40">
-          <div className="flex items-center gap-3 px-3 py-2 rounded-lg bg-card border border-border shadow-sm">
+      {/* Footer / Status & Upstream Attribution */}
+      <div className="p-3 border-t border-[var(--arc-glass-border)] space-y-2 shrink-0">
+        {daemon?.running && (
+          <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-[var(--arc-glass-pill-bg)]">
             <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-[11px] font-semibold text-foreground/80 uppercase tracking-wider">
+            <span className="text-[11px] font-semibold text-foreground/85 uppercase tracking-wider">
               {t("nav.agentOnline")}
             </span>
           </div>
-        </div>
-      )}
+        )}
+        <button
+          type="button"
+          onClick={() => onOpenAbout?.()}
+          className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-full text-[11px] text-muted-foreground hover:text-foreground hover:bg-[var(--arc-glass-pill-bg)] transition-colors"
+        >
+          <span className="inline-flex items-center gap-1.5 truncate">
+            <Info size={12} className="shrink-0" />
+            <span className="truncate">{tr("基于 InkOS · AGPL-3.0", "Based on InkOS · AGPL-3.0")}</span>
+          </span>
+          <span className="text-[10px] font-mono opacity-75 shrink-0">Arc</span>
+        </button>
+      </div>
 
       <Dialog
         open={renameTarget !== null}
@@ -720,6 +780,30 @@ export function Sidebar({ nav, activePage, sse, t }: {
       />
     </aside>
   );
+
+  return (
+    <>
+      {/* Desktop floating glass sidebar */}
+      <div className="hidden lg:flex h-full p-3 pr-0 shrink-0">
+        {sidebarShell}
+      </div>
+
+      {/* Mobile / narrow floating glass drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <button
+            type="button"
+            aria-label={tr("关闭导航遮罩", "Close navigation backdrop")}
+            onClick={onCloseMobile}
+            className="fixed inset-0 bg-black/35 backdrop-blur-[2px]"
+          />
+          <div className="relative z-10 h-full p-3 flex">
+            {sidebarShell}
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
 
 function getSessionLabel(session: { sessionId: string; title: string | null; messages: ReadonlyArray<{ role: string; content: string }> }): string {
@@ -767,14 +851,14 @@ function SectionHeader({ label, expanded, onToggle }: {
     <button
       type="button"
       onClick={onToggle}
-      className="group flex w-full items-center gap-1.5 px-3 py-2 text-left"
+      className="group flex w-full items-center gap-1.5 px-3 py-1.5 text-left rounded-full hover:bg-[var(--arc-glass-pill-bg)] transition-colors"
     >
-      <span className="flex-1 text-[16px] leading-6 uppercase tracking-[0.1em] text-muted-foreground font-bold group-hover:text-foreground transition-colors">
+      <span className="flex-1 text-[11px] leading-5 uppercase tracking-[0.14em] text-muted-foreground font-semibold group-hover:text-foreground transition-colors">
         {label}
       </span>
       <ChevronRight
-        size={15}
-        className={`text-muted-foreground/50 transition-transform duration-200 ${expanded ? "rotate-90" : ""}`}
+        size={14}
+        className={`text-muted-foreground/60 transition-transform duration-200 ${expanded ? "rotate-90" : ""}`}
       />
     </button>
   );
@@ -790,13 +874,13 @@ function CreateItem({ icon, label, active, onClick }: {
     <button
       type="button"
       onClick={onClick}
-      className={`flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-2.5 text-left text-[16px] leading-6 transition-all ${
+      className={`flex min-w-0 items-center gap-2 rounded-[14px] px-2.5 py-2 text-left text-[13px] leading-5 transition-all ${
         active
-          ? "border border-border bg-secondary text-foreground font-medium shadow-sm"
-          : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
+          ? "arc-glass-pill-active font-medium"
+          : "text-muted-foreground hover:bg-[var(--arc-glass-pill-bg)] hover:text-foreground"
       }`}
     >
-      <span className={`shrink-0 ${active ? "text-primary" : ""}`}>{icon}</span>
+      <span className="shrink-0">{icon}</span>
       <span className="truncate">{label}</span>
     </button>
   );
@@ -812,17 +896,18 @@ function SidebarItem({ label, icon, active, onClick, badge, badgeColor }: {
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
-      className={`w-full group flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-all duration-200 ${
+      className={`w-full group flex items-center gap-2.5 px-3 py-2 rounded-full text-[13.5px] transition-all duration-200 ${
         active
-          ? "bg-secondary text-foreground font-medium shadow-sm border border-border"
-          : "text-foreground font-medium hover:text-foreground hover:bg-secondary/50"
+          ? "arc-glass-pill-active font-medium"
+          : "text-muted-foreground font-medium hover:text-foreground hover:bg-[var(--arc-glass-pill-bg)]"
       }`}
     >
-      <span className={`transition-colors ${active ? "text-primary" : "text-muted-foreground group-hover:text-foreground"}`}>
+      <span className={`transition-colors ${active ? "text-foreground" : "text-muted-foreground group-hover:text-foreground"}`}>
         {icon}
       </span>
-      <span className="flex-1 text-left">{label}</span>
+      <span className="flex-1 text-left truncate">{label}</span>
       {badge && (
         <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-tight ${badgeColor}`}>
           {badge}

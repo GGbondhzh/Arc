@@ -31,8 +31,8 @@ import { useTheme } from "./hooks/use-theme";
 import { useI18n } from "./hooks/use-i18n";
 import { setAppLanguage, tr } from "./lib/app-language";
 import { postApi, putApi, useApi } from "./hooks/use-api";
-import { Sun, Moon } from "lucide-react";
-import { House } from "lucide-react";
+import { Sun, Moon, House, Menu, Info } from "lucide-react";
+import { AboutArcDialog } from "./components/AboutArcDialog";
 
 export type { HashRoute as Route } from "./hooks/use-hash-route";
 
@@ -61,6 +61,8 @@ export function App() {
   const { data: project, error: projectError, refetch: refetchProject } = useApi<{ language: string; languageExplicit: boolean }>("/project");
   const [showLanguageSelector, setShowLanguageSelector] = useState(false);
   const [ready, setReady] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
 
   const isDark = theme === "dark";
 
@@ -176,61 +178,107 @@ export function App() {
 
   return (
     <div className="h-screen bg-background text-foreground flex overflow-hidden font-sans">
-      {/* Left Sidebar */}
-      <Sidebar nav={nav} activePage={activePage} sse={sse} t={t} />
+      {/* Left Floating Liquid Glass Sidebar */}
+      <Sidebar
+        nav={nav}
+        activePage={activePage}
+        sse={sse}
+        t={t}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
+        onOpenAbout={() => setAboutOpen(true)}
+      />
 
-      {/* Center Content */}
-      <div className="flex-1 flex flex-col min-w-0 bg-background/30 backdrop-blur-sm">
-        {/* Header Strip */}
-        <header className="h-14 shrink-0 flex items-center justify-between px-8 border-b border-border/40">
-          <div className="flex items-center gap-2">
-             <button
-               onClick={nav.toDashboard}
-               className="inline-flex items-center gap-2 rounded-lg border border-border/50 bg-card/70 px-3.5 py-2 text-[17px] font-semibold text-foreground hover:bg-secondary/50 transition-colors"
-             >
-               <House size={18} />
-               <span>{t("bread.home")}</span>
-               <span className="text-muted-foreground/70">/</span>
-               <span className="font-serif">InkOS Studio</span>
-             </button>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className="flex gap-0.5 bg-muted/50 rounded-lg p-0.5">
+      {/* Center Content Shell */}
+      <div className="flex-1 flex flex-col min-w-0 relative">
+        {/* Floating Liquid Glass Header Strip */}
+        <header className="pointer-events-none sticky top-0 z-30 px-3 pt-3 sm:px-5 sm:pt-3 shrink-0">
+          <div className="pointer-events-auto arc-glass-regular mx-auto flex h-13 max-w-6xl items-center justify-between gap-2 rounded-full px-2.5 sm:px-3.5">
+            <div className="flex items-center gap-1.5 min-w-0">
               <button
-                onClick={async () => {
-                  await putApi("/project", { language: "zh" });
-                  refetchProject();
-                }}
-                className={`px-2.5 py-1 text-[16px] font-medium rounded-md ${currentLang === "zh" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+                type="button"
+                onClick={() => setMobileNavOpen(true)}
+                aria-label={tr("打开导航栏", "Open navigation")}
+                className="lg:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-[var(--arc-glass-pill-bg)] transition-colors"
               >
-                中
+                <Menu size={18} />
               </button>
               <button
-                onClick={async () => {
-                  await putApi("/project", { language: "en" });
-                  refetchProject();
-                }}
-                className={`px-2.5 py-1 text-[16px] font-medium rounded-md ${currentLang === "en" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+                type="button"
+                onClick={nav.toDashboard}
+                className="inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium text-foreground hover:bg-[var(--arc-glass-pill-bg)] transition-colors min-w-0"
               >
-                EN
+                <House size={15} className="shrink-0" />
+                <span className="truncate">{tr("工作台", "Workbench")}</span>
+                <span className="text-muted-foreground/60 hidden sm:inline">/</span>
+                <span className="font-serif text-base tracking-tight hidden sm:inline">Arc Studio</span>
               </button>
             </div>
 
-            <button
-              onClick={() => setTheme(isDark ? "light" : "dark")}
-              className="text-muted-foreground hover:text-foreground transition-colors"
-            >
-              {isDark ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <div
+                role="group"
+                aria-label={tr("语言切换", "Language switcher")}
+                className="arc-glass-capsule flex items-center gap-0.5 p-0.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={currentLang === "zh"}
+                  onClick={async () => {
+                    await putApi("/project", { language: "zh" });
+                    refetchProject();
+                  }}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-full transition-colors ${
+                    currentLang === "zh" ? "arc-glass-pill-active" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  中
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={currentLang === "en"}
+                  onClick={async () => {
+                    await putApi("/project", { language: "en" });
+                    refetchProject();
+                  }}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-full transition-colors ${
+                    currentLang === "en" ? "arc-glass-pill-active" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  EN
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setTheme(isDark ? "light" : "dark")}
+                aria-label={isDark ? tr("切换浅色模式", "Switch to light mode") : tr("切换深色模式", "Switch to dark mode")}
+                className="arc-glass-capsule flex h-8 w-8 items-center justify-center text-foreground hover:bg-[var(--arc-glass-pill-active-bg)] transition-colors"
+              >
+                {isDark ? <Sun size={15} /> : <Moon size={15} />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAboutOpen(true)}
+                aria-label={tr("关于 Arc 与上游署名", "About Arc & upstream attribution")}
+                title={tr("关于 Arc（基于 InkOS · AGPL-3.0）", "About Arc (based on InkOS · AGPL-3.0)")}
+                className="arc-glass-capsule hidden sm:flex h-8 w-8 items-center justify-center text-muted-foreground hover:text-foreground hover:bg-[var(--arc-glass-pill-active-bg)] transition-colors"
+              >
+                <Info size={15} />
+              </button>
+            </div>
           </div>
         </header>
 
-        {/* Main Content Area */}
+        {/* Scroll-edge soft fade below floating glass header */}
+        <div className="pointer-events-none h-5 -mb-5 z-20 arc-scroll-edge-top shrink-0" />
+
+        {/* Main Content Area (Standard opaque surfaces, never glass) */}
         <main className="flex-1 relative overflow-y-auto scroll-smooth">
           {route.page === "dashboard" && (
-            <div className="max-w-4xl mx-auto px-6 py-12 md:px-12 lg:py-16 fade-in">
-              <Dashboard nav={nav} sse={sse} theme={theme} t={t} />
+            <div className="max-w-6xl mx-auto px-4 pt-6 pb-12 sm:px-6 md:px-8 lg:pt-8 fade-in">
+              <Dashboard nav={nav} sse={sse} theme={theme} t={t} onOpenAbout={() => setAboutOpen(true)} />
             </div>
           )}
           {route.page === "work" && (
@@ -393,6 +441,7 @@ export function App() {
           )}
         </main>
       </div>
+      <AboutArcDialog open={aboutOpen} onOpenChange={setAboutOpen} />
     </div>
   );
 }
