@@ -44,3 +44,10 @@
 - [x] J1 `POST /api/v1/books/:id/arc/chapters/write-next`（默认异步 202 + write:start/complete/error 事件，事件带 mode:"arc"；`?sync=true` 同步返回 { job, proposal }）；书级防重入锁（run / resume / write-next 共用，运行中再触发返回 409 `ARC_JOB_RUNNING`）；旧 `/write-next` 支持 `mode:"arc"` 分流
 - [x] J2 流程测试 `packages/studio/src/__tests__/arc-write-gate.flow.test.ts` 5/5：Arc 模式确认前不落盘、确认后落盘、人工改过后撤销返回 409；旧 `/write-next` 带 `mode:"arc"` 时异步 202；不带 mode 时走上游路径（测试环境下上游报 LLM_CONFIG_ERROR，证明没有进入 Arc），Arc 状态零变化；并发返回 409；没有模型返回 503
 - [x] J3 验收：build / typecheck / test / test:flows 全部通过（test：core 149 / 858，studio 52 / 344，cli 24 / 88；flows：core 45 / 193，studio 9 / 20，cli 2 / 11）；arc:eval 13/13；arc:demo 3 章通过；文档、契约 §5.2、桌面已同步
+
+## 阶段 L（评测后端 + 真实 Judge）检查点
+- [x] L1 合并 arc/ui-liquid-glass（1d088922 前端 Arc 写章入口、a14ce636 EVAL_PANEL_PLAN）→ merge `14801b43`，无冲突；验收：build / typecheck / test 通过（core 149 / 858，studio 52 / 345，cli 24 / 88），arc:eval 13/13，arc:demo 通过
+- [ ] L2 core `arc/eval/store.ts`（项目级评测历史 / 回归集 / RSI 状态，存在 `<root>/.inkos/arc-eval/`）
+- [ ] L3 core `arc/eval/llm-judge.ts`（真实 Judge，基于阶段 F 适配器）+ runConsistencyEval 记录 judge 出错（不冒充通过）
+- [ ] L4 studio `arc-eval-routes.ts`（6 个端点）+ 测试
+- [ ] L5 文档 / 桌面
