@@ -33,3 +33,8 @@
 - [x] F3 CLI：`inkos arc chapter <n> [--root] [--book] [--real-model] [--max-tokens] [--resume-halted]`、`inkos arc decide <n> confirm|reject [--override] [--note]`；默认用脚本化模型，`--real-model` 显式开启；没有配置时报 ARC_MODEL_UNAVAILABLE（已实测）
 - [x] F4 三篇文档、契约 §5.1、进度已更新（真实模型适配器已实现，但没有用真实密钥冒烟）
 - 阶段 F 实测：build / typecheck / test 全部通过（core 149 文件 / 858，studio 50 / 328，cli 24 / 88），arc:eval 13/13，arc:demo 3 章通过
+
+## 阶段 I（合并 + 验收）检查点
+- [x] I1 合并 arc/ui-liquid-glass（fc881999 前端误导小修、57dd8630 自动刷新、0dd8ca3c runner 计划）→ merge `8fb373bb`，无冲突；MODEL_ADAPTER_PLAN 阶段 F 已合并过，没有重复
+- [x] I2 验收：install / build / typecheck / test 全部通过（core 149 / 858，studio 51 / 339，cli 24 / 88）；arc:eval 13/13；arc:demo 3 章通过。Studio Arc 相关：API 11 + arc-api 9 + arc-polling 8
+- [ ] I3 文档 / 桌面同步
