@@ -25,3 +25,10 @@
 - [x] E3 真数据截图 `docs/arc/screenshots/arc-e-live.png`：demo 目录（新增 inkos.json + Work 清单 + book.json）作为 Studio 项目根，端口 4580，截完已关闭服务
 - [x] E4 三篇文档 + 契约更新（Studio API 已接、端点清单、阶段 E 实测数字），桌面副本已同步
 - 阶段 E 最终实测：core 849、studio 50 / 326、cli 88，arc:eval 13/13，arc:demo 3 章通过
+
+## 阶段 F（真实模型适配器）检查点
+- [x] F0 合入 agy 计划 `docs/arc/MODEL_ADAPTER_PLAN.md`（merge `94b5f0c9`）
+- [x] F1 core `arc/llm-adapter.ts`：`createInkOSArcModel`（正文 + 结构化抽取两步，zod 校验，1 次修复重试；失败时设 `extractionError`，审计报 blocker `extraction_failed`，不会落盘）、`resolveArcModelForProject`（复用上游 loadProjectConfig / createLLMClient / chatCompletion；没有配置返回 undefined）、错误映射（RATE_LIMITED / TIMEOUT / CONTEXT_EXCEEDED / UNAVAILABLE / FAILED）、`redactSecretLikeText`。测试 `src/__tests__/arc-llm-adapter.test.ts` 9 个（计划原定放 `src/arc/__tests__/`，但 vitest 只收 `src/__tests__/`，所以放在这里）
+- [ ] F2 Studio：默认注入适配器、新增 `chapters/:n/run`、新错误码映射
+- [ ] F3 CLI：`arc chapter` / `arc decide`，加 `--real-model` 显式开启
+- [ ] F4 文档

@@ -49,6 +49,8 @@ export interface ChapterDraft {
   readonly ops: ReadonlyArray<TruthOp>;
   readonly claims: DraftClaims;
   readonly citations: ReadonlyArray<SettingCitation>;
+  /** Set by a model adapter when structured extraction failed; the audit blocks on it. */
+  readonly extractionError?: string;
 }
 
 /** The patchable audit surface (RSI may only tune these fields). */
@@ -186,6 +188,10 @@ function auditStyle(draft: ChapterDraft, rules: StyleRules): AuditIssue[] {
 
 function auditTruthOps(draft: ChapterDraft, truth: StoryTruth): AuditIssue[] {
   const issues: AuditIssue[] = [];
+  if (draft.extractionError) {
+    issues.push({ code: "extraction_failed", dimension: "truth", severity: "blocker", source: "assertion",
+      message: `Structured facts could not be extracted from this draft (${draft.extractionError}); persona/hook/timeline checks are unreliable.`, evidence: [] });
+  }
   try {
     applyTruthOps(truth, draft.ops, draft.chapter);
   } catch (error) {
