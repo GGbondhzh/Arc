@@ -19,7 +19,7 @@ export { type ChapterStage, type ChapterJob, type ChapterJobDeps, runChapterJob,
 export { type ConsistencyCase, consistencyCases, sampleTruth } from "./eval/cases.js";
 export { type ArcJudge, type JudgeVerdict, type EvalRun, runConsistencyEval, recordRegressions, loadRegressionSet, fakeJudge } from "./eval/consistency.js";
 export { type ArcTunableConfig, type ArcPatch, type PromotionDecision, DEFAULT_TUNABLE_CONFIG, applyPatch, evaluatePatch } from "./eval/rsi.js";
-export { type DemoSummary, runArcDemo } from "./demo.js";
+export { type DemoSummary, runArcDemo, demoScript } from "./demo.js";
 export { type TruthDiffEntry, type RevertBlockReason, listChapterJobs, previewTruthOpsDiff, checkRevertEligibility, draftWordCount } from "./inspect.js";
 export { type ChapterJobResult, type ChapterJobStatus } from "./chapter-job.js";
 export { type ArcTextCompleter, type InkOSArcModelDeps, createInkOSArcModel, resolveArcModelForProject, redactSecretLikeText, toArcModelError, toArcUsage, parseExtraction, parseJsonObject, parseChapterMarkdown } from "./llm-adapter.js";
