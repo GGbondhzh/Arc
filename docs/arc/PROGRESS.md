@@ -42,5 +42,5 @@
 ## 阶段 J（接入上游 runner：Arc 写章关卡）检查点
 - 方案：按 RUNNER_INTEGRATION_PLAN 推荐的方案 A（在 Studio 入口分流，零改动 `runner.ts`）。安全调整：旧的 `/write-next` **不按真相文件是否存在自动分流**，只有请求体显式带 `mode:"arc"` 才走 Arc，默认行为完全不变
 - [x] J1 `POST /api/v1/books/:id/arc/chapters/write-next`（默认异步 202 + write:start/complete/error 事件，事件带 mode:"arc"；`?sync=true` 同步返回 { job, proposal }）；书级防重入锁（run / resume / write-next 共用，运行中再触发返回 409 `ARC_JOB_RUNNING`）；旧 `/write-next` 支持 `mode:"arc"` 分流
-- [ ] J2 流程测试 `packages/studio/src/__tests__/arc-write-gate.flow.test.ts`
+- [x] J2 流程测试 `packages/studio/src/__tests__/arc-write-gate.flow.test.ts` 5/5：Arc 模式确认前不落盘、确认后落盘、人工改过后撤销返回 409；旧 `/write-next` 带 `mode:"arc"` 时异步 202；不带 mode 时走上游路径（测试环境下上游报 LLM_CONFIG_ERROR，证明没有进入 Arc），Arc 状态零变化；并发返回 409；没有模型返回 503
 - [ ] J3 全仓验收 + 文档
