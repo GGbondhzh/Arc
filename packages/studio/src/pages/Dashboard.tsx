@@ -21,12 +21,14 @@ import {
 import {
   PIPELINE_STAGES,
   classifyTruthFile,
+  deriveAuditEmptyState,
   extractRealAuditItems,
   mapArcAuditsToItems,
   mapArcPipelineToItems,
   mapArcProposalsToItems,
   mapArcTruthToItems,
   mapChaptersToPipeline,
+  resolveDisplayedChapterCount,
   type AuditSeverity,
   type PipelineStage,
   type RawChapterMeta,
@@ -432,6 +434,16 @@ export function Dashboard({
     return extractRealAuditItems(bookDetailQuery.data?.chapters ?? []);
   }, [arcBundle, bookDetailQuery.data]);
 
+  const auditEmptyState = useMemo(
+    () =>
+      deriveAuditEmptyState({
+        isArcLive,
+        reports: arcBundle?.audits?.reports,
+        pipelineChapters: arcBundle?.pipeline?.chapters,
+      }),
+    [isArcLive, arcBundle],
+  );
+
   // 4. Author Confirmation Proposals (Arc proposals only → explicit empty state)
   const proposals = useMemo(() => {
     if (arcBundle?.proposals) {
@@ -745,12 +757,19 @@ export function Dashboard({
             <span className="text-xs text-muted-foreground mr-1">{tr("当前书目：", "Active Book:")}</span>
             {books.map((book) => {
               const selected = book.id === activeBookId;
+              const chCount = resolveDisplayedChapterCount({
+                bookId: book.id,
+                activeBookId,
+                upstreamCount: book.chaptersWritten,
+                arcPipelineChapters: arcBundle?.pipeline?.chapters,
+              });
               return (
                 <button
                   key={book.id}
                   type="button"
                   onClick={() => setSelectedBookId(book.id)}
                   aria-pressed={selected}
+                  title={tr(chCount.detailLabelZh, chCount.detailLabelEn)}
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors border ${
                     selected
                       ? "bg-foreground text-background border-foreground"
@@ -759,7 +778,7 @@ export function Dashboard({
                 >
                   <BookOpen size={12} />
                   <span className="max-w-[180px] truncate">{book.title}</span>
-                  <span className="opacity-70">({book.chaptersWritten})</span>
+                  <span className="opacity-75">({tr(chCount.badgeTextZh, chCount.badgeTextEn)})</span>
                 </button>
               );
             })}
@@ -1025,11 +1044,11 @@ export function Dashboard({
               </div>
             </div>
             <span className="inline-flex items-center rounded-full border border-border bg-secondary/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-              {arcBundle?.audits
-                ? tr(`实时审计 (${auditItems.length})`, `Live Audits (${auditItems.length})`)
-                : auditItems.length > 0
-                  ? tr(`章节观察 (${auditItems.length})`, `Observations (${auditItems.length})`)
-                  : tr("暂无审计记录", "No Audits")}
+              {auditItems.length > 0
+                ? arcBundle?.audits
+                  ? tr(`实时审计 (${auditItems.length})`, `Live Audits (${auditItems.length})`)
+                  : tr(`章节观察 (${auditItems.length})`, `Observations (${auditItems.length})`)
+                : tr(auditEmptyState.badgeZh, auditEmptyState.badgeEn)}
             </span>
           </div>
 
@@ -1063,16 +1082,15 @@ export function Dashboard({
               );
             })}
             {auditItems.length === 0 && (
-              <div className="rounded-[14px] border border-dashed border-border p-6 text-center space-y-1.5">
+              <div
+                data-testid={`audit-empty-${auditEmptyState.kind}`}
+                className="rounded-[14px] border border-dashed border-border p-6 text-center space-y-1.5"
+              >
                 <div className="text-sm font-medium text-foreground">
-                  {isArcLive
-                    ? tr("当前无待处理审计冲突", "No audit issues reported")
-                    : tr("暂无审计结果", "No audit data yet")}
+                  {tr(auditEmptyState.titleZh, auditEmptyState.titleEn)}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  {isArcLive
-                    ? tr("所有已审计章节均通过人设、伏笔、时间线与文风核验。", "All audited chapters passed persona, hook, timeline, and style checks.")
-                    : tr("章节进入审计阶段后，阻断/重要/提示类问题及真相引用证据将显示在此处。", "Audit findings and truth references will appear here once chapters are audited.")}
+                  {tr(auditEmptyState.detailZh, auditEmptyState.detailEn)}
                 </p>
               </div>
             )}
@@ -1279,6 +1297,12 @@ export function Dashboard({
           <div className="grid gap-3 md:grid-cols-2">
             {books.map((book) => {
               const isWriting = writingBooks.has(book.id);
+              const chCount = resolveDisplayedChapterCount({
+                bookId: book.id,
+                activeBookId,
+                upstreamCount: book.chaptersWritten,
+                arcPipelineChapters: arcBundle?.pipeline?.chapters,
+              });
               return (
                 <div
                   key={book.id}
@@ -1299,7 +1323,7 @@ export function Dashboard({
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <Clock size={12} />
-                          {book.chaptersWritten} {t("dash.chapters")}
+                          {tr(chCount.detailLabelZh, chCount.detailLabelEn)}
                         </span>
                         <span>{book.status}</span>
                       </div>

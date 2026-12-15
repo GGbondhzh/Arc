@@ -62,3 +62,17 @@
 
 ### 待合流项（供 Claude / 后续接力）
 - 待 `arc/core` 侧的 Studio API 后端路由合并进同一分支后，无需修改前端调用路径，工作台会自动从 `Arc 后端接口待接入（404）` 切换为 `Arc 真数据 · rN`。
+
+
+---
+
+## 阶段 F 前端小修（消除真数据计数与审计空态误导）
+
+- **章节数优先使用 Arc 管线计数**：新增 `resolveDisplayedChapterCount`（`ArcWorkbenchData.ts`），活动书目有 Arc pipeline 数据时优先显示 Arc 章节数并标注来源（如 `Arc N 章` / `N 章 · Arc 管线`），无 Arc 数据时回退上游 `chaptersWritten` 并标注 `书目索引`，消除「Arc 已有章节但书目旁仍显示 `(0)`」的误导。
+- **审计空状态四态区分**：新增 `deriveAuditEmptyState`（`ArcWorkbenchData.ts`），在右上角徽章与空态文案中明确区分：
+  - `not_connected`（暂无审计记录）
+  - `never_audited`（已接入 Arc 审计 · 尚未审计任何章节）
+  - `resolved_after_revision`（已接入 Arc 审计 · 冲突已修订通过，附已审章数）
+  - `passed_clean`（已接入 Arc 审计 · 全部通过无冲突，附已审章数）
+- **文案与错误码顺手清理**：确认工作台已无残留「示例/占位」字样；在 `arc-api.ts` 补齐 `503 ARC_MODEL_UNAVAILABLE` 与 `429 ARC_MODEL_RATE_LIMITED` 作者友好提示。
+- **验证**：Studio `typecheck`、`build`（client + server）全过；`vitest` 4 文件 20/20 通过。

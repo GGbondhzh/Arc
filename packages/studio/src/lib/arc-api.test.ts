@@ -13,11 +13,13 @@ import {
   type ArcTruthResponse,
 } from "./arc-api";
 import {
+  deriveAuditEmptyState,
   mapArcAuditsToItems,
   mapArcPipelineToItems,
   mapArcProposalsToItems,
   mapArcTruthToItems,
   mapCoreStageToPipelineStage,
+  resolveDisplayedChapterCount,
 } from "../components/workbench/ArcWorkbenchData";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -334,5 +336,89 @@ describe("arc-api client & workbench mappers", () => {
     expect(mapCoreStageToPipelineStage("persist")).toBe("commit");
     expect(mapCoreStageToPipelineStage("state_update")).toBe("commit");
     expect(mapCoreStageToPipelineStage("done")).toBe("commit");
+  });
+
+  it("prefers Arc pipeline chapter count over upstream 0 and labels source", () => {
+    const arcCount = resolveDisplayedChapterCount({
+      bookId: "fog-harbor",
+      activeBookId: "fog-harbor",
+      upstreamCount: 0,
+      arcPipelineChapters: SAMPLE_LIVE_PIPELINE.chapters,
+    });
+    expect(arcCount.source).toBe("arc");
+    expect(arcCount.count).toBe(3);
+    expect(arcCount.badgeTextZh).toBe("Arc 3 章");
+    expect(arcCount.detailLabelZh).toContain("Arc");
+
+    const fallbackCount = resolveDisplayedChapterCount({
+      bookId: "other-book",
+      activeBookId: "fog-harbor",
+      upstreamCount: 7,
+      arcPipelineChapters: SAMPLE_LIVE_PIPELINE.chapters,
+    });
+    expect(fallbackCount.source).toBe("upstream");
+    expect(fallbackCount.count).toBe(7);
+    expect(fallbackCount.badgeTextZh).toBe("7 章");
+  });
+
+  it("distinguishes audit empty states: not_connected, never_audited, resolved_after_revision, passed_clean", () => {
+    const notConn = deriveAuditEmptyState({
+      isArcLive: false,
+      reports: null,
+      pipelineChapters: null,
+    });
+    expect(notConn.kind).toBe("not_connected");
+
+    const neverAudited = deriveAuditEmptyState({
+      isArcLive: true,
+      reports: [],
+      pipelineChapters: [],
+    });
+    expect(neverAudited.kind).toBe("never_audited");
+    expect(neverAudited.titleZh).toContain("已接入 Arc 审计");
+
+    const resolvedAfterRev = deriveAuditEmptyState({
+      isArcLive: true,
+      reports: [
+        {
+          proposalId: "ch0011-p1",
+          proposalStatus: "committed",
+          chapter: 11,
+          verdict: "pass",
+          checkedDimensions: ["truth", "persona"],
+          issues: [],
+        },
+      ],
+      pipelineChapters: SAMPLE_LIVE_PIPELINE.chapters,
+    });
+    expect(resolvedAfterRev.kind).toBe("resolved_after_revision");
+    expect(resolvedAfterRev.badgeZh).toContain("冲突已修订");
+
+    const passedClean = deriveAuditEmptyState({
+      isArcLive: true,
+      reports: [
+        {
+          proposalId: "ch0010-p1",
+          proposalStatus: "committed",
+          chapter: 10,
+          verdict: "pass",
+          checkedDimensions: ["truth", "persona"],
+          issues: [],
+        },
+      ],
+      pipelineChapters: SAMPLE_LIVE_PIPELINE.chapters,
+    });
+    expect(passedClean.kind).toBe("passed_clean");
+    expect(passedClean.badgeZh).toContain("0 冲突");
+  });
+
+  it("formats 503 ARC_MODEL_UNAVAILABLE and 429 ARC_MODEL_RATE_LIMITED for authors", () => {
+    const unavail = formatArcErrorForAuthor(new ArcApiError(503, "ARC_MODEL_UNAVAILABLE", "no model"));
+    expect(unavail.code).toBe("ARC_MODEL_UNAVAILABLE");
+    expect(unavail.detail).toContain("模型配置");
+
+    const limited = formatArcErrorForAuthor(new ArcApiError(429, "ARC_MODEL_RATE_LIMITED", "rate limited"));
+    expect(limited.code).toBe("ARC_MODEL_RATE_LIMITED");
+    expect(limited.title).toContain("限流");
   });
 });
