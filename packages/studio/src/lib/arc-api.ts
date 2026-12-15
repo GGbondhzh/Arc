@@ -369,6 +369,24 @@ export function formatArcErrorForAuthor(error: unknown): AuthorFacingArcError {
           `This transition is not allowed for the current proposal status. (${err.message})`,
         ),
       };
+    case "ARC_MODEL_UNAVAILABLE":
+      return {
+        code: err.code,
+        title: tr("未配置可用模型，无法续跑管线", "No Model Configured for Pipeline Resume"),
+        detail: tr(
+          "请先在左侧「模型配置」中配置服务商与 API Key，再点击续跑。",
+          "Configure an AI provider and API key in Model Config before resuming.",
+        ),
+      };
+    case "ARC_MODEL_RATE_LIMITED":
+      return {
+        code: err.code,
+        title: tr("模型服务触发限流", "Model Provider Rate Limited"),
+        detail: tr(
+          "上游模型服务暂时限流，当前章节阶段已安全持久化，请稍后重试。",
+          "Upstream model provider is rate-limited. The chapter stage is safely persisted; retry later.",
+        ),
+      };
     default:
       return {
         code: err.code,

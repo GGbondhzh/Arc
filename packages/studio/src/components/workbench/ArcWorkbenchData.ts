@@ -98,6 +98,137 @@ export interface WorkbenchProposalItem {
   readonly committedAt?: string;
 }
 
+export interface DisplayedChapterCount {
+  readonly count: number;
+  readonly source: "arc" | "upstream";
+  readonly badgeTextZh: string;
+  readonly badgeTextEn: string;
+  readonly detailLabelZh: string;
+  readonly detailLabelEn: string;
+}
+
+/**
+ * Resolve chapter count for a book: prefer Arc pipeline chapter count when live
+ * Arc data is available for the active book (Arc chapters live under arc/chapters/
+ * rather than the legacy upstream index), otherwise fall back to upstream count.
+ */
+export function resolveDisplayedChapterCount(params: {
+  readonly bookId: string;
+  readonly activeBookId: string | null;
+  readonly upstreamCount: number;
+  readonly arcPipelineChapters?: ReadonlyArray<{ readonly chapter: number }> | null;
+}): DisplayedChapterCount {
+  const hasArcForBook =
+    params.bookId === params.activeBookId &&
+    Array.isArray(params.arcPipelineChapters) &&
+    params.arcPipelineChapters.length > 0;
+
+  if (hasArcForBook) {
+    const count = params.arcPipelineChapters!.length;
+    return {
+      count,
+      source: "arc",
+      badgeTextZh: `Arc ${count} 章`,
+      badgeTextEn: `Arc ${count} ch`,
+      detailLabelZh: `${count} 章 · Arc 管线`,
+      detailLabelEn: `${count} ch · Arc pipeline`,
+    };
+  }
+
+  return {
+    count: params.upstreamCount,
+    source: "upstream",
+    badgeTextZh: `${params.upstreamCount} 章`,
+    badgeTextEn: `${params.upstreamCount} ch`,
+    detailLabelZh: `${params.upstreamCount} 章 · 书目索引`,
+    detailLabelEn: `${params.upstreamCount} ch · book index`,
+  };
+}
+
+export type AuditEmptyKind =
+  | "not_connected"
+  | "never_audited"
+  | "resolved_after_revision"
+  | "passed_clean";
+
+export interface AuditEmptyPresentation {
+  readonly kind: AuditEmptyKind;
+  readonly badgeZh: string;
+  readonly badgeEn: string;
+  readonly titleZh: string;
+  readonly titleEn: string;
+  readonly detailZh: string;
+  readonly detailEn: string;
+}
+
+/**
+ * Distinguish audit panel empty states so "0 issues" is never misread as
+ * "audit disconnected":
+ *  - not_connected: Arc audit API not live / no book
+ *  - never_audited: Arc audit API connected, but 0 audited chapter reports yet
+ *  - resolved_after_revision: >=1 report audited, 0 active issues, and pipeline shows revisions > 0
+ *  - passed_clean: >=1 report audited, 0 active issues, no revision needed
+ */
+export function deriveAuditEmptyState(params: {
+  readonly isArcLive: boolean;
+  readonly reports: ReadonlyArray<ArcAuditReportItem> | null | undefined;
+  readonly pipelineChapters: ReadonlyArray<ArcPipelineChapter> | null | undefined;
+}): AuditEmptyPresentation {
+  if (!params.isArcLive || !params.reports) {
+    return {
+      kind: "not_connected",
+      badgeZh: "暂无审计记录",
+      badgeEn: "No Audits",
+      titleZh: "暂无审计结果",
+      titleEn: "No audit data yet",
+      detailZh: "章节进入审计阶段后，阻断/重要/提示类问题及真相引用证据将显示在此处。",
+      detailEn: "Audit findings and truth references will appear here once chapters are audited.",
+    };
+  }
+
+  const auditedCount = params.reports.length;
+  if (auditedCount === 0) {
+    return {
+      kind: "never_audited",
+      badgeZh: "已接审计 · 待首章审计",
+      badgeEn: "Audit Ready · 0 Audited",
+      titleZh: "已接入 Arc 审计 · 尚未审计任何章节",
+      titleEn: "Arc Audit Connected · No Chapters Audited Yet",
+      detailZh: "审计接口在线，当前书目还没有进入审计阶段的章节提案。",
+      detailEn: "The audit endpoint is connected, but no chapter proposal has been audited yet.",
+    };
+  }
+
+  const auditedChapterSet = new Set(params.reports.map((r) => r.chapter));
+  const hadRevision = (params.pipelineChapters ?? []).some(
+    (ch) =>
+      auditedChapterSet.has(ch.chapter) &&
+      (ch.revisions > 0 || (ch.traceSummary?.revisionCount ?? 0) > 0),
+  );
+
+  if (hadRevision) {
+    return {
+      kind: "resolved_after_revision",
+      badgeZh: `已审 ${auditedCount} 章 · 冲突已修订`,
+      badgeEn: `${auditedCount} Audited · Resolved`,
+      titleZh: "已接入 Arc 审计 · 冲突已修订通过",
+      titleEn: "Arc Audit Passed · Conflicts Resolved via Revision",
+      detailZh: `已审计 ${auditedCount} 章，前期拦截问题已完成修订，当前无阻断或未解决冲突。`,
+      detailEn: `Audited ${auditedCount} chapter(s); earlier blocking issues were resolved through revision with 0 remaining conflicts.`,
+    };
+  }
+
+  return {
+    kind: "passed_clean",
+    badgeZh: `已审 ${auditedCount} 章 · 0 冲突`,
+    badgeEn: `${auditedCount} Audited · Clean`,
+    titleZh: "已接入 Arc 审计 · 全部通过无冲突",
+    titleEn: "Arc Audit Passed · 0 Conflicts",
+    detailZh: `已审计 ${auditedCount} 章，人设、伏笔、时间线与文风核验均通过，当前无阻断项。`,
+    detailEn: `Audited ${auditedCount} chapter(s); persona, hook, timeline, and style checks passed with 0 blocking issues.`,
+  };
+}
+
 // ── Legacy / Fallback Raw Types (when Arc API is not mounted yet) ──
 
 export interface RawTruthFile {

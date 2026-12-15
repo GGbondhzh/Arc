@@ -19,14 +19,20 @@ import {
   type CoreProposalStatus,
 } from "../lib/arc-api";
 import {
+  deriveArcPollIntervalMs,
+  mergeArcBundleRefresh,
+} from "../lib/arc-polling";
+import {
   PIPELINE_STAGES,
   classifyTruthFile,
+  deriveAuditEmptyState,
   extractRealAuditItems,
   mapArcAuditsToItems,
   mapArcPipelineToItems,
   mapArcProposalsToItems,
   mapArcTruthToItems,
   mapChaptersToPipeline,
+  resolveDisplayedChapterCount,
   type AuditSeverity,
   type PipelineStage,
   type RawChapterMeta,
@@ -291,7 +297,21 @@ export function Dashboard({
     readonly proposalId: string;
     readonly codes: ReadonlyArray<string>;
   } | null>(null);
+  const [isDocumentVisible, setIsDocumentVisible] = useState<boolean>(() =>
+    typeof document === "undefined" ? true : document.visibilityState !== "hidden",
+  );
   const errorBannerRef = useRef<HTMLDivElement>(null);
+  const arcRequestSeqRef = useRef(0);
+  const prevVisibleRef = useRef(isDocumentVisible);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVisibilityChange = () => {
+      setIsDocumentVisible(document.visibilityState !== "hidden");
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, []);
 
   useEffect(() => {
     if (actionError) {
@@ -324,25 +344,64 @@ export function Dashboard({
     [books, activeBookId],
   );
 
-  // Pull Arc contract endpoints for the active book
-  const refreshArcBundle = useCallback(async (bookId: string | null) => {
-    if (!bookId) {
-      setArcBundle(null);
-      setArcLoading(false);
-      return;
-    }
-    setArcLoading(true);
-    const bundle = await fetchArcWorkbenchBundle(bookId);
-    setArcBundle(bundle);
-    setArcLoading(false);
-  }, []);
+  // Pull Arc contract endpoints for the active book (flicker-free & race-safe)
+  const refreshArcBundle = useCallback(
+    async (bookId: string | null, options?: { readonly silent?: boolean; readonly reset?: boolean }) => {
+      const seq = ++arcRequestSeqRef.current;
+      if (!bookId) {
+        setArcBundle(null);
+        setArcLoading(false);
+        return;
+      }
+      if (options?.reset) {
+        setArcBundle(null);
+      }
+      if (!options?.silent) {
+        setArcLoading(true);
+      }
+      const next = await fetchArcWorkbenchBundle(bookId);
+      if (seq !== arcRequestSeqRef.current) return;
+      setArcBundle((prev) => (options?.reset ? next : mergeArcBundleRefresh(prev, next)));
+      if (!options?.silent) {
+        setArcLoading(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     setActionError(null);
     setActionNotice(null);
     setOverrideConfirm(null);
-    void refreshArcBundle(activeBookId);
+    void refreshArcBundle(activeBookId, { reset: true });
   }, [activeBookId, refreshArcBundle]);
+
+  const pollIntervalMs = useMemo(
+    () =>
+      deriveArcPollIntervalMs({
+        hasActiveBook: Boolean(activeBookId),
+        isDocumentVisible,
+        bundle: arcBundle,
+      }),
+    [activeBookId, isDocumentVisible, arcBundle],
+  );
+
+  useEffect(() => {
+    if (!activeBookId || pollIntervalMs === null) return;
+    const timer = window.setInterval(() => {
+      void refreshArcBundle(activeBookId, { silent: true });
+    }, pollIntervalMs);
+    return () => window.clearInterval(timer);
+  }, [activeBookId, pollIntervalMs, refreshArcBundle]);
+
+  // Immediately refresh once when returning to a visible tab with active work
+  useEffect(() => {
+    const wasHidden = !prevVisibleRef.current;
+    prevVisibleRef.current = isDocumentVisible;
+    if (wasHidden && isDocumentVisible && activeBookId && pollIntervalMs !== null) {
+      void refreshArcBundle(activeBookId, { silent: true });
+    }
+  }, [isDocumentVisible, activeBookId, pollIntervalMs, refreshArcBundle]);
 
   // Existing InkOS endpoints as real-file fallback when Arc API is not yet mounted
   const bookDetailQuery = useApi<{
@@ -378,7 +437,7 @@ export function Dashboard({
       if (activeBookId) {
         bookDetailQuery.refetch();
         truthQuery.refetch();
-        void refreshArcBundle(activeBookId);
+        void refreshArcBundle(activeBookId, { silent: true });
       }
     }
   });
@@ -432,6 +491,16 @@ export function Dashboard({
     return extractRealAuditItems(bookDetailQuery.data?.chapters ?? []);
   }, [arcBundle, bookDetailQuery.data]);
 
+  const auditEmptyState = useMemo(
+    () =>
+      deriveAuditEmptyState({
+        isArcLive,
+        reports: arcBundle?.audits?.reports,
+        pipelineChapters: arcBundle?.pipeline?.chapters,
+      }),
+    [isArcLive, arcBundle],
+  );
+
   // 4. Author Confirmation Proposals (Arc proposals only → explicit empty state)
   const proposals = useMemo(() => {
     if (arcBundle?.proposals) {
@@ -461,7 +530,7 @@ export function Dashboard({
           `Proposal ${res.proposal.id} approved${res.proposal.status === "committed" ? ` and committed (r${res.truthRevision ?? ""})` : ""}.`,
         ),
       );
-      await refreshArcBundle(activeBookId);
+      await refreshArcBundle(activeBookId, { silent: true });
     } catch (e) {
       const formatted = formatArcErrorForAuthor(e);
       setActionError(formatted);
@@ -482,7 +551,7 @@ export function Dashboard({
       await rejectArcProposal(activeBookId, proposalId, {});
       setOverrideConfirm(null);
       setActionNotice(tr(`提案 ${proposalId} 已拒绝。`, `Proposal ${proposalId} rejected.`));
-      await refreshArcBundle(activeBookId);
+      await refreshArcBundle(activeBookId, { silent: true });
     } catch (e) {
       setActionError(formatArcErrorForAuthor(e));
     } finally {
@@ -503,7 +572,7 @@ export function Dashboard({
           `Proposal ${res.proposal.id} reverted to truth revision r${res.truthRevision ?? ""}.`,
         ),
       );
-      await refreshArcBundle(activeBookId);
+      await refreshArcBundle(activeBookId, { silent: true });
     } catch (e) {
       // Never swallow errors like 409 ARC_HUMAN_EDITED or ARC_REVERT_NOT_LATEST
       setActionError(formatArcErrorForAuthor(e));
@@ -530,7 +599,7 @@ export function Dashboard({
           `Chapter ${chapter} resumed with budget cap ${nextCap.toLocaleString()} tokens.`,
         ),
       );
-      await refreshArcBundle(activeBookId);
+      await refreshArcBundle(activeBookId, { silent: true });
     } catch (e) {
       setActionError(formatArcErrorForAuthor(e));
     } finally {
@@ -690,6 +759,15 @@ export function Dashboard({
               <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${dataSourceBadge.className}`}>
                 {dataSourceBadge.label}
               </span>
+              {pollIntervalMs !== null && (
+                <span
+                  data-testid="arc-auto-poll-badge"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>{tr(`自动同步 ${pollIntervalMs / 1000}s`, `Auto-sync ${pollIntervalMs / 1000}s`)}</span>
+                </span>
+              )}
             </div>
             <p className="text-sm text-muted-foreground">
               {tr(
@@ -745,12 +823,19 @@ export function Dashboard({
             <span className="text-xs text-muted-foreground mr-1">{tr("当前书目：", "Active Book:")}</span>
             {books.map((book) => {
               const selected = book.id === activeBookId;
+              const chCount = resolveDisplayedChapterCount({
+                bookId: book.id,
+                activeBookId,
+                upstreamCount: book.chaptersWritten,
+                arcPipelineChapters: arcBundle?.pipeline?.chapters,
+              });
               return (
                 <button
                   key={book.id}
                   type="button"
                   onClick={() => setSelectedBookId(book.id)}
                   aria-pressed={selected}
+                  title={tr(chCount.detailLabelZh, chCount.detailLabelEn)}
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors border ${
                     selected
                       ? "bg-foreground text-background border-foreground"
@@ -759,7 +844,7 @@ export function Dashboard({
                 >
                   <BookOpen size={12} />
                   <span className="max-w-[180px] truncate">{book.title}</span>
-                  <span className="opacity-70">({book.chaptersWritten})</span>
+                  <span className="opacity-75">({tr(chCount.badgeTextZh, chCount.badgeTextEn)})</span>
                 </button>
               );
             })}
@@ -1025,11 +1110,11 @@ export function Dashboard({
               </div>
             </div>
             <span className="inline-flex items-center rounded-full border border-border bg-secondary/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-              {arcBundle?.audits
-                ? tr(`实时审计 (${auditItems.length})`, `Live Audits (${auditItems.length})`)
-                : auditItems.length > 0
-                  ? tr(`章节观察 (${auditItems.length})`, `Observations (${auditItems.length})`)
-                  : tr("暂无审计记录", "No Audits")}
+              {auditItems.length > 0
+                ? arcBundle?.audits
+                  ? tr(`实时审计 (${auditItems.length})`, `Live Audits (${auditItems.length})`)
+                  : tr(`章节观察 (${auditItems.length})`, `Observations (${auditItems.length})`)
+                : tr(auditEmptyState.badgeZh, auditEmptyState.badgeEn)}
             </span>
           </div>
 
@@ -1063,16 +1148,15 @@ export function Dashboard({
               );
             })}
             {auditItems.length === 0 && (
-              <div className="rounded-[14px] border border-dashed border-border p-6 text-center space-y-1.5">
+              <div
+                data-testid={`audit-empty-${auditEmptyState.kind}`}
+                className="rounded-[14px] border border-dashed border-border p-6 text-center space-y-1.5"
+              >
                 <div className="text-sm font-medium text-foreground">
-                  {isArcLive
-                    ? tr("当前无待处理审计冲突", "No audit issues reported")
-                    : tr("暂无审计结果", "No audit data yet")}
+                  {tr(auditEmptyState.titleZh, auditEmptyState.titleEn)}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  {isArcLive
-                    ? tr("所有已审计章节均通过人设、伏笔、时间线与文风核验。", "All audited chapters passed persona, hook, timeline, and style checks.")
-                    : tr("章节进入审计阶段后，阻断/重要/提示类问题及真相引用证据将显示在此处。", "Audit findings and truth references will appear here once chapters are audited.")}
+                  {tr(auditEmptyState.detailZh, auditEmptyState.detailEn)}
                 </p>
               </div>
             )}
@@ -1279,6 +1363,12 @@ export function Dashboard({
           <div className="grid gap-3 md:grid-cols-2">
             {books.map((book) => {
               const isWriting = writingBooks.has(book.id);
+              const chCount = resolveDisplayedChapterCount({
+                bookId: book.id,
+                activeBookId,
+                upstreamCount: book.chaptersWritten,
+                arcPipelineChapters: arcBundle?.pipeline?.chapters,
+              });
               return (
                 <div
                   key={book.id}
@@ -1299,7 +1389,7 @@ export function Dashboard({
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <Clock size={12} />
-                          {book.chaptersWritten} {t("dash.chapters")}
+                          {tr(chCount.detailLabelZh, chCount.detailLabelEn)}
                         </span>
                         <span>{book.status}</span>
                       </div>
