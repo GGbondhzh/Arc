@@ -22,5 +22,5 @@
 ## 阶段 E 检查点
 - [x] E1 合并 arc/ui-liquid-glass `e0e60572` → merge `674fca81`，无冲突（契约 §5 保留）
 - [x] E2 合并后验收：build / typecheck / test 通过（core 849，studio 50 文件 / 325 用例，其中 Arc API 8 个 + 前端 arc-api 6 个；cli 88），arc:eval 13/13，arc:demo 3 章通过
-- [ ] E3 真数据截图 `docs/arc/screenshots/arc-e-live.png`
+- [x] E3 真数据截图 `docs/arc/screenshots/arc-e-live.png`：demo 目录（新增 inkos.json + Work 清单 + book.json）作为 Studio 项目根，端口 4580，截完已关闭服务
 - [ ] E4 文档更新

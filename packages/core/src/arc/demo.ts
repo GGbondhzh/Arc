@@ -92,6 +92,10 @@ export async function runArcDemo(options: { readonly workDir: string; readonly c
     await appendFile(evidencePath, `${JSON.stringify({ at: new Date().toISOString(), kind, ...data })}\n`, "utf-8");
   };
 
+  // Minimal project config (no LLM settings, no secrets) so `inkos studio` can open the demo dir.
+  if ((await readTextFile(join(options.workDir, "inkos.json"))) === null) {
+    await writeFile(join(options.workDir, "inkos.json"), `${JSON.stringify({ name: "arc-demo", version: "0.1.0", notify: [], language: "zh" }, null, 2)}\n`, "utf-8");
+  }
   // Register an InkOS longform Work + book.json so Studio lists the demo book.
   const createdAt = new Date().toISOString();
   const manifest = createInitialWorkManifestWrite({ workId: "ember-sect", title: "烬火宗（Arc 演示）", profileId: "longform-novel", language: "zh", writes: [], createdAt });
