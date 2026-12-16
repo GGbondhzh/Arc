@@ -15,8 +15,9 @@ import {
   TruthIcon,
 } from "./components/ArcIcons.tsx";
 import { ChaptersPanel } from "./components/ChaptersPanel.tsx";
-import { PreferencesPanel } from "./components/PreferencesPanel.tsx";
+import { NewBookPanel } from "./components/NewBookPanel.tsx";
 import { ProposalPanel } from "./components/ProposalPanel.tsx";
+import { SettingsPanel } from "./components/SettingsPanel.tsx";
 import { TruthPanel } from "./components/TruthPanel.tsx";
 import {
   formatArcError,
@@ -39,7 +40,7 @@ declare global {
   }
 }
 
-type ActiveView = "proposals" | "truth" | "chapters" | "preferences";
+type ActiveView = "proposals" | "new-book" | "chapters" | "truth" | "settings";
 
 interface SuccessBanner {
   tone: "success";
@@ -60,7 +61,15 @@ function getInitialDark(): boolean {
 function getInitialView(): ActiveView {
   if (typeof window === "undefined") return "proposals";
   const tab = new URLSearchParams(window.location.search).get("tab");
-  if (tab === "truth" || tab === "chapters" || tab === "preferences" || tab === "proposals") return tab;
+  if (
+    tab === "truth" ||
+    tab === "chapters" ||
+    tab === "new-book" ||
+    tab === "settings" ||
+    tab === "proposals"
+  ) {
+    return tab;
+  }
   return "proposals";
 }
 
@@ -341,6 +350,42 @@ function App() {
     }
   }
 
+  async function handleCreateBookWithFoundation(
+    title: string,
+    foundationProposal: ProposalContent | null,
+  ): Promise<boolean> {
+    const created = await callEngine("books.create", { title });
+    if (!created) return false;
+    await loadBooks();
+    setActiveBookId(created.id);
+
+    if (foundationProposal) {
+      const prop = await callEngine("proposals.create", {
+        bookId: created.id,
+        content: foundationProposal,
+      });
+      if (prop) {
+        await loadProposalsAndCommits(created.id);
+        setSelectedProposalId(prop.id);
+        setActiveView("proposals");
+        setFeedback({
+          tone: "success",
+          title: `已创建书目《${created.title}》并生成建书初始提案`,
+          detail: `初始设定包含 ${prop.changes} 项事实变更，正停留在工作台待你确认写入真相库。`,
+        });
+        return true;
+      }
+    }
+
+    setActiveView("proposals");
+    setFeedback({
+      tone: "success",
+      title: `已创建书目《${created.title}》`,
+      detail: `当前修订号 r${created.revision}，已写入本地数据库。`,
+    });
+    return true;
+  }
+
   async function handleCreateProposal(content: ProposalContent): Promise<boolean> {
     if (!activeBookId) return false;
     const created = await callEngine("proposals.create", { bookId: activeBookId, content });
@@ -511,9 +556,10 @@ function App() {
     icon: typeof ProposalIcon;
   }> = [
     { id: "proposals", label: "工作台", badge: pendingProposals, icon: ProposalIcon },
-    { id: "truth", label: "事实浏览", badge: entities.length, icon: TruthIcon },
+    { id: "new-book", label: "新建书", icon: PlusIcon },
     { id: "chapters", label: "章节", badge: chapters.length, icon: ChapterIcon },
-    { id: "preferences", label: "作者偏好", badge: candidatePreferences, icon: PreferenceIcon },
+    { id: "truth", label: "真相", badge: entities.length, icon: TruthIcon },
+    { id: "settings", label: "设置", badge: candidatePreferences, icon: PreferenceIcon },
   ];
 
   const sidebarContent = (
@@ -799,11 +845,14 @@ function App() {
           )}
 
           <main className="min-w-0 flex-1 pb-8">
-            {activeView === "preferences" ? (
-              <PreferencesPanel
+            {activeView === "new-book" ? (
+              <NewBookPanel onCreateBookWithFoundation={handleCreateBookWithFoundation} />
+            ) : activeView === "settings" ? (
+              <SettingsPanel
+                engineStatus={engineStatus}
                 preferences={preferences}
-                onDecide={handleDecidePreference}
-                onAdd={handleAddPreference}
+                onDecidePreference={handleDecidePreference}
+                onAddPreference={handleAddPreference}
               />
             ) : !activeBook ? (
               <section className="arc-surface-card p-10 text-center">

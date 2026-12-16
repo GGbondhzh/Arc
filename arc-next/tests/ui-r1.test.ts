@@ -9,6 +9,7 @@ import {
   formatBodyPreview,
   formatPreferenceRule,
 } from "../src/ui/lib/arc-client.ts";
+import { quotaPercent } from "../src/ui/components/SettingsPanel.tsx";
 
 describe("R1 UI Contract Helpers (arc-client)", () => {
   it("formats all 11 real engine ERROR_CODES into Chinese alerts", () => {
@@ -75,5 +76,12 @@ describe("R1 UI Contract Helpers (arc-client)", () => {
   it("formats null and object bodies safely for diff display", () => {
     expect(formatBodyPreview(null)).toContain("无");
     expect(formatBodyPreview({ name: "林砚" })).toContain("林砚");
+  });
+
+  it("computes clamped quota percentage safely", () => {
+    expect(quotaPercent(0, 2_000_000)).toBe(0);
+    expect(quotaPercent(344_628, 2_000_000)).toBe(17.2);
+    expect(quotaPercent(3_000_000, 2_000_000)).toBe(100);
+    expect(quotaPercent(100, 0)).toBe(0);
   });
 });

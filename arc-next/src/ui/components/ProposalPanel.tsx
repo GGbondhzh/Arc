@@ -11,6 +11,7 @@ import {
   type ProposalSummary,
 } from "../lib/arc-client.ts";
 import { PlusIcon, UndoIcon } from "./ArcIcons.tsx";
+import { JobPipelineStrip } from "./JobPipelineStrip.tsx";
 
 interface ProposalPanelProps {
   bookTitle: string;
@@ -227,6 +228,7 @@ export function ProposalPanel({
 
   return (
     <section aria-label="提案工作台与提交记录" className="space-y-4">
+      <JobPipelineStrip />
       <div className="arc-surface-card p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
