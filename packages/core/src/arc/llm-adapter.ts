@@ -11,7 +11,7 @@ import {
 import { ServiceApiKeyNotFoundError } from "../llm/service-resolver.js";
 import { LLMConfigurationError } from "../utils/effective-llm-config.js";
 import { loadProjectConfig } from "../utils/config-loader.js";
-import { createClaudeCliCompleter, loadArcModelBackend } from "./cli-adapter.js";
+import { createClaudeCliCompleter, loadArcModelBackend, probeClaudeCli } from "./cli-adapter.js";
 import { ArcError } from "./hash.js";
 import { TruthOpSchema, type StoryTruth, type TruthOp } from "./truth.js";
 import type { AuditIssue, ChapterDraft, DraftClaims } from "./audit.js";
@@ -292,4 +292,21 @@ export async function resolveArcModelForProject(
   const resolved = await resolveArcCompleterForProject(projectRoot, options);
   if (!resolved) return undefined;
   return createInkOSArcModel({ complete: resolved.complete, ...(resolved.temperature !== undefined ? { writingTemperature: resolved.temperature } : {}) });
+}
+
+/** Report which model backend the project uses and whether it looks usable (never spends quota, never reads key values). */
+export async function probeArcModelBackend(projectRoot: string, options: { readonly env?: NodeJS.ProcessEnv; readonly runner?: import("./cli-adapter.js").CliRunner } = {}): Promise<import("./cli-adapter.js").ArcModelStatus> {
+  const backend = await loadArcModelBackend(projectRoot, options.env ?? process.env);
+  if (backend.backend === "claude-cli") {
+    const cli = await probeClaudeCli(options.runner ? { runner: options.runner } : {});
+    return {
+      backend: "claude-cli", model: backend.model ?? "opus", effort: backend.effort ?? "medium", ready: cli.found, cli,
+      note: cli.found ? "claude CLI reachable; login is verified on the first real call (uses your subscription quota)." : "claude CLI not reachable; install it or fix PATH, then run `claude` once in a terminal to log in.",
+    };
+  }
+  const resolved = await resolveArcCompleterForProject(projectRoot, { env: { ...(options.env ?? process.env), ARC_MODEL_BACKEND: "api" } });
+  return {
+    backend: "api", model: resolved?.model ?? null, effort: null, ready: Boolean(resolved),
+    note: resolved ? "API model service configured (inkos.json + key)." : "No API model service configured; configure one in Studio → 模型配置, or switch to backend claude-cli.",
+  };
 }

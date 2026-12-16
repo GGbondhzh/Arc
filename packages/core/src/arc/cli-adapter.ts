@@ -154,3 +154,31 @@ export async function loadArcModelBackend(projectRoot: string, env: NodeJS.Proce
   if (fromEnv === "api" || fromEnv === "claude-cli") return { ...base, backend: fromEnv };
   return base;
 }
+
+export interface ArcModelStatus {
+  readonly backend: ArcModelBackend["backend"];
+  readonly model: string | null;
+  readonly effort: string | null;
+  /** api: whether a usable inkos.json model config resolves; claude-cli: whether `claude --version` runs. */
+  readonly ready: boolean;
+  readonly cli?: { readonly found: boolean; readonly version?: string; readonly error?: string };
+  readonly note: string;
+}
+
+/**
+ * Health check without spending quota: for claude-cli runs `claude --version`
+ * (same PATH / scrubbed env the real calls use). Login state is only known on
+ * the first real call. For the api backend it only reports whether a config resolves.
+ */
+export async function probeClaudeCli(options: { command?: string; runner?: CliRunner; timeoutMs?: number } = {}): Promise<{ found: boolean; version?: string; error?: string }> {
+  const run = options.runner ?? defaultRunner;
+  const cwd = await mkdtemp(join(tmpdir(), "arc-cli-probe-"));
+  try {
+    const r = await run(options.command ?? "claude", ["--version"], "", { cwd, env: childEnv(), timeoutMs: options.timeoutMs ?? 15_000 });
+    if (r.spawnError) return { found: false, error: r.spawnError.code === "ENOENT" ? "claude CLI not found on PATH" : String(r.spawnError.code ?? r.spawnError.message) };
+    if (r.code !== 0) return { found: false, error: redactSecretLikeText(r.stderr.trim().slice(0, 200)) || `exit ${r.code}` };
+    return { found: true, version: r.stdout.trim().split("\n")[0]!.slice(0, 80) };
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}

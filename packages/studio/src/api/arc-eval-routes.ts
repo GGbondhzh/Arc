@@ -63,6 +63,9 @@ export function registerArcEvalRoutes(app: Hono, deps: ArcEvalRouteDeps): void {
     return mode as arc.JudgeMode;
   };
 
+  /** Model backend health (no quota spent): which backend, and whether it looks usable. */
+  app.get("/api/v1/arc/model/status", handle(async (c) => c.json(await arc.probeArcModelBackend(deps.projectRoot))));
+
   app.post(`${base}/run`, handle(async (c) => {
     const input = await body(c);
     const judgeMode = modeOf(input.judgeMode);

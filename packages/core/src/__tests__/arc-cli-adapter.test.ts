@@ -75,3 +75,21 @@ describe("model backend selection", () => {
     expect(await loadArcModelBackend(root, { ARC_MODEL_BACKEND: "api" })).toMatchObject({ backend: "api" });
   });
 });
+
+describe("model backend probe (no quota)", () => {
+  it("claude-cli: reports reachable version via `claude --version`, or not found", async () => {
+    const { probeClaudeCli } = await import("../arc/cli-adapter.js");
+    const { probeArcModelBackend } = await import("../arc/llm-adapter.js");
+    const seen: ReadonlyArray<string>[] = [];
+    const okRunner: CliRunner = async (_c, args) => { seen.push(args); return { code: 0, stdout: "2.1.333 (Claude Code)\n", stderr: "" }; };
+    expect(await probeClaudeCli({ runner: okRunner })).toEqual({ found: true, version: "2.1.333 (Claude Code)" });
+    expect(seen).toEqual([["--version"]]);
+    const missing: CliRunner = async () => ({ code: null, stdout: "", stderr: "", spawnError: Object.assign(new Error("x"), { code: "ENOENT" }) });
+    expect(await probeClaudeCli({ runner: missing })).toEqual({ found: false, error: "claude CLI not found on PATH" });
+    const root = await mkdtemp(join(tmpdir(), "arc-probe-"));
+    roots.push(root);
+    const status = await probeArcModelBackend(root, { env: { ARC_MODEL_BACKEND: "claude-cli" }, runner: okRunner });
+    expect(status).toMatchObject({ backend: "claude-cli", model: "opus", effort: "medium", ready: true, cli: { found: true } });
+    expect(await probeArcModelBackend(root, { env: {} })).toMatchObject({ backend: "api", ready: false, model: null });
+  });
+});

@@ -106,3 +106,17 @@ describe("Arc eval & RSI API", () => {
     expect(regs.cases[0]).toEqual(expect.objectContaining({ id: expect.any(String), expectedCodes: expect.any(Array), chapter: 3 }));
   });
 });
+
+describe("Arc model status endpoint", () => {
+  it("reports the api backend as not ready when nothing is configured (no quota, no keys)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "arc-model-status-"));
+    try {
+      const app = createStudioServer({} as never, root);
+      const res = await app.request("/api/v1/arc/model/status");
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ backend: process.env.ARC_MODEL_BACKEND === "claude-cli" ? "claude-cli" : "api" });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

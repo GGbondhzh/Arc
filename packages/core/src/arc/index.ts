@@ -22,7 +22,7 @@ export { type ArcTunableConfig, type ArcPatch, type PromotionDecision, DEFAULT_T
 export { type DemoSummary, runArcDemo, demoScript } from "./demo.js";
 export { type TruthDiffEntry, type RevertBlockReason, listChapterJobs, previewTruthOpsDiff, checkRevertEligibility, draftWordCount } from "./inspect.js";
 export { type ChapterJobResult, type ChapterJobStatus } from "./chapter-job.js";
-export { type ArcTextCompleter, type InkOSArcModelDeps, createInkOSArcModel, resolveArcModelForProject, resolveArcCompleterForProject, redactSecretLikeText, toArcModelError, toArcUsage, parseExtraction, parseJsonObject, parseChapterMarkdown } from "./llm-adapter.js";
+export { type ArcTextCompleter, type InkOSArcModelDeps, createInkOSArcModel, resolveArcModelForProject, resolveArcCompleterForProject, probeArcModelBackend, redactSecretLikeText, toArcModelError, toArcUsage, parseExtraction, parseJsonObject, parseChapterMarkdown } from "./llm-adapter.js";
 export { type LLMJudgeOptions, createLLMJudge, parseJudgeVerdict } from "./eval/llm-judge.js";
 export { type JudgeMode, type EvalRunRecord, type EvalRunSummary, type PromotionDecisionRecord, type RsiState, ArcEvalStore } from "./eval/store.js";
-export { type ClaudeCliOptions, type CliRunner, type CliRunResult, type ArcModelBackend, createClaudeCliCompleter, flattenMessages, loadArcModelBackend, childEnv } from "./cli-adapter.js";
+export { type ClaudeCliOptions, type CliRunner, type CliRunResult, type ArcModelBackend, createClaudeCliCompleter, flattenMessages, loadArcModelBackend, childEnv, probeClaudeCli, type ArcModelStatus } from "./cli-adapter.js";

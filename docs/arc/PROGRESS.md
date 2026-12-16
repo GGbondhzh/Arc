@@ -77,6 +77,6 @@
 - 方案：**Electron**。没有 Rust，Tauri 需要 Rust 工具链加 Node sidecar；Studio 是 Node/Hono 服务加已构建的前端，Electron 用 `ELECTRON_RUN_AS_NODE` 把服务作为子进程跑起来最直接
 - 布局：`apps/desktop/`（独立 npm 包，不进 pnpm workspace，不改根 lockfile）；用 esbuild 把服务打成单个 bundle，`@electron/packager` 生成 .app，hdiutil 打 dmg，codesign ad-hoc 签名
 - [ ] Q1 桌面壳（main / 服务入口 / 首启 demo / PATH 探测 / 单实例 / 菜单）
-- [ ] Q2 core：`GET /api/v1/arc/model/status`（探测 claude CLI 可达，不消耗额度）
+- [x] Q2 core `probeClaudeCli` / `probeArcModelBackend` + Studio `GET /api/v1/arc/model/status`（只跑 `claude --version`，不消耗额度、不读密钥）；测试 core +1、studio +1
 - [ ] Q3 图标 / 打包 / 签名 / dmg
 - [ ] Q4 实机验收 + 文档
