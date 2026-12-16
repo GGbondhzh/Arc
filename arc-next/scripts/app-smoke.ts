@@ -1,7 +1,7 @@
 // Real app check: npm run build && npm run smoke [path/to/Arc Next.app/Contents/MacOS/Arc Next]
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _electron, type Page } from "@playwright/test";
@@ -101,7 +101,27 @@ async function writeBook(page: Page, appPid: number) {
   assert.equal((await must(page, "chapters.list", { bookId: book })).length, 3);
   return recovered;
 }
+/** Keys through the real window and encryption. --use-mock-keychain keeps the author's keychain out of it. */
+const FAKE_KEY = "fake-key-for-smoke-0123456789";
+const stored = () => readFileSync(join(dataDir, "api-keys.json"), "utf8");
+async function apiKeys(page: Page) {
+  assert.deepEqual(await must(page, "keys.status", {}), { deepseek: false, gemini: false });
+  const { id } = await must(page, "books.create", { title: "钥匙" }), settings = await must(page, "settings.get", {});
+  await must(page, "settings.set", { ...settings, stages: { ...settings.stages, "foundation.cast": { backend: "deepseek-flash", effort: "low" } } });
+  const start = { bookId: id, spec: { kind: "foundation", premise: "渡口少年与沉船", chapters: 10 } } as const;
+  const refused = await ask(page, "jobs.start", start);
+  assert.ok(!refused.ok && refused.error.code === "INVALID");
+  assert.deepEqual(refused.error.details, { missingKeys: ["deepseek"] });
+  assert.deepEqual(await must(page, "keys.set", { provider: "deepseek", key: FAKE_KEY }), { deepseek: true, gemini: false });
+  assert.ok(!stored().includes(FAKE_KEY) && !Buffer.from(JSON.parse(stored()).deepseek, "base64").includes(FAKE_KEY), "the key must be encrypted on disk");
+  assert.equal((await ask(page, "jobs.start", start)).ok, true, "the engine must learn about the new key at once");
+  await must(page, "settings.set", settings);
+  return { refusedWithoutKey: refused.error.message };
+}
 async function afterRestart(page: Page) {
+  assert.deepEqual(await must(page, "keys.status", {}), { deepseek: true, gemini: false });
+  assert.deepEqual(await must(page, "keys.remove", { provider: "deepseek" }), { deepseek: false, gemini: false });
+
   const book = (await must(page, "books.list", {})).find((b) => b.title === "冒烟")!;
   assert.equal(book.revision, 4);
   assert.deepEqual(await must(page, "commits.undo", { bookId: book.id, revision: 4 }), { revision: 5, repeated: false });
@@ -116,7 +136,7 @@ async function afterRestart(page: Page) {
 try {
   for (const round of [1, 2, 3]) {
     const t0 = Date.now();
-    const app = await _electron.launch({ ...(packaged ? { executablePath: packaged } : { args: [root] }), env: { ...env, ARC_NEXT_DATA_DIR: dataDir, ARC_NEXT_SCRIPTED: "80" } });
+    const app = await _electron.launch({ ...(packaged ? { executablePath: packaged, args: ["--use-mock-keychain"] } : { args: [root, "--use-mock-keychain"] }), env: { ...env, ARC_NEXT_DATA_DIR: dataDir, ARC_NEXT_SCRIPTED: "80" } });
     const page = await app.firstWindow();
     await page.waitForFunction(() => typeof window.arc?.request === "function", undefined, { timeout: 15_000 });
     const readyMs = Date.now() - t0;
@@ -130,7 +150,7 @@ try {
       const refused = await page.evaluate(([m, i]) => window.arc.request(m as never, i as never), [method, input] as const) as { ok: boolean; error?: { code: string } };
       assert.equal(refused.error?.code, "INVALID");
     }
-    const r1 = round === 1 ? { engineKills: await closedLoop(page, app.process().pid!) } : round === 2 ? { writing: await writeBook(page, app.process().pid!) } : await afterRestart(page);
+    const r1 = round === 1 ? { engineKills: await closedLoop(page, app.process().pid!) } : round === 2 ? { writing: await writeBook(page, app.process().pid!), keys: await apiKeys(page) } : await afterRestart(page);
     const pids = descendants(app.process().pid!);
     const ports = (() => { try { return execFileSync("lsof", ["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-p", pids.join(",")], { encoding: "utf8" }); } catch { return ""; } })()
       .split("\n").slice(1).filter(Boolean);
