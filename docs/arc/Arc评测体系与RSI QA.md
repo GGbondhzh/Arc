@@ -1,7 +1,7 @@
 # Arc 评测体系与 RSI 链路：实现细节与面试 QA
 
 > 结构参考《CRM 评测体系与 RSI 链路》：评测体系 → RSI 链路 → 面试 QA。
-> 内容基于 `arc/core` 代码（阶段 N 收官：merge `709e8553` 之后）；阶段 F、I、J、L、N 重跑 `arc:eval` 都是 13/13。**数字只写实际跑出来的**；没做的写 **未实现**，没测的写 **XX（未测）**。
+> 内容基于 `arc/core` 代码（阶段 N 收官：merge `709e8553` 之后）；阶段 F、I、J、L、N、P 重跑 `arc:eval`（确定性层）都是 13/13；阶段 P 用套餐后端实跑真实 Judge 为 5/13。**数字只写实际跑出来的**；没做的写 **未实现**，没测的写 **XX（未测）**。
 > 代码：`packages/core/src/arc/eval/`（`cases.ts`、`consistency.ts`、`rsi.ts`）。测试：`packages/core/src/__tests__/arc-eval.test.ts`。
 
 ---
@@ -50,7 +50,8 @@
 |---|---|---|
 | 样例通过数 | 断言层集合相等，且（启用时）Judge 通过 | 默认配置 **13/13** |
 | 可重复性 | 同一输入跑两次结果完全相等 | 测试断言通过（`is repeatable`） |
-| 真实草稿上的拦截率 / 误拦率 | 需要真实模型产出的草稿（适配器已实现，未用真实密钥跑过） | XX（未测） |
+| 真实草稿上的拦截率 / 误拦率 | 需要真实模型产出的草稿加人工标注 | XX（套餐后端只跑过 1 章，审计 pass，样本不足以算率） |
+| 真实 LLM Judge 与断言层一致率 | 套餐后端 claude-cli（opus / medium），13 例 1 次运行 | **5/13**（0 次 Judge 出错；87.8s；token 12770/3820）（实测记录：`docs/arc/SMOKE_CLAUDE_CLI.md`） |
 
 前后比较只在同一批样例、同一版断言代码下进行。
 
@@ -63,7 +64,7 @@
   - `llm`：**真实 LLM Judge**（阶段 L，`arc/eval/llm-judge.ts` 的 `createLLMJudge`）。它复用阶段 F 的模型适配器和上游传输层，temperature 0，输入是真相摘要、草稿、ops 和确定性审计结论，输出 `{ pass, score 0–1, rationale }` JSON，按 schema 校验，失败时修复 1 次。
 - **Judge 失败不冒充通过**：调用出错或输出仍不合格时，该用例记为 `judge.error = true`、不通过，并写进 `run.judgeErrors`，但**不会**写进回归集（基础设施故障不算语义回归）。测试：Judge 对每个用例都抛错时，通过数是 0/13。
 - **没有模型配置时**：`llm` 模式返回 503 `ARC_MODEL_UNAVAILABLE`，确定性层（`none`）照常可用。
-- 真实 LLM Judge 只用 mock 的上游客户端测过，**没有用真实密钥跑过**：真实评分质量、与人工的一致率、token 成本都是 XX（未测）。Rubric 多维打分（0/1/2 分制）：**未实现**（目前是单个 pass + score）。
+- 真实 LLM Judge 已用套餐后端（本机 claude CLI，不需要 API Key）实测 1 次：**5/13 通过**，0 次出错。否决集中在伏笔 `jade_origin` 的截止章语义上（Judge 认为截止章没回收、或逾期后才回收都应该报，确定性规则不报），另外 `leak-claim` 被判为误报，因为 Judge 输入里没有 claims。这说明 Judge 能独立否决，也暴露了评分标准要校准；**不为提高通过率改样例**。API Key 后端的 Judge 仍只用 mock 测过。Rubric 多维打分（0/1/2 分制）：**未实现**。
 
 ## 6. Judge 校准 / 线上抽检
 
@@ -157,7 +158,7 @@ flowchart LR
 2. 输出必须通过 schema 校验，失败修复 1 次，仍不合格就记为 Judge 出错，用例不通过；
 3. Judge 出错不写进回归集，避免把基础设施故障当成规则回归。
 
-真实评分质量没有用真实密钥测过，是 XX（未测）。
+真实评分：套餐后端实测 5/13（1 次运行），分歧原因见 “断言与 Judge 分工”，需要校准后再看一致率。
 
 **Q4：RSI 怎么防止 “为了过评测把检查关掉”？**
 关检查属于可编辑面，但一关就会让对应正例失败，比如关 timeline 会让 timeline-regress 失败，晋级门直接拒绝。真正危险的路径（严重度、断言代码、落盘守卫）根本不在白名单里。

@@ -50,6 +50,7 @@ Arc 是在开源项目 **InkOS**（Narcooo，AGPL-3.0-only）上魔改出来的�
 | 四维确定性审计 + 可注入 reviewer | `arc/audit.ts` |
 | Trace + 单章预算熔断 | `arc/trace.ts` |
 | 模型端口 + 脚本化 fake 模型 | `arc/model.ts` |
+| 套餐模型后端：本机 `claude` CLI 无头子进程（不需要 API Key） | `arc/cli-adapter.ts` |
 | 真实模型适配器（复用上游 `llm/provider.ts` 的 createLLMClient / chatCompletion 和 inkos.json / secrets 配置；正文与结构化抽取两步，zod 校验；错误映射与脱敏） | `arc/llm-adapter.ts` |
 | 评测集 / Judge 接口 / 回归集 / RSI 晋级门 | `arc/eval/cases.ts`、`arc/eval/consistency.ts`、`arc/eval/rsi.ts` |
 | 真实 LLM Judge（基于模型适配器，只用 mock 测过）+ 评测历史 / RSI 状态持久化 | `arc/eval/llm-judge.ts`、`arc/eval/store.ts` |
@@ -194,7 +195,7 @@ INKOS_STUDIO_PORT=4580 node packages/studio/dist/api/index.js "$PWD/arc-demo-out
 阶段 E 合并后实测（2026-12-16）：
 
 - build / typecheck / test 退出码均为 0
-- test（阶段 N 最终）：core 150 文件 / 865 用例，studio 55 / 356，cli 24 / 88；test:flows：core 45 / 193，studio 9 / 20，cli 2 / 11；arc:eval 13/13；arc:demo 3 章通过
+- test（阶段 P）：core 151 文件 / 871 用例，studio 56 / 360，cli 24 / 88；arc:eval 13/13；arc:demo 3 章通过
 - arc:eval：13/13
 - arc:demo：
   - 第 1–3 章落盘
@@ -215,12 +216,16 @@ INKOS_STUDIO_PORT=4580 node packages/studio/dist/api/index.js "$PWD/arc-demo-out
 
 ## 6. 未完成（如实）
 
-- **真实模型适配器已实现，但没有用真实密钥冒烟**：`arc/llm-adapter.ts` 只用 mock 的上游客户端测过。用户需要先在 Studio「模型配置」（或 inkos.json + secrets / 环境变量）里本地配置模型服务，Studio 的 run / resume 和 CLI 的 `arc chapter --real-model` 才会真正调用模型。没有配置时明确返回 503 `ARC_MODEL_UNAVAILABLE`。真实模型下的成本、耗时、抽取成功率、拦截率都是 XX（未测）。
+- **真实模型：两种后端**
+  - **API Key 后端**（`arc/llm-adapter.ts`，复用上游 provider + inkos.json / secrets）：只用 mock 测过，**没有用真实密钥冒烟**。
+  - **套餐后端**（阶段 P，`arc/cli-adapter.ts`）：以子进程调用本机已登录的 `claude` CLI 无头模式，不需要 API Key。已用用户的套餐额度做过真实冒烟（实测记录：`docs/arc/SMOKE_CLAUDE_CLI.md`）：在一次性副本上用真实模型跑第 4 章，耗时 85.2s，token 合计 14128（大纲 1072/447，草稿 6599/6010），一次抽取就拿到 10 个 ops，审计 pass，停在等作者；确认前没有任何落盘，在副本里确认后 revision 3→4。这只是 1 次样本，成本、稳定性、拦截率还需要更多运行。
+  - 启用套餐后端：在项目里写 `.inkos/arc-model.json`：`{"backend":"claude-cli","model":"opus","effort":"medium"}`（或设环境变量 `ARC_MODEL_BACKEND=claude-cli`），前提是本机终端里 `claude` 已登录。Studio 的 run / write-next / resume 和 `inkos arc chapter <n> --real-model --backend claude-cli` 都会走它。
+  - 和 API Key 方式的区别：不需要也不读取密钥，消耗的是本机 Claude 账号的套餐额度；CLI 不支持 temperature（抽取的 temperature 0 不生效）；会占用本机 CLI 并受套餐限流（映射为 `ARC_MODEL_RATE_LIMITED`）；Studio 服务必须由已登录 CLI 的同一个系统用户启动（适配器会剥离父 agent 会话的环境变量，实测剥离后依然可用）。
 - **接入上游管线（阶段 J，方案 A）**：没有改 `pipeline/runner.ts`，而是在 Studio 入口分流。新端点 `POST .../arc/chapters/write-next`；旧的 `POST /api/v1/books/:id/write-next` 只有在请求体显式带 `mode:"arc"` 时才走 Arc 关卡。不带 mode 时完全走上游原路径，默认行为不变（流程测试已证明）。没有做的：按书目自动分流（计划里写的 “真相文件存在即分流”，为了不改变已有按钮的默认语义，改成显式开启）、Agent 工具表接入、CLI / 守护进程的批量写作仍走上游。前端 “写下一章” 按钮是否带 `mode:"arc"` 由 agy 在前端接。
 - **Studio API 已接**（阶段 D/E）：工作台的管线、真相、审计、提案读的是真数据，确认 / 拒绝 / 撤销调用真实端点。前端已加自动刷新（agy，`lib/arc-polling.ts`：轮询，页面不可见时暂停，刷新时不闪烁）。阶段 N 加了服务端 SSE：复用 Studio 现有的事件总线，推送 `arc:job / proposal / truth / eval / rsi` 等变更事件，并新增只推 Arc 事件的 `GET /api/v1/arc/events?bookId=`（契约 §5.4）。事件只是 “有变化” 的通知，断线期间的事件不补发，前端轮询兜底。没有配置模型时 run / resume / write-next 返回 503。评测面板（agy，`pages/ArcEvalPage.tsx`）已经接上评测端点。
-- **claims 抽取**：适配器已实现 “正文 → 低温度 JSON 抽取 → zod 校验 → 1 次修复重试”。两次都失败时草稿带 `extractionError`，审计报 blocker `extraction_failed`，不会自动落盘。抽取质量 XX（未测）。文本断言仍只覆盖 “行首角色说出秘密关键词” 一种模式。
+- **claims 抽取**：适配器实现了 “正文 → JSON 抽取 → zod 校验 → 1 次修复重试”，两次都失败就报 blocker `extraction_failed`，不会自动落盘。真实冒烟只有 1 个样本：一次就抽取成功（10 个 ops、1 条 reveal、4 条 itemUse）。抽取质量的统计值是 XX（样本不足）。文本断言仍只覆盖 “行首角色说出秘密关键词” 一种模式。真实运行还暴露一个小问题：中文数字章号（“第四章”）没有从标题里去掉。
 - **审计层的 LLM reviewer**：评测层的 LLM Judge 已做（阶段 L），但章节审计里的语义 reviewer（`SemanticReviewer`）还没接真实模型。
-- **评审与 RSI**：真实 LLM Judge 已实现但没用真实密钥测过（评分质量 XX）；RSI 有晋级门、决策持久化和 “晋级 + 作者显式应用” 两道关，没有自动生成补丁，也没有配置回滚。
+- **评审与 RSI**：真实 LLM Judge 已在套餐后端跑过 13 例：**5/13 通过**，0 次 Judge 出错，87.8s，token 12770/3820。否决主要来自伏笔截止章的语义分歧（以及 Judge 看不到 claims），需要校准，**不改样例迁就结果**。RSI 有晋级门、决策持久化和 “晋级 + 作者显式应用” 两道关，没有自动生成补丁，也没有配置回滚。
 - **环境**：Node 22 / pnpm 9 正式安装，待用户决定。
 
 ---
@@ -234,4 +239,4 @@ INKOS_STUDIO_PORT=4580 node packages/studio/dist/api/index.js "$PWD/arc-demo-out
 > - 人改过的章节不允许被撤销覆盖；
 > - 审计规则的调参要过回归不退化的晋级门。
 >
-> 目前用脚本化模型把 3 章闭环跑通，13 个评测样例全过；真实模型适配器已经写好并用 mock 测过，但还没用真实密钥跑过。”
+> 目前用脚本化模型把 3 章闭环跑通，13 个评测样例全过；也用我自己的 Claude 套餐（本机 CLI 后端）实跑过 1 章真实模型，85 秒、约 1.4 万 token，审计通过后由作者确认落盘。真实 Judge 跑出 5/13，暴露了伏笔截止语义要校准。”
