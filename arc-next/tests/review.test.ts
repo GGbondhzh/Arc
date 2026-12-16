@@ -55,6 +55,10 @@ describe("rules", () => {
     const t = text.replaceAll("赵横", "赵恒"), extraction = report({ ops: [{ op: "character.new", id: "zhaoheng", name: "赵恒", traits: [], notes: "", quote: "赵恒说" }] });
     expect(check({ extraction, plan: plan({ scenes: [{ place: "", characterIds: ["lin"], objective: "", obstacle: "", turn: "" }] }) }, t)).toEqual([["should_fix", "NAME_DRIFT", "character"], ["note", "NAME_MISSING", "character"]]);
   });
+  it("lets anyone pick up an object nobody holds", () => {
+    const current = new Map([...base, entity("item", "chart", { name: "海图", holderId: null })]);
+    expect(check({ current, extraction: report({ uses: [{ characterId: "lin", itemId: "chart", quote: "他摊开海图细看" }] }) })).toEqual([]);
+  });
   it("blocks a day before the story's latest unless it is a flashback", () => {
     const at = (day: number, flashback: boolean) => report({ ops: [{ op: "event.add", id: "e", day, description: "下雨", flashback, quote: "清晨下着雨" }] });
     expect(check({ extraction: at(1, false) })).toEqual([["block", "DAY_BACKWARDS", "timeline"]]);
@@ -136,6 +140,16 @@ describe("four reviewers", () => {
     expect(done.job.status, done.job.error?.message).toBe("ready");
     expect(done.calls.every((c) => c.status === "ok")).toBe(true);
     expect(peak).toBeLessThan(4);
+  });
+
+  it("also waits when it is the day limit that holds only some of them", async () => {
+    const probe = make(), whole = await probe.run(await founded(probe), CHAPTER), reviews = whole.calls.filter((c) => c.step.startsWith("review."));
+    const e = make({ delayMs: 20 }), book = await founded(e);
+    e.limits({ day: probe.ledger.used() - reviews.reduce((s, c) => s + c.charged, 0) + reviews[0]!.estimate + reviews[1]!.estimate + 2500 });
+    const done = await e.run(book, CHAPTER);
+    expect(done.job.status, done.job.error?.message).toBe("ready");
+    expect(done.calls.filter((c) => c.status === "refused").every((c) => c.charged === 0)).toBe(true);
+    expect(done.reviews.map((r) => r.status)).toEqual(["checked", "checked", "checked", "checked"]);
   });
 });
 

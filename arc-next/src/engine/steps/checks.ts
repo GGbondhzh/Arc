@@ -55,8 +55,8 @@ export function stateChecks(text: string, o: { chapter: number; plan: ChapterPla
   for (const u of extraction.uses) {
     const before = current.get(`item/${u.itemId}`)?.body as Body<"item"> | undefined, now = body("item", u.itemId);
     if (!before || !now || !body("character", u.characterId) || !quoted(text, u.quote)) continue;
-    if (before.holderId === u.characterId || now.holderId === u.characterId) continue;
-    issues.push(issue("character", "should_fix", "ITEM_NOT_HELD", `${nameOf(u.characterId)}用了「${now.name}」，但它${before.holderId ? `在${nameOf(before.holderId)}手里` : "没有人持有"}，正文里也没写怎么到他手上`, u.quote, `item/${u.itemId}`));
+    if (before.holderId === null || before.holderId === u.characterId || now.holderId === u.characterId) continue; // shelves and floors are open to anyone
+    issues.push(issue("character", "should_fix", "ITEM_NOT_HELD", `${nameOf(u.characterId)}用了「${now.name}」，但它在${nameOf(before.holderId)}手里，正文里也没写怎么到他手上`, u.quote, `item/${u.itemId}`));
   }
   const oldNames = [...current.values()].filter((e) => e.kind === "character").map((e) => (e.body as Body<"character">).name);
   for (const op of extraction.ops) {

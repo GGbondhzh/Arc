@@ -3,7 +3,7 @@ import type { JobSpec, ProposalContent, Settings, Stage, StageChoice, StepName }
 import type { Output } from "../../shared/ipc.ts";
 import { ContextError } from "../context/assemble.ts";
 import { ArcError } from "../errors.ts";
-import type { Backend, ModelCall, ModelRequest } from "../models/claude-cli.ts";
+import type { Backend, ModelCall, ModelReply, ModelRequest } from "../models/claude-cli.ts";
 import { ModelError, redact, STOP_ALL } from "../models/errors.ts";
 import { usageTotal } from "../models/ledger.ts";
 import { submitJson } from "../models/submit.ts";
@@ -106,7 +106,7 @@ export class JobRunner {
     };
 
     /** Budget check and a database record before sending; actual usage after. Nothing here retries. */
-    const metered = (name: StepName, stepId: number, skillHash: string): ModelCall => async (request: ModelRequest) => {
+    const metered = (name: StepName, stepId: number, skillHash: string): ModelCall => async (request: ModelRequest): Promise<ModelReply> => {
       live();
       const requestHash = sha256(JSON.stringify([request.system, request.prompt, request.jsonSchema ?? null]));
       const stored = jobs.storedReply(job.id, name, requestHash);
@@ -115,6 +115,7 @@ export class JobRunner {
       // Calls in flight hold their worst case. Let them settle before deciding that this one does not fit.
       while (inFlight.size && !jobs.fitsJob(job.id, estimate, settings.limits.job)) { await Promise.race(inFlight); live(); }
       const callId = jobs.openCall(job.id, stepId, { backend: backend.name, effort: choice.effort, purpose: name, requestHash, skillHash, contextHash: sha256(request.prompt), estimate, limits: settings.limits });
+      const others = [...inFlight];
       try {
         const sent = backend.call({ ...request, signal }), settled = sent.then(() => {}, () => {}).finally(() => inFlight.delete(settled));
         inFlight.add(settled);
@@ -123,9 +124,12 @@ export class JobRunner {
         return reply;
       } catch (error) {
         const { code, message } = describe(error), known = error instanceof ModelError;
-        if (known && STOP_ALL.has(error.code)) stopped = error;
         const unsent = known && !error.outcomeUnknown && error.charged === 0;
+        // The day limit and the shared cap also count worst cases in flight: refused now, it may fit once they settle.
+        const waits = unsent && (error.code === "BUDGET" || error.code === "QUOTA_CAP") && others.length > 0;
+        if (known && !waits && STOP_ALL.has(error.code)) stopped = error;
         jobs.failCall(callId, unsent ? "refused" : known && !error.outcomeUnknown ? "failed" : "unknown", known ? error.charged : estimate, `${code}: ${message}`);
+        if (waits) { await Promise.race(others); return metered(name, stepId, skillHash)(request); }
         throw known ? error : new ModelError("FAILED", message, { outcomeUnknown: true, charged: estimate });
       }
     };

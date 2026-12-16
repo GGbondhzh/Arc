@@ -106,14 +106,23 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
   let found = 0;
   const ranked = fuse([exact, searched, recent]).map((i) => optional[i]!).filter((c) => !c.searchedOnly || ++found <= MAX_PASSAGES);
 
-  const chosen = chunks.filter((c) => c.protected);
-  const cost = (c: Chunk) => estimateTokens(c.text) + 4;
-  let tokens = chosen.reduce((n, c) => n + cost(c), 0);
+  const cost = (c: Chunk) => estimateTokens(c.text) + 4, omitted: string[] = [];
+  let chosen = chunks.filter((c) => c.protected), tokens = chosen.reduce((n, c) => n + cost(c), 0);
+  // As a book grows, so does what must be shown. Before giving up, leave out what this chapter does not touch:
+  // secrets nobody present knows, then hooks due long after it, the furthest first. The author sees them listed as omitted.
+  const spare = [
+    ...of("secret").filter((s) => focus.size > 0 && !query.includes(s.id) && !knowledge.some((k) => k.body.secretId === s.id && focus.has(k.body.characterId))).map((s) => `secret/${s.id}`),
+    ...of("hook").filter((h) => !query.includes(h.id) && (h.body.dueByChapter ?? Infinity) > r.chapter + 3).sort((a, b) => (b.body.dueByChapter ?? Infinity) - (a.body.dueByChapter ?? Infinity) || a.id.localeCompare(b.id)).map((h) => `hook/${h.id}`),
+  ];
+  for (const id of spare) {
+    const c = chosen.find((x) => x.citation.source === "entity" && x.citation.id === id);
+    if (tokens <= r.budget || !c) continue;
+    chosen = chosen.filter((x) => x !== c); tokens -= cost(c); omitted.push(c.label);
+  }
   if (tokens > r.budget) {
     const largest = [...chosen].sort((a, b) => cost(b) - cost(a)).slice(0, 3).map((c) => `${c.label} ${cost(c)}`).join("，");
     throw new ContextError(`必须给模型看的内容约 ${tokens} token，超过上下文上限 ${r.budget}。请精简设定或调高上限。最大的几项：${largest}`);
   }
-  const omitted: string[] = [];
   for (const c of ranked) {
     if (tokens + cost(c) <= r.budget) { chosen.push(c); tokens += cost(c); } else omitted.push(c.label);
   }

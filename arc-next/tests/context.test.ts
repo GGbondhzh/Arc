@@ -70,6 +70,15 @@ describe("context", () => {
     expect(() => pack("", { budget: 100 })).toThrow(/超过上下文上限 100/);
   });
 
+  it("leaves out far-off hooks this chapter does not touch before giving up, and lists them", () => {
+    world([hook("near", "open", 3), hook("far", "open", 40), hook("wanted", "open", 50), hook("never", "open", null)]);
+    const all = pack("wanted", { budget: 4000 }), p = pack("wanted", { budget: all.tokens - 60 });
+    expect(all.omitted).toEqual([]);
+    expect(p.omitted).toEqual(expect.arrayContaining(["秘密 orphan", "伏笔 never"]));
+    for (const kept of ["near", "wanted", "letter"]) expect(p.text).toMatch(new RegExp(`${kept}的悬念`));
+    expect(p.tokens).toBeLessThanOrEqual(all.tokens - 60);
+  });
+
   it("finds old passages and references, and names what nothing covers", () => {
     world();
     store.saveReference({ bookId: null, title: "兵器谱", text: "玄铁短剑遇水则鸣。" });
