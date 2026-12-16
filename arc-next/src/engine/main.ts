@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { requests, type EngineReply, type EngineRequest, type Output } from "../shared/ipc.ts";
+import { requests, type EngineMessage, type EngineRequest, type Output } from "../shared/ipc.ts";
 import { openReader, openWriter } from "./db/open.ts";
 import { SCHEMA_VERSION } from "./db/schema.ts";
 import { Ledger, TRIAL_CAP } from "./models/ledger.ts";
@@ -27,7 +27,7 @@ function guardsActive(): boolean {
 
 function status(): Output<"engine.status"> {
   const { v } = reader.prepare("SELECT sqlite_version() v").get() as { v: string };
-  return { schemaVersion: SCHEMA_VERSION, sqlite: v, node: process.versions.node, skills, guardsActive: guardsActive(), quota: { used: ledger.used(), cap: TRIAL_CAP } };
+  return { schemaVersion: SCHEMA_VERSION, sqlite: v, node: process.versions.node, skills, guardsActive: guardsActive(), problems: [], quota: { used: ledger.used(), cap: TRIAL_CAP } };
 }
 
 process.parentPort.on("message", ({ data }: { data: EngineRequest | { shutdown: true } }) => {
@@ -35,12 +35,12 @@ process.parentPort.on("message", ({ data }: { data: EngineRequest | { shutdown: 
     reader.close(); writer.close(); ledger.close();
     process.exit(0);
   }
-  let reply: EngineReply;
+  let reply: EngineMessage;
   try {
-    const handler = { "engine.status": status }[data.method];
     requests[data.method].input.parse(data.input);
-    reply = { id: data.id, ok: true, value: handler() };
-  } catch (error) { reply = { id: data.id, ok: false, error: (error as Error).message }; }
+    if (data.method !== "engine.status") throw new Error("R1 引擎尚未接入");
+    reply = { id: data.id, ok: true, value: status() };
+  } catch (error) { reply = { id: data.id, ok: false, error: { code: "INTERNAL", message: (error as Error).message } }; }
   process.parentPort.postMessage(reply);
 });
 process.parentPort.postMessage({ ready: true });

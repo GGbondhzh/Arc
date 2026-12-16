@@ -24,12 +24,15 @@ try {
     const page = await app.firstWindow();
     await page.getByText("数据库已拦截").waitFor({ timeout: 15_000 });
     const readyMs = Date.now() - t0;
-    const status = await page.evaluate(() => window.arc.request("engine.status", {}));
+    const reply = await page.evaluate(() => window.arc.request("engine.status", {}));
+    assert.ok(reply.ok);
+    const status = reply.value;
     assert.equal(status.guardsActive, true);
     assert.equal(status.skills, 21);
     assert.equal(await page.evaluate(() => typeof (globalThis as { require?: unknown }).require), "undefined");
     for (const [method, input] of [["no.such", {}], ["constructor", {}], ["engine.status", { extra: 1 }]] as const) {
-      await assert.rejects(page.evaluate(([m, i]) => window.arc.request(m as never, i as never), [method, input] as const));
+      const refused = await page.evaluate(([m, i]) => window.arc.request(m as never, i as never), [method, input] as const) as { ok: boolean; error?: { code: string } };
+      assert.equal(refused.error?.code, "INVALID");
     }
     const pids = descendants(app.process().pid!);
     const ports = (() => { try { return execFileSync("lsof", ["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-p", pids.join(",")], { encoding: "utf8" }); } catch { return ""; } })()

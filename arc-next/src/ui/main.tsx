@@ -8,7 +8,7 @@ declare global { interface Window { arc: ArcApi } }
 function App() {
   const [status, setStatus] = useState<Output<"engine.status">>();
   const [error, setError] = useState<string>();
-  useEffect(() => { window.arc.request("engine.status", {}).then(setStatus, (e: Error) => setError(e.message)); }, []);
+  useEffect(() => { void window.arc.request("engine.status", {}).then((r) => (r.ok ? setStatus(r.value) : setError(r.error.message))); }, []);
   const rows = status && [
     ["未确认写入", status.guardsActive ? "数据库已拦截" : "⚠ 未拦截"], ["内置 Skill", `${status.skills} 个，校验一致`],
     ["SQLite", status.sqlite], ["试写额度", `${status.quota.used.toLocaleString()} / ${status.quota.cap.toLocaleString()} token`],

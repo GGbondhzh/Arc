@@ -1,0 +1,65 @@
+import { z } from "zod";
+
+/** Shared by engine and UI. Story facts are typed entities; every change goes through a proposal. */
+export const Id = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/, "id 只能用小写字母、数字、- 和 _，且以字母开头");
+const text = (max: number) => z.string().trim().min(1, "不能为空").max(max);
+const chapter = z.int().min(0).max(9999);
+
+export const HookStatus = z.enum(["open", "progressing", "deferred", "resolved", "superseded"]);
+
+export const bodies = {
+  character: z.strictObject({ name: text(80), traits: z.array(text(120)).max(30), notes: z.string().max(4000) }),
+  setting: z.strictObject({ title: text(120), body: text(8000), keywords: z.array(text(40)).max(30) }),
+  secret: z.strictObject({ description: text(2000) }),
+  /** A character knows a secret from this chapter on. */
+  knowledge: z.strictObject({ characterId: Id, secretId: Id, sinceChapter: chapter }),
+  item: z.strictObject({ name: text(80), holderId: Id.nullable() }),
+  /** note is required when a hook is deferred or superseded: the author's reason. */
+  hook: z.strictObject({ description: text(1000), status: HookStatus, plantedChapter: chapter, dueByChapter: chapter.nullable(), note: z.string().max(1000) }),
+  event: z.strictObject({ day: z.int(), chapter, description: text(1000), flashback: z.boolean() }),
+  fact: z.strictObject({ subject: text(120), predicate: text(120), object: text(1000), fromChapter: chapter, untilChapter: chapter.nullable() }),
+  summary: z.strictObject({ chapter, events: text(4000), changes: z.string().max(4000) }),
+};
+export type Kind = keyof typeof bodies;
+export type Body<K extends Kind = Kind> = z.infer<(typeof bodies)[K]>;
+export const KINDS = Object.keys(bodies) as Kind[];
+
+/**
+ * One entity change. body null removes the entity.
+ * expectVersion is the version the proposer saw (0 = does not exist yet).
+ */
+const change = <K extends Kind>(kind: K) => z.strictObject({
+  kind: z.literal(kind), id: Id, expectVersion: z.int().min(0),
+  body: bodies[kind].nullable(), quote: z.string().max(2000).optional(),
+});
+export const Change = z.discriminatedUnion("kind", [
+  change("character"), change("setting"), change("secret"), change("knowledge"), change("item"),
+  change("hook"), change("event"), change("fact"), change("summary"),
+]);
+export type Change = z.infer<typeof Change>;
+
+export const ChapterDraft = z.strictObject({
+  number: z.int().min(1).max(9999), title: text(120),
+  /** null only inside an undo, when the chapter did not exist before. */
+  text: z.string().min(1).max(200_000).nullable(),
+  /** Chapter revision the proposer saw (0 = new chapter). */
+  baseRev: z.int().min(0),
+});
+export type ChapterDraft = z.infer<typeof ChapterDraft>;
+
+export const ProposalContent = z.strictObject({
+  title: text(200), changes: z.array(Change).max(300), chapter: ChapterDraft.nullable(),
+});
+export type ProposalContent = z.infer<typeof ProposalContent>;
+
+export const ProposalStatus = z.enum(["draft", "verified", "awaiting_author", "confirmed", "committed", "reverted", "rejected", "stale"]);
+export type ProposalStatus = z.infer<typeof ProposalStatus>;
+
+/** Author preferences span books and never mix with story facts. */
+export const PreferenceRule = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("avoid_word"), word: text(20) }),
+  z.strictObject({ type: z.literal("max_sentence"), chars: z.int().min(10).max(500) }),
+  z.strictObject({ type: z.literal("style"), topic: text(40), instruction: text(400) }),
+]);
+export type PreferenceRule = z.infer<typeof PreferenceRule>;
+export const PreferenceStatus = z.enum(["candidate", "confirmed", "rejected", "superseded"]);

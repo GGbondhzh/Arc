@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, ipcMain, Menu, shell, utilityProcess, type UtilityProcess } from "electron";
-import { isMethod, requests, type EngineReply, type EngineRequest } from "../shared/ipc.ts";
+import { isMethod, requests, type ArcFailure, type EngineMessage, type EngineRequest, type Result } from "../shared/ipc.ts";
 
 app.setName("Arc Next");
 // Tests point this at a temp directory; the app never reads the old Arc's data.
@@ -12,23 +12,24 @@ let window: BrowserWindow | undefined;
 let engine: UtilityProcess | undefined;
 let quitting = false;
 let nextId = 1;
-const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+const pending = new Map<number, (result: Result<unknown>) => void>();
+const failure = (code: ArcFailure["code"], message: string, details?: Record<string, unknown>): Result<never> => ({ ok: false, error: { code, message, ...(details ? { details } : {}) } });
 
 function startEngine(): Promise<void> {
   mkdirSync(dataDir, { recursive: true });
   const skills = app.isPackaged ? join(process.resourcesPath, "inkos-skills") : join(app.getAppPath(), "assets", "inkos-skills");
   return new Promise((resolve, reject) => {
     engine = utilityProcess.fork(join(import.meta.dirname, "engine.js"), [dataDir, skills], { serviceName: "Arc Engine", stdio: "inherit" });
-    engine.on("message", (message: EngineReply | { ready: true }) => {
+    engine.on("message", (message: EngineMessage) => {
       if ("ready" in message) return resolve();
-      const waiter = pending.get(message.id);
-      pending.delete(message.id);
-      if (message.ok) waiter?.resolve(message.value);
-      else waiter?.reject(new Error(message.error));
+      if ("event" in message) { window?.webContents.send("arc:change", message.event); return; }
+      const { id, ...result } = message;
+      pending.get(id)?.(result);
+      pending.delete(id);
     });
     engine.once("exit", (code) => {
       engine = undefined;
-      for (const { reject: fail } of pending.values()) fail(new Error("引擎已退出"));
+      for (const settle of pending.values()) settle(failure("ENGINE_RESTARTED", "引擎中途停止，结果未知，请重新加载"));
       pending.clear();
       reject(new Error(`引擎启动失败（${code}）`));
       if (!quitting) app.exit(1);
@@ -36,17 +37,17 @@ function startEngine(): Promise<void> {
   });
 }
 
-ipcMain.handle("arc", async (event, method: unknown, input: unknown) => {
-  if (event.senderFrame !== window?.webContents.mainFrame) throw new Error("拒绝来源不明的请求");
-  if (!isMethod(method)) throw new Error("未知请求");
-  const parsed = requests[method].input.parse(input);
-  if (!engine) throw new Error("引擎未运行");
+ipcMain.handle("arc", async (event, method: unknown, input: unknown): Promise<Result<unknown>> => {
+  if (event.senderFrame !== window?.webContents.mainFrame || !isMethod(method)) return failure("INVALID", "未知请求");
+  const parsed = requests[method].input.safeParse(input);
+  if (!parsed.success) return failure("INVALID", "输入不合格", { problems: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) });
+  if (!engine) return failure("ENGINE_RESTARTED", "引擎未运行");
   const id = nextId++;
-  const value = await new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    engine!.postMessage({ id, method, input: parsed } satisfies EngineRequest);
+  const result = await new Promise<Result<unknown>>((resolve) => {
+    pending.set(id, resolve);
+    engine!.postMessage({ id, method, input: parsed.data } satisfies EngineRequest);
   });
-  return requests[method].output.parse(value);
+  return result;
 });
 
 function openWindow() {
