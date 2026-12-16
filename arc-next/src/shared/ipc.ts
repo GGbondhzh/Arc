@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { bodies, Change, ChapterDraft, Citation, Id, Issue, JobSpec, JobStatus, KINDS, PreferenceRule, PreferenceStatus, ProposalContent, ProposalStatus, Settings, SourceKind, StepName, StepStatus, type Kind } from "./domain.ts";
+import { bodies, Change, ChapterDraft, Citation, Id, Issue, JobSpec, JobStatus, KINDS, PreferenceRule, PreferenceStatus, ProposalContent, ProposalStatus, Review, Settings, SourceKind, StepName, StepStatus, type Kind } from "./domain.ts";
 
 /**
  * UI ↔ engine contract. Both directions are validated.
@@ -67,7 +67,7 @@ export const requests = {
     chapterBefore: z.string().nullable(),
     /** Only for proposals written by a job. */
     evidence: z.strictObject({
-      jobId: z.string(), citations: z.array(Citation.extend({ stale: z.boolean() })), issues: z.array(Issue),
+      jobId: z.string(), citations: z.array(Citation.extend({ stale: z.boolean() })), issues: z.array(Issue), reviews: z.array(Review),
       /** Things the plan needed and no source covers. */
       gaps: z.array(z.string()),
     }).nullable(),
@@ -78,8 +78,9 @@ export const requests = {
   "proposals.refresh": method("reversible", z.strictObject({ proposalId }), ProposalSummary),
   "proposals.reject": method("reversible", z.strictObject({ proposalId, reason: z.string().max(500) }), ProposalSummary),
   /** contentHash must be the hash the author was shown. Safe to repeat: a second call returns the same commit.
-   *  STALE with details.citations: the sources changed after the draft was written; confirm again with acknowledgeStale to accept that. */
-  "proposals.confirm": method("critical", z.strictObject({ proposalId, contentHash: z.string().length(64), acknowledgeStale: z.boolean().optional() }), z.strictObject({ revision: z.int(), repeated: z.boolean() })),
+   *  STALE with details.citations: the sources changed after the draft was written; confirm again with acknowledgeStale to accept that.
+   *  CONFLICT with details.issues: blocking rules are still broken; confirm again with overrideReason, which is kept with the proposal. */
+  "proposals.confirm": method("critical", z.strictObject({ proposalId, contentHash: z.string().length(64), acknowledgeStale: z.boolean().optional(), overrideReason: z.string().trim().min(1).max(500).optional() }), z.strictObject({ revision: z.int(), repeated: z.boolean() })),
 
   "commits.list": method("read", z.strictObject({ bookId }), z.array(Commit)),
   /** Appends a reversing commit. HUMAN_EDITED if the author changed the chapter after it was committed. */
@@ -97,7 +98,7 @@ export const requests = {
     job: Job,
     steps: z.array(z.strictObject({ id: z.int(), name: StepName, round: z.int(), status: StepStatus, error: z.string().nullable(), startedAt: z.string(), endedAt: z.string().nullable() })),
     calls: z.array(z.strictObject({
-      id: z.int(), step: StepName, backend: z.string(), model: z.string().nullable(), status: z.enum(["sent", "ok", "refused", "failed", "unknown"]),
+      id: z.int(), step: StepName, backend: z.string(), model: z.string().nullable(), effort: z.string().nullable(), status: z.enum(["sent", "ok", "refused", "failed", "unknown"]),
       estimate: z.int(), charged: z.int(), input: z.int().nullable(), output: z.int().nullable(), cacheRead: z.int().nullable(), cacheWrite: z.int().nullable(),
       durationMs: z.int().nullable(), error: z.string().nullable(), startedAt: z.string(),
     })),
@@ -105,7 +106,7 @@ export const requests = {
     context: z.strictObject({ tokens: z.int(), budget: z.int(), included: z.array(z.strictObject({ label: z.string(), protected: z.boolean() })), omitted: z.array(z.string()), gaps: z.array(z.string()) }).nullable(),
     /** Latest text, available as soon as drafting ends. */
     draft: z.strictObject({ title: z.string(), text: z.string() }).nullable(),
-    issues: z.array(Issue),
+    issues: z.array(Issue), reviews: z.array(Review),
   })),
   /** Returns at once; follow the "jobs" events. One unfinished job per book, and the previous job's proposal must be decided first. */
   "jobs.start": method("external", z.strictObject({ bookId, spec: JobSpec }), Job),

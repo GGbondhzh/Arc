@@ -69,34 +69,74 @@ export const JobSpec = z.discriminatedUnion("kind", [
   /** Builds the book's premise, rules, volumes, cast and opening hooks. Once per book. */
   z.strictObject({ kind: z.literal("foundation"), premise: text(4000), chapters: z.int().min(3).max(2000) }),
   /** Writes the next chapter. instruction is the author's direction for it and may be empty. */
-  z.strictObject({ kind: z.literal("chapter"), instruction: z.string().max(4000), targetChars: z.int().min(300).max(8000) }),
+  z.strictObject({ kind: z.literal("chapter"), instruction: z.string().max(4000), targetChars: z.int().min(300).max(8000),
+    /** Left out: the setting decides. The job shows the one it uses. */
+    language: z.enum(["zh", "en-zh"]).optional() }),
 ]);
 export type JobSpec = z.infer<typeof JobSpec>;
 /** running → ready, or → interrupted / failed (both can be resumed), or → cancelled. */
 export const JobStatus = z.enum(["running", "interrupted", "failed", "ready", "cancelled"]);
 export type JobStatus = z.infer<typeof JobStatus>;
-export const StepName = z.enum(["foundation.frame", "foundation.cast", "plan", "context", "draft", "extract", "verify", "revise", "propose"]);
+export const StepName = z.enum(["foundation.frame", "foundation.cast", "localize", "plan", "context", "draft", "extract", "verify", "revise",
+  "review.character", "review.hook", "review.timeline", "review.style", "propose"]);
 export type StepName = z.infer<typeof StepName>;
 /** outcome_unknown: a model call was sent and its answer was lost. It is never sent again without the author saying so. */
 export const StepStatus = z.enum(["running", "done", "failed", "interrupted", "outcome_unknown"]);
 export type StepStatus = z.infer<typeof StepStatus>;
 
-/** should_fix starts one revision; what is still there afterwards is shown to the author. */
-export const Issue = z.strictObject({ level: z.enum(["should_fix", "note"]), code: z.string(), message: z.string(), quote: z.string().nullable() });
+/** The four review dimensions. Rules run first and may block; model reviewers only advise (R3). */
+export const Dimension = z.enum(["character", "hook", "timeline", "style"]);
+export type Dimension = z.infer<typeof Dimension>;
+/**
+ * block: confirming needs the author's written reason. should_fix: worth changing. note: for information.
+ * Rules decide level; a model finding is at most should_fix and never blocks.
+ */
+export const Issue = z.strictObject({
+  level: z.enum(["block", "should_fix", "note"]), code: z.string(), message: z.string(), quote: z.string().nullable(),
+  dimension: Dimension.default("style"), source: z.enum(["rule", "model"]).default("rule"),
+  /** The fact it is about, e.g. "secret/royal_orphan". */
+  fact: z.string().nullable().default(null),
+});
 export type Issue = z.infer<typeof Issue>;
+/** unverified is not a pass: the reviewer failed, and reason says why. discarded counts findings whose quote is not in the text. */
+export const Review = z.strictObject({ dimension: Dimension, status: z.enum(["checked", "unverified"]), reason: z.string().nullable(), findings: z.int(), discarded: z.int() });
+export type Review = z.infer<typeof Review>;
 
 /** What a model step was shown. A citation goes stale when its source gets a newer version. */
 export const SourceKind = z.enum(["entity", "chapter", "reference", "preference"]);
 export const Citation = z.strictObject({ source: SourceKind, id: z.string(), version: z.int(), hash: z.string().length(64), label: z.string() });
 export type Citation = z.infer<typeof Citation>;
 
+/** zh: everything in Chinese. en-zh: English instructions, method and settings plus a Chinese name table; the prose is written directly in Chinese. */
+export const Language = z.enum(["zh", "en-zh"]);
+export type Language = z.infer<typeof Language>;
+/** api is a reserved place: choosing it is refused until it is built. */
+export const BackendName = z.enum(["claude", "agy", "api"]);
+export type BackendName = z.infer<typeof BackendName>;
+export const Effort = z.enum(["low", "medium", "high"]);
+/** Every stage that calls a model. review covers the four parallel reviewers; localize turns changed settings into English for en-zh. */
+export const STAGES = ["foundation.frame", "foundation.cast", "localize", "plan", "draft", "extract", "revise", "review"] as const;
+export type Stage = (typeof STAGES)[number];
+const StageChoice = z.strictObject({ backend: BackendName, effort: Effort });
+export type StageChoice = z.infer<typeof StageChoice>;
+
 export const Settings = z.strictObject({
+  /** Used by jobs started from now on; a running job keeps the language it started with. */
+  language: Language,
   /** Switched only by the author, never automatically. */
-  backend: z.enum(["claude", "agy"]),
-  effort: z.enum(["low", "medium", "high"]),
+  stages: z.strictObject({
+    "foundation.frame": StageChoice, "foundation.cast": StageChoice, localize: StageChoice, plan: StageChoice,
+    draft: StageChoice, extract: StageChoice, revise: StageChoice, review: StageChoice,
+  }),
   /** Worst-case tokens checked before every call; a call that does not fit is not sent. */
   limits: z.strictObject({ call: z.int().min(5_000).max(400_000), job: z.int().min(10_000).max(1_000_000), day: z.int().min(10_000).max(2_000_000) }),
   contextTokens: z.int().min(2_000).max(60_000),
 });
 export type Settings = z.infer<typeof Settings>;
-export const DEFAULT_SETTINGS: Settings = { backend: "claude", effort: "medium", limits: { call: 150_000, job: 250_000, day: 600_000 }, contextTokens: 14_000 };
+const medium: StageChoice = { backend: "claude", effort: "medium" }, low: StageChoice = { backend: "claude", effort: "low" };
+/** Medium where the result is prose or steers the book; low where the work is registering, translating or checking. */
+export const DEFAULT_SETTINGS: Settings = {
+  language: "en-zh",
+  stages: { "foundation.frame": medium, "foundation.cast": medium, localize: low, plan: medium, draft: medium, extract: low, revise: medium, review: low },
+  limits: { call: 150_000, job: 350_000, day: 600_000 }, contextTokens: 14_000,
+};

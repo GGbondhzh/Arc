@@ -71,3 +71,36 @@ ARC_NEXT_DATA_DIR=$(mktemp -d) ARC_NEXT_SCRIPTED=1 npm run dev
 | 错误码 `BUDGET_EXCEEDED` 等 | 没有新增。模型类错误在 `job.error.code`：`BUDGET`、`QUOTA_CAP`、`RATE_LIMITED`、`UNAVAILABLE`、`TIMEOUT`、`BAD_OUTPUT`、`CONTEXT_OVER_BUDGET`、`STOPPED`、`INTERRUPTED` |
 
 R3 的验收要求全部在 App 内操作，所以建书、写章、继续/放弃、设置这四处是前提。
+
+# R3 界面（agy）
+
+契约先行，引擎随后跟上。`Settings` 的形状变了：去掉了 `backend` 和 `effort`，换成 `stages`、`language`，所以 `SettingsPanel.tsx` 需要改。
+
+## 1. 设置页
+- **分阶段模型表**：每行一个阶段（顺序用 `STAGES`），两列下拉：后端、思考档位，保存时整体 `settings.set`。
+
+| 阶段 | 显示名 | 默认 |
+|---|---|---|
+| `foundation.frame` | 建书：框架与分卷 | claude / medium |
+| `foundation.cast` | 建书：角色与伏笔 | claude / medium |
+| `localize` | 资料译英（仅英文设定模式） | claude / low |
+| `plan` | 本章规划 | claude / medium |
+| `draft` | 写正文 | claude / medium |
+| `extract` | 登记变化 | claude / low |
+| `revise` | 修订 | claude / medium |
+| `review` | 四路核验 | claude / low |
+
+- 后端 `api` 显示为禁用项“API（未接入）”。引擎也会拒绝保存它。**界面不要出现密钥输入框**，等真正接入时再加。
+- **写作语言**：两个单选。`en-zh`“英文设定，直接写中文（默认）”，`zh`“全程中文”。说明文字：“只影响规划、写正文和修订。故事事实始终用中文保存，方便你审阅。改动从下一个任务起生效。”
+- 给一个“恢复默认”按钮，用 `DEFAULT_SETTINGS`。
+
+## 2. 核验结果（提案页和任务详情）
+- `reviews` 是四路语义核验：`checked` 显示“已核验，N 条意见”；**`unverified` 显示“未核验”和原因，用警示色，不能显示成通过**；`discarded` 大于 0 时小字说明“另有 N 条因引文对不上已作废”。
+- `issues` 按 `dimension` 分四组（人设 / 伏笔 / 时间线 / 文风），组内按 `block`、`should_fix`、`note` 排。标明来源：`rule`“规则”，`model`“模型意见，仅供参考”。有 `quote` 就显示原文。
+- `code` 为 `REVIEW_CONFLICT` 的是两个核验器结论相反，双方说法都在 `message` 里，由作者判断。
+
+## 3. 确认时的阻断
+确认返回 `CONFLICT` 且 `details.issues` 非空：列出阻断项，让作者填写理由后带 `overrideReason` 再次确认。理由必填，不预填。可能同时需要 `acknowledgeStale`，两个参数可以一起传。
+
+## 4. 进度
+多了步骤 `localize` 和并行的四个 `review.*`。并行步骤可能同时处于 `running`，不要只看最后一步。`calls` 多了 `effort`。英文模式下 `plan` 的内容是英文，人名和章名是中文。
