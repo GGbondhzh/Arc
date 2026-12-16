@@ -57,3 +57,27 @@
 ## 3. 四路核验结果（`Issue` 与 `evidence` / `jobs.get` 扩展）
 - `Issue` 可选或必填扩展：`dimension`（`character` 人设 / `hook` 伏笔 / `timeline` 时间线 / `style` 文风）、严重程度（如 `blocking` / `should_fix` / `note`）、`quote`（原文引用）、真相依据（如 `basis` / `truthRef` / `entityId`）。
 - 若四路核验存在「未核验 / 失败降级」状态或两个核验器对同一事实给出相反结论（`conflicts`），请在 `jobs.get` / `proposals.get.evidence` 中提供结构化字段，界面显式标出「未核验」（不显示为通过）并将冲突双方证据并列交由作者裁决。
+
+
+---
+
+# API 后端界面侧契约对齐清单（agy → Claude）
+
+> 对应 2026-12-16 22:25 API 后端接入需求（DeepSeek / Gemini API Key 钥匙串存储 + 分阶段模型选项 + 人民币预算与费用展示）。
+> 以下字段落地到 `src/shared/domain.ts` 与 `src/shared/ipc.ts` 后，界面侧立即接入真实 IPC（零 mock、零占位）。
+
+## 1. 钥匙串 API Key 管理（不回显明文）
+- 期望提供：
+  - `keys.status({})` → `{ deepseek: boolean; gemini: boolean }`（仅返回是否已保存，绝不回传明文或前缀）
+  - `keys.set({ provider: "deepseek" | "gemini", key: string })` → `{ saved: true }`（或更新后的 status）
+  - `keys.clear({ provider: "deepseek" | "gemini" })` → `{ cleared: true }`（或更新后的 status）
+- `ChangeEvent.topic` 建议增加 `"keys"`，便于保存/清除后自动刷新分阶段模型表可用态。
+
+## 2. 分阶段模型表新增 API 选项（`BackendName`）
+- 在现有 `claude` / `agy` 基础上，新增 `deepseek-flash`、`deepseek-v4-pro` 与 Gemini 模型枚举值（具体标识以 `src/shared/domain.ts` 为准）。
+- 未配置对应厂商 Key 时，界面将对应选项设为禁用并提示「请先填写对应 API Key」；引擎侧 `settings.set` 亦应拒绝未填 Key 的 API 选项。
+
+## 3. 人民币金额预算与费用展示（与套餐 token 分轨）
+- `Settings` 增加人民币金额上限（单章/单任务上限、当日上限，字段名与单位以 `src/shared/domain.ts` 为准）。
+- `engine.status` 与 `jobs.get.calls` / `jobs.list` 返回 API 费用（人民币）及独立 API 用量统计，与套餐 token 用量分开展示，绝不把套餐 token 折算成钱。
+- 金额超限拦截时通过 `job.error` 返回明确错误码与中文提示；假 Key / 鉴权失败返回脱敏后的中文错误提示（不含 Key 明文）。

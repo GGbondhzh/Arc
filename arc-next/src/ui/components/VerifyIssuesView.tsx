@@ -10,6 +10,12 @@ const LEVEL_LABEL: Record<Issue["level"], string> = {
   note: "提示",
 };
 
+const LEVEL_ORDER: Record<Issue["level"], number> = {
+  block: 0,
+  should_fix: 1,
+  note: 2,
+};
+
 function levelTone(level: Issue["level"]): string {
   switch (level) {
     case "block":
@@ -38,8 +44,11 @@ export function VerifyIssuesView({
 
   const blockCount = issues.filter((i) => i.level === "block").length;
   const shouldFixCount = issues.filter((i) => i.level === "should_fix").length;
-  const filtered =
-    dimFilter === "all" ? issues : issues.filter((i) => i.dimension === dimFilter);
+  const filtered = (
+    dimFilter === "all" ? issues : issues.filter((i) => i.dimension === dimFilter)
+  )
+    .slice()
+    .sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
 
   return (
     <div
@@ -148,8 +157,13 @@ export function VerifyIssuesView({
                   {DIMENSION_LABEL[iss.dimension]}
                 </span>
                 <span className="rounded bg-[var(--arc-accent-soft)] px-1.5 py-0.2 text-[10px] opacity-75">
-                  {iss.source === "rule" ? "规则" : "语义"}
+                  {iss.source === "rule" ? "规则" : "模型意见，仅供参考"}
                 </span>
+                {iss.code === "REVIEW_CONFLICT" && (
+                  <span className="rounded-full border border-amber-500/50 bg-amber-500/15 px-2 py-0.2 text-[10px] font-semibold text-amber-800 dark:text-amber-200">
+                    核验器结论冲突 · 由作者裁决
+                  </span>
+                )}
                 <span className="font-mono text-[10px] opacity-65">{iss.code}</span>
               </div>
               <p className="mt-1.5 leading-relaxed">{iss.message}</p>
