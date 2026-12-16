@@ -101,15 +101,15 @@ export class EvalStore {
 
   samples(): Sample[] {
     return this.all<{ id: number; title: string; text: string; writer: Sample["writer"]; score: Score | null }>("SELECT s.*, (SELECT score FROM judge_labels l WHERE l.sample=s.id ORDER BY l.id DESC LIMIT 1) score FROM judge_samples s ORDER BY s.id").map((s) => {
-      const j = this.one<{ score: Score; reasons: string; backend: string; run_id: number }>("SELECT * FROM judge_scores WHERE sample=? ORDER BY id DESC LIMIT 1", s.id);
-      return { id: s.id, title: s.title, chars: s.text.replace(/\s/g, "").length, writer: s.writer, score: s.score, judged: j ? { score: j.score, reasons: JSON.parse(j.reasons) as NonNullable<Sample["judged"]>["reasons"], backend: j.backend, runId: j.run_id } : null };
+      const j = this.one<{ score: Score; reasons: string; issues: string; backend: string; run_id: number }>("SELECT * FROM judge_scores WHERE sample=? ORDER BY id DESC LIMIT 1", s.id);
+      return { id: s.id, title: s.title, chars: s.text.replace(/\s/g, "").length, writer: s.writer, score: s.score, judged: j ? { score: j.score, reasons: JSON.parse(j.reasons) as NonNullable<Sample["judged"]>["reasons"], issues: JSON.parse(j.issues) as NonNullable<Sample["judged"]>["issues"], backend: j.backend, runId: j.run_id } : null };
     });
   }
   sample(id: number): Sample { const s = this.samples().find((x) => x.id === id); if (!s) throw new ArcError("NOT_FOUND", "没有这个样本"); return s; }
   sampleText(id: number): string { this.sample(id); return this.one<{ text: string }>("SELECT text FROM judge_samples WHERE id=?", id)!.text; }
   addSample(i: Input<"judge.add">): Sample { return this.sample(this.run("INSERT INTO judge_samples (title,text,writer) VALUES (?,?,?)", i.title.trim(), i.text.trim(), i.writer)); }
   label(id: number, score: Score): Sample { this.sample(id); this.run("INSERT INTO judge_labels (sample,score) VALUES (?,?)", id, score); return this.sample(id); }
-  addScore(sample: number, runId: number, score: Score, reasons: unknown, backend: string): void { this.run("INSERT INTO judge_scores (sample,run_id,score,reasons,backend) VALUES (?,?,?,?,?)", sample, runId, score, JSON.stringify(reasons), backend); }
+  addScore(sample: number, runId: number, v: { score: Score; reasons: unknown; issues: unknown }, backend: string): void { this.run("INSERT INTO judge_scores (sample,run_id,score,reasons,issues,backend) VALUES (?,?,?,?,?,?)", sample, runId, v.score, JSON.stringify(v.reasons), JSON.stringify(v.issues), backend); }
   judge(): Output<"judge.samples"> {
     const samples = this.samples(), both = samples.filter((s) => s.score !== null && s.judged), exact = both.filter((s) => s.score === s.judged!.score).length, opposite = both.filter((s) => Math.abs(s.score! - s.judged!.score) === 2).length;
     const problems = [

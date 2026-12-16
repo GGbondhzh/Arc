@@ -253,7 +253,7 @@ CREATE TABLE eval_results (
 ) STRICT;
 CREATE TABLE judge_samples (id INTEGER PRIMARY KEY, title TEXT NOT NULL, text TEXT NOT NULL, writer TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT ${NOW}) STRICT;
 CREATE TABLE judge_labels (id INTEGER PRIMARY KEY, sample INTEGER NOT NULL REFERENCES judge_samples(id), score INTEGER NOT NULL CHECK (score IN (0,1,2)), at TEXT NOT NULL DEFAULT ${NOW}) STRICT;
-CREATE TABLE judge_scores (id INTEGER PRIMARY KEY, sample INTEGER NOT NULL REFERENCES judge_samples(id), run_id INTEGER NOT NULL REFERENCES eval_runs(id), score INTEGER NOT NULL CHECK (score IN (0,1,2)), reasons TEXT NOT NULL CHECK (json_valid(reasons)), backend TEXT NOT NULL) STRICT;
+CREATE TABLE judge_scores (id INTEGER PRIMARY KEY, sample INTEGER NOT NULL REFERENCES judge_samples(id), run_id INTEGER NOT NULL REFERENCES eval_runs(id), score INTEGER NOT NULL CHECK (score IN (0,1,2)), reasons TEXT NOT NULL CHECK (json_valid(reasons)), issues TEXT NOT NULL CHECK (json_valid(issues)), backend TEXT NOT NULL) STRICT;
 INSERT INTO tuning_versions (id,parent,patch,reason,value) VALUES (1,NULL,NULL,'App 自带的设置','${JSON.stringify(DEFAULT_TUNING)}');
 INSERT INTO tuning_events (version,kind) VALUES (1,'activate');
 ${R4_TABLES.flatMap((t) => ["UPDATE", "DELETE"].map((op) => `CREATE TRIGGER ${t}_no_${op.toLowerCase()} BEFORE ${op} ON ${t} BEGIN SELECT RAISE(ABORT, 'ARC_APPEND_ONLY'); END;`)).join("\n")}

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell, safeStorage, utilityProcess, type UtilityProcess } from "electron";
@@ -31,6 +32,14 @@ async function keyRequest(method: Method, input: unknown): Promise<Result<KeySta
     window?.webContents.send("arc:change", { topic: "keys" });
     return { ok: true, value };
   } catch (error) { return failure("KEY_STORE", (error as Error).message); }
+}
+
+/** Opened from Finder an app gets a bare PATH, and claude and agy live outside it. Ask the login shell once. */
+function useShellPath(): void {
+  const home = app.getPath("home"), extra = [join(home, ".local", "bin"), join(home, ".claude", "local"), "/opt/homebrew/bin", "/usr/local/bin"];
+  let own = "";
+  try { own = /__ARC__(.*)__ARC__/s.exec(execFileSync(process.env.SHELL ?? "/bin/zsh", ["-ilc", 'printf "__ARC__%s__ARC__" "$PATH"'], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }))?.[1] ?? ""; } catch { /* the usual places still work */ }
+  process.env.PATH = [...new Set([...own.split(":"), ...extra, ...(process.env.PATH ?? "").split(":")].filter(Boolean))].join(":");
 }
 
 function startEngine(): Promise<void> {
@@ -116,6 +125,7 @@ else {
     { role: "appMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" },
   ]));
   app.setAboutPanelOptions({ applicationName: "Arc Next", copyright: "AGPL-3.0-only · 写作 Skill 来自 InkOS（Narcooo）" });
+  if (app.isPackaged) useShellPath();
   await startEngine();
   openWindow();
   }).catch((error: Error) => { console.error("[arc-next]", error.message); app.exit(1); });

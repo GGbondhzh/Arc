@@ -18,6 +18,7 @@
     "build": "electron-vite build",
     "dev": "electron-vite dev",
     "smoke": "node scripts/app-smoke.ts",
+    "package": "electron-vite build && node scripts/package.mjs",
     "quota": "node scripts/quota.ts"
   },
   "dependencies": {

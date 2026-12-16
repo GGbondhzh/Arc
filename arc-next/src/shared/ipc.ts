@@ -70,12 +70,17 @@ const TuningVersion = z.strictObject({
   gate: z.strictObject({ runId: z.int(), baselineRunId: z.int(), problems: z.array(z.string()), fixed: z.array(z.string()), holdoutBefore: z.int(), holdoutAfter: z.int(), holdoutTotal: z.int() }).nullable(),
   scripted: z.boolean(), createdAt: z.string(),
 });
+/** One thing to fix. must: the reader would stumble; better: worth improving. */
+export const JudgeIssue = z.strictObject({
+  level: z.enum(["must", "better"]), aspect: z.enum(["plot", "character", "dialogue", "prose", "pace"]),
+  problem: z.string().trim().min(1).max(200), quote: z.string().min(4).max(200).describe("从正文逐字摘抄"), suggestion: z.string().trim().min(1).max(200).describe("怎么改，具体到这一处"),
+});
 const JudgeSample = z.strictObject({
   id: z.int(), title: z.string(), chars: z.int(), writer: z.enum(["claude", "agy", "deepseek", "gemini", "author", "unknown"]),
   /** The author's own score. The judge never sees it. */
   score: Score.nullable(),
   /** The newest judge score, with quotes that were checked against the text. */
-  judged: z.strictObject({ score: Score, reasons: z.array(z.strictObject({ claim: z.string(), quote: z.string() })), backend: z.string(), runId: z.int() }).nullable(),
+  judged: z.strictObject({ score: Score, reasons: z.array(z.strictObject({ claim: z.string(), quote: z.string() })), issues: z.array(JudgeIssue), backend: z.string(), runId: z.int() }).nullable(),
 });
 
 const method = <L extends "read" | "reversible" | "external" | "critical", I extends z.ZodType, O extends z.ZodType>(level: L, input: I, output: O) => ({ level, input, output });

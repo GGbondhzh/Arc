@@ -157,6 +157,9 @@ describe("judge and replay", () => {
     expect(seen).toHaveLength(10);
     expect(JSON.stringify(seen)).not.toMatch(/样本\d|没打分/);
     expect(store.judge().calibration).toMatchObject({ compared: 10, exact: 8, opposite: 0, ready: true });
+    expect(store.sample(1).judged!.issues).toEqual([expect.objectContaining({ level: "must", suggestion: "脚本建议" })]);
+    const odd = make({ answer: (q) => { const v = scriptedEval(q)!.structured as { score: number }; return { text: "", structured: { ...v, score: 2 } }; } }), bad = odd.judge(flash).id; await odd.settled();
+    expect(store.runOf(bad)).toMatchObject({ status: "failed", error: expect.stringMatching(/分数和问题清单对不上/) });
     store.label(1, 2); store.label(2, 2);
     expect(store.judge().calibration).toMatchObject({ exact: 6, ready: false, needed: expect.stringMatching(/6\/10/) });
     expect(requests["judge.samples"].output.safeParse(store.judge()).success).toBe(true);

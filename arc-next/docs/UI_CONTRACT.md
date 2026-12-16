@@ -155,6 +155,7 @@ R3 的验收要求全部在 App 内操作，所以建书、写章、继续/放�
 
 ## 3. Judge 校准
 - `judge.samples` 列出样本，作者读正文（`judge.text`）后打 0 / 1 / 2。**作者没打分之前不要显示 Judge 的分数**，避免被带偏。
+- **问题清单**：`judged.issues`，按 `must`（必须改）、`better`（可以更好）分组，每条显示 `aspect`（plot 情节 / character 人物 / dialogue 对白 / prose 文笔 / pace 节奏）、`problem`、原文 `quote` 和 `suggestion`，点击引文定位到正文。同样要等作者打分之后才显示。
 - `calibration.ready` 为 false 时，凡是出现 Judge 分数的地方都标“仅供参考”，并显示 `needed`。
 - “添加样本”可以从已确认章节带入正文，`writer` 选写它的后端。Judge 不给同一家写的样本打分。
 
