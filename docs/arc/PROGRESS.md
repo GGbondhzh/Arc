@@ -69,4 +69,5 @@
   - CLI 没有 temperature 参数：抽取和 Judge 的 “temperature 0” 在 CLI 后端下无法保证
 - [x] P2 `arc/cli-adapter.ts`：`createClaudeCliCompleter`（无头、无工具、不起 MCP、不保存会话、在临时空目录运行、剥离会话环境变量、从 JSON usage 回填 token、错误映射并脱敏）；后端选择：`.inkos/arc-model.json` `{backend:"claude-cli", model, effort}` 或环境变量 `ARC_MODEL_BACKEND`；CLI `arc chapter --real-model --backend claude-cli`。测试 `arc-cli-adapter.test.ts` 6 个（mock 子进程）
 - [x] P3 一次性副本冒烟（证据 `docs/arc/SMOKE_CLAUDE_CLI.md`）：第 4 章真实模型跑完，耗时 85.2s，token 合计 14128，审计 pass，停在 await_author；确认前没有任何落盘；在副本里确认后 revision 3→4、章节文件 9553 字节
+- [x] P3b 真实 LLM Judge 跑 13 例（CLI 后端）：5/13 通过，0 次 Judge 出错，87.8s，token 12770/3820；否决主要因为伏笔截止章的语义分歧，要做校准（不改样例迁就结果）
 - [ ] P4 文档
