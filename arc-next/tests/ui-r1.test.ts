@@ -1,128 +1,79 @@
 import { describe, expect, it } from "vitest";
+import { ERROR_CODES, type Entity } from "../src/shared/ipc.ts";
 import {
-  R1Error,
-  createMockR1Client,
-  formatR1Error,
-} from "../src/ui/lib/r1-client.ts";
+  KIND_LABEL,
+  entitySummary,
+  entityTitle,
+  extractHumanEdited,
+  formatArcError,
+  formatBodyPreview,
+  formatPreferenceRule,
+} from "../src/ui/lib/arc-client.ts";
 
-describe("R1 UI Mock Client & State Transitions", () => {
-  it("approves a clean awaiting_author proposal, advances revision, bumps entity version, and marks older pending proposals stale", () => {
-    const client = createMockR1Client();
-    const before = client.getSnapshot();
-    const linBefore = before.entities.find((e) => e.entityId === "char-lin-yan");
-    expect(before.book.currentRevision).toBe(13);
-    expect(linBefore?.version).toBe(3);
-
-    const after = client.approveProposal("prop-014", { note: "伏笔回收顺畅" });
-    expect(after.book.currentRevision).toBe(14);
-    expect(after.book.committedChapters).toBe(14);
-
-    const p14 = after.proposals.find((p) => p.id === "prop-014");
-    expect(p14?.status).toBe("committed");
-    expect(p14?.commitRevision).toBe(14);
-    expect(p14?.decisionNote).toBe("伏笔回收顺畅");
-
-    const linAfter = after.entities.find((e) => e.entityId === "char-lin-yan");
-    expect(linAfter?.version).toBe(4);
-    expect(linAfter?.history[0]?.proposalId).toBe("prop-014");
-
-    // prop-015 had baseRevision=13, which is now behind r14 → marked stale
-    const p15 = after.proposals.find((p) => p.id === "prop-015");
-    expect(p15?.status).toBe("stale");
-  });
-
-  it("blocks approval when blocking conflicts are not explicitly overridden, and succeeds with overrideCodes", () => {
-    const client = createMockR1Client();
-    expect(() => client.approveProposal("prop-015")).toThrowError(R1Error);
-    try {
-      client.approveProposal("prop-015");
-    } catch (err) {
-      expect(err).toBeInstanceOf(R1Error);
-      expect((err as R1Error).code).toBe("ARC_UNRESOLVED_CONFLICTS");
-    }
-
-    const after = client.approveProposal("prop-015", {
-      overrideCodes: ["ARC_AUDIT_SECRET_LEAK"],
-    });
-    const p15 = after.proposals.find((p) => p.id === "prop-015");
-    expect(p15?.status).toBe("committed");
-    expect(p15?.overrideCodes).toEqual(["ARC_AUDIT_SECRET_LEAK"]);
-  });
-
-  it("rejects stale proposal approval with ARC_PROPOSAL_STALE", () => {
-    const client = createMockR1Client();
-    try {
-      client.approveProposal("prop-011");
-      expect.unreachable("should have thrown ARC_PROPOSAL_STALE");
-    } catch (err) {
-      expect(err).toBeInstanceOf(R1Error);
-      expect((err as R1Error).code).toBe("ARC_PROPOSAL_STALE");
-    }
-  });
-
-  it("reverts the latest committed proposal cleanly and rolls back entity version", () => {
-    const client = createMockR1Client();
-    const after = client.revertProposal("prop-013");
-    expect(after.book.currentRevision).toBe(12);
-    const p13 = after.proposals.find((p) => p.id === "prop-013");
-    expect(p13?.status).toBe("reverted");
-
-    const linAfter = after.entities.find((e) => e.entityId === "char-lin-yan");
-    expect(linAfter?.version).toBe(2);
-  });
-
-  it("blocks revert with ARC_HUMAN_EDITED when chapter was manually edited after commit", () => {
-    const client = createMockR1Client();
-    try {
-      client.revertProposal("prop-012");
-      expect.unreachable("should have thrown ARC_HUMAN_EDITED");
-    } catch (err) {
-      expect(err).toBeInstanceOf(R1Error);
-      expect((err as R1Error).code).toBe("ARC_HUMAN_EDITED");
-      expect((err as R1Error).message).toContain("chapters/ch012.md");
-    }
-  });
-
-  it("blocks revert with ARC_REVERT_NOT_LATEST when reverting a non-latest unedited commit", () => {
-    const client = createMockR1Client();
-    client.approveProposal("prop-014"); // advances to r14
-    try {
-      client.revertProposal("prop-013"); // r13 is no longer latest
-      expect.unreachable("should have thrown ARC_REVERT_NOT_LATEST");
-    } catch (err) {
-      expect(err).toBeInstanceOf(R1Error);
-      expect((err as R1Error).code).toBe("ARC_REVERT_NOT_LATEST");
-    }
-  });
-
-  it("decides author preference candidates without mutating book story truth revision", () => {
-    const client = createMockR1Client();
-    const before = client.getSnapshot();
-
-    const afterConfirm = client.decidePreference("pref-001", "confirm");
-    expect(afterConfirm.book.currentRevision).toBe(before.book.currentRevision);
-    expect(afterConfirm.entities).toEqual(before.entities);
-    expect(afterConfirm.preferences.find((p) => p.id === "pref-001")?.status).toBe("confirmed");
-
-    const afterReject = client.decidePreference("pref-002", "reject");
-    expect(afterReject.preferences.find((p) => p.id === "pref-002")?.status).toBe("rejected");
-  });
-
-  it("formats all R1 error codes into clear Chinese alerts", () => {
-    const codes = [
-      "ARC_UNRESOLVED_CONFLICTS",
-      "ARC_PROPOSAL_STALE",
-      "ARC_HUMAN_EDITED",
-      "ARC_REVERT_NOT_LATEST",
-      "ARC_ILLEGAL_TRANSITION",
-      "ARC_NOT_FOUND",
-    ] as const;
-
-    for (const code of codes) {
-      const res = formatR1Error(new R1Error(code, "detail"));
+describe("R1 UI Contract Helpers (arc-client)", () => {
+  it("formats all 11 real engine ERROR_CODES into Chinese alerts", () => {
+    for (const code of ERROR_CODES) {
+      const res = formatArcError({ code, message: `msg-${code}` });
       expect(res.code).toBe(code);
       expect(res.title.length).toBeGreaterThan(4);
-      expect(res.detail).toBe("detail");
+      expect(res.detail).toBe(`msg-${code}`);
     }
+  });
+
+  it("extracts HUMAN_EDITED committed & current texts without offering force override", () => {
+    const res = formatArcError({
+      code: "HUMAN_EDITED",
+      message: "作者改过这一章",
+      details: { committed: "原提交正文", current: "作者手改正文" },
+    });
+    expect(res.title).toContain("你改过这一章");
+    expect(res.humanEdited).toEqual({
+      committed: "原提交正文",
+      current: "作者手改正文",
+    });
+    expect(extractHumanEdited({ committed: 123 })).toBeUndefined();
+  });
+
+  it("extracts INVALID / CONFLICT problems array when provided", () => {
+    const res = formatArcError({
+      code: "CONFLICT",
+      message: "存在实体冲突",
+      details: { problems: ["character:lin_yan 已更新"] },
+    });
+    expect(res.problems).toEqual(["character:lin_yan 已更新"]);
+  });
+
+  it("formats titles and summaries across all 9 real domain KINDS", () => {
+    const samples: Entity[] = [
+      { kind: "character", id: "lin_yan", version: 1, revision: 1, body: { name: "林砚", traits: ["钟表匠"], notes: "旧港南区" } },
+      { kind: "setting", id: "sunken_bell", version: 1, revision: 1, body: { title: "沉钟潮汐律", body: "朔望大潮自鸣", keywords: ["大潮"] } },
+      { kind: "secret", id: "heron_page3", version: 1, revision: 1, body: { description: "白鹭号第三页舱单" } },
+      { kind: "knowledge", id: "k_shen_page3", version: 1, revision: 1, body: { characterId: "shen_chi", secretId: "heron_page3", sinceChapter: 3 } },
+      { kind: "item", id: "brass_key", version: 1, revision: 1, body: { name: "锈铜钥匙", holderId: "lin_yan" } },
+      { kind: "hook", id: "h_key", version: 1, revision: 1, body: { description: "七号防波堤钥匙", status: "open", plantedChapter: 4, dueByChapter: 14, note: "" } },
+      { kind: "event", id: "ev_tide", version: 1, revision: 1, body: { day: 7, chapter: 13, description: "沉钟三鸣", flashback: false } },
+      { kind: "fact", id: "f_clock", version: 1, revision: 1, body: { subject: "石英表", predicate: "不受影响", object: "沉钟停摆", fromChapter: 8, untilChapter: null } },
+      { kind: "summary", id: "sum_ch1", version: 1, revision: 1, body: { chapter: 1, events: "林砚在旧港修表", changes: "初登场" } },
+    ];
+
+    for (const entity of samples) {
+      expect(KIND_LABEL[entity.kind].length).toBeGreaterThan(0);
+      expect(entityTitle(entity).length).toBeGreaterThan(0);
+      expect(entitySummary(entity).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("formats all 3 real PreferenceRule types", () => {
+    expect(formatPreferenceRule({ type: "avoid_word", word: "不由得" }).title).toContain("不由得");
+    expect(formatPreferenceRule({ type: "max_sentence", chars: 45 }).title).toContain("45");
+    expect(formatPreferenceRule({ type: "style", topic: "对白", instruction: "少用副词" })).toEqual({
+      title: "对白",
+      detail: "少用副词",
+    });
+  });
+
+  it("formats null and object bodies safely for diff display", () => {
+    expect(formatBodyPreview(null)).toContain("无");
+    expect(formatBodyPreview({ name: "林砚" })).toContain("林砚");
   });
 });

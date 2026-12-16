@@ -41,6 +41,15 @@ export function TruthIcon(props: IconProps) {
   );
 }
 
+export function ChapterIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M4 4.5h9.5A2.5 2.5 0 0 1 16 7v9.5H6.5A2.5 2.5 0 0 1 4 14V4.5Z" strokeLinejoin="round" />
+      <path d="M7.5 8h5M7.5 11.2h5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function PreferenceIcon(props: IconProps) {
   return (
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
@@ -91,6 +100,14 @@ export function UndoIcon(props: IconProps) {
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
       <path d="M6.5 7.5H3.5v-3" strokeLinecap="round" strokeLinejoin="round" />
       <path d="M3.8 7.5A6.5 6.5 0 1 1 5.4 14.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function PlusIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" {...props}>
+      <path d="M10 4.5v11M4.5 10h11" strokeLinecap="round" />
     </svg>
   );
 }
