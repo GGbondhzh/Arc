@@ -49,6 +49,12 @@ node scripts/package.mjs          # 打包服务 → .app → ad-hoc 签名 → 
 - 只打包了 arm64（没有做 x64 / universal）；没有 Developer ID 签名和公证；没有自动更新。
 - 没有在 App 里真跑一章（为了控制额度）。验证只到 `claude --version` 可达；真实调用已在阶段 P 用同一个 CLI 后端实测过（`SMOKE_CLAUDE_CLI.md`）。登录状态只有在第一次真实调用时才能确认。
 - 截图拿的是窗口内的渲染内容（CDP），不包括系统标题栏和红黄绿按钮，因为当前会话没有屏幕录制权限。`titleBarStyle: hiddenInset` 下红绿灯按钮和侧边栏顶部是否重叠，没有做视觉核对。
-- 工作台顶部的 “尚未配置 AI 模型服务” 横幅是按上游 inkos.json 的 API 配置判断的，在 claude-cli 后端下会误导用户，需要前端改成读 `/api/v1/arc/model/status`。
 - 服务启动日志里有上游依赖的 `punycode` 弃用警告，不影响功能。
 - App 体积 302M（Electron 框架约 250M+，服务 bundle 13M，前端 16M）。
+
+## 重新打包记录（2026-12-16，合并 agy b51856eb 横幅修复、bca20877 图标素材之后）
+- 横幅已修复：重新打包的 App 启动后显示 “套餐模型已就绪 · claude-cli · opus (medium) · 已检测到本地 CLI（2.1.333）”，不再出现 “尚未配置 AI 模型服务”（实测，截图 `docs/arc/screenshots/arc-app.png` 已更新）
+- 服务只监听 127.0.0.1；退出后剩余 Arc 进程 0，端口监听 0
+- 图标：agy 的素材已入库到 `docs/arc/app-icon/`（svg / png / icns）；App 按要求**继续使用** `apps/desktop/assets/icon.icns`。如果要改用 agy 的图标，把 `docs/arc/app-icon/arc.icns` 复制到 `apps/desktop/assets/icon.icns` 再重跑 `package.mjs`
+- 产物体积不变：Arc.app 302M，dmg 144M，ad-hoc 签名；桌面副本已更新
+- 回归：typecheck 通过；test：core 151 / 872，studio 56 / 362，cli 24 / 88
