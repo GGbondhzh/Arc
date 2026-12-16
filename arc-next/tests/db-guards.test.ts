@@ -18,7 +18,7 @@ beforeEach(() => {
 afterEach(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
 
 function draft(id: string, base = 0, content = `{"id":"${id}"}`) {
-  db.prepare("INSERT INTO proposals (id, book_id, base_revision, status, content, content_hash) VALUES (?,'b',?,'draft',?,?)").run(id, base, content, hash(content));
+  db.prepare("INSERT INTO proposals (id, book_id, kind, source, base_revision, status, content, content_hash) VALUES (?,'b','change','author',?,'draft',?,?)").run(id, base, content, hash(content));
 }
 const status = (id: string, s: string) => db.prepare("UPDATE proposals SET status = ? WHERE id = ?").run(s, id);
 const confirm = (id: string) => db.prepare("UPDATE proposals SET status='confirmed', confirmed_by='author', confirmed_hash=content_hash WHERE id=?").run(id);
@@ -56,7 +56,7 @@ describe("no fact without author confirmation", () => {
   });
 
   it("refuses forged starts, skipped steps, non-author and wrong-hash confirmations", () => {
-    expect(() => db.prepare("INSERT INTO proposals VALUES ('x','b',0,'confirmed','{}',?,'author',?)").run(hash("{}"), hash("{}"))).toThrow("ARC_PROPOSAL_MUST_START_AS_DRAFT");
+    expect(() => db.prepare("INSERT INTO proposals (id,book_id,kind,source,base_revision,status,content,content_hash,confirmed_by,confirmed_hash) VALUES ('x','b','change','author',0,'confirmed','{}',?,'author',?)").run(hash("{}"), hash("{}"))).toThrow("ARC_PROPOSAL_MUST_START_AS_DRAFT");
     draft("p1");
     expect(() => confirm("p1")).toThrow("ARC_ILLEGAL_TRANSITION");
     status("p1", "verified"); status("p1", "awaiting_author");
@@ -90,9 +90,35 @@ describe("no fact without author confirmation", () => {
       "UPDATE commits SET revision=9", "DELETE FROM commits", "DELETE FROM proposals",
       "INSERT OR REPLACE INTO entity_versions VALUES ('b','character','linjin',1,1,'{\"a\":1}')",
       "INSERT OR REPLACE INTO commits (id, book_id, revision, proposal_id) VALUES (1,'b',1,'p1')",
-      `INSERT OR REPLACE INTO proposals VALUES ('p1','b',0,'draft','{}','${hash("{}")}',NULL,NULL)`,
+      `INSERT OR REPLACE INTO proposals (id,book_id,kind,source,base_revision,status,content,content_hash) VALUES ('p1','b','change','author',0,'draft','{}','${hash("{}")}')`,
     ]) expect(() => db.exec(sql), sql).toThrow(/ARC_/);
     expect(db.prepare("SELECT body FROM entity_versions").get()).toEqual({ body: "{}" });
+  });
+
+  it("guards chapter text and author preferences the same way", () => {
+    ready("p1");
+    const c = tx(db, () => { confirm("p1"); return commit("p1", 1); });
+    const chapter = (origin: string, rev: number, commitId: number | null) => db.prepare("INSERT INTO chapter_revisions (book_id,number,rev,origin,commit_id,title,text) VALUES ('b',1,?,?,?,'t','x')").run(rev, origin, commitId);
+    expect(() => chapter("author", 1, null)).toThrow("ARC_CHAPTER_MISSING");
+    expect(() => chapter("undo", 1, c)).toThrow("ARC_NOT_CONFIRMED");
+    expect(() => chapter("proposal", 2, c)).toThrow("ARC_VERSION_GAP");
+    chapter("proposal", 1, c);
+    status("p1", "committed");
+    expect(() => chapter("proposal", 2, c)).toThrow("ARC_NOT_CONFIRMED");
+    expect(() => db.exec("UPDATE chapter_revisions SET text='y'")).toThrow("ARC_APPEND_ONLY");
+
+    const preference = (state: string) => db.prepare("INSERT INTO preferences (topic,rule,status,source,evidence) VALUES ('t','{}',?,'model','')").run(state);
+    expect(() => preference("confirmed")).toThrow("ARC_PREFERENCE_MUST_START_AS_CANDIDATE");
+    preference("candidate"); preference("candidate");
+    expect(() => db.exec("UPDATE preferences SET status='confirmed' WHERE id=1")).toThrow("ARC_CONFIRMATION_INVALID");
+    db.exec("UPDATE preferences SET status='confirmed', confirmed_by='author' WHERE id=1");
+    expect(() => db.exec("UPDATE preferences SET status='confirmed', confirmed_by='author' WHERE id=2")).toThrow(/UNIQUE/);
+    expect(() => db.exec("UPDATE preferences SET rule='{\"a\":1}' WHERE id=1")).toThrow("ARC_PREFERENCE_FROZEN");
+  });
+
+  it("cannot mark a proposal reverted without an undo commit", () => {
+    commitFact("p1", 1);
+    expect(() => status("p1", "reverted")).toThrow("ARC_UNDO_MISSING");
   });
 
   it("rolls the whole commit back when any part fails", () => {

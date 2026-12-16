@@ -22,9 +22,12 @@ export function openWriter(path: string): DatabaseSync {
   try {
     // recursive_triggers: otherwise INSERT OR REPLACE deletes rows without firing delete triggers.
     db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA recursive_triggers = ON;");
+    // macOS: fsync alone may leave data in the drive cache; fullfsync asks the drive to flush it.
+    db.exec("PRAGMA fullfsync = ON; PRAGMA checkpoint_fullfsync = ON;");
     tx(db, () => {
       const { user_version: version } = db.prepare("PRAGMA user_version").get() as { user_version: number };
       if (version > SCHEMA_VERSION) throw new Error(`ARC_SCHEMA_TOO_NEW: ${version}`);
+      if (version !== 0 && version < SCHEMA_VERSION) throw new Error(`ARC_SCHEMA_OLD: ${version}（R0 开发期数据库，没有用户数据，请删除后重建）`);
       if (version === 0) db.exec(`${SCHEMA}; PRAGMA user_version = ${SCHEMA_VERSION};`);
     });
     return db;

@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, ipcMain, Menu, shell, utilityProcess, type UtilityProcess } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell, utilityProcess, type UtilityProcess } from "electron";
 import { isMethod, requests, type ArcFailure, type EngineMessage, type EngineRequest, type Result } from "../shared/ipc.ts";
 
 app.setName("Arc Next");
@@ -29,12 +29,23 @@ function startEngine(): Promise<void> {
     });
     engine.once("exit", (code) => {
       engine = undefined;
-      for (const settle of pending.values()) settle(failure("ENGINE_RESTARTED", "引擎中途停止，结果未知，请重新加载"));
+      for (const settle of pending.values()) settle(failure("ENGINE_RESTARTED", "引擎中途停止，结果未知，请重新加载后再决定"));
       pending.clear();
       reject(new Error(`引擎启动失败（${code}）`));
-      if (!quitting) app.exit(1);
+      if (!quitting && window) void recover();
     });
   });
+}
+
+/** Confirm and undo are single transactions, so after a crash the engine can simply start again. */
+const crashes: number[] = [];
+async function recover() {
+  crashes.push(Date.now());
+  if (crashes.filter((t) => Date.now() - t < 60_000).length <= 3) {
+    try { await startEngine(); window?.webContents.send("arc:change", { topic: "engine" }); return; } catch (error) { console.error("[arc-next]", (error as Error).message); }
+  }
+  dialog.showErrorBox("Arc Next", "引擎反复停止，应用将退出。已确认的内容都已保存。");
+  app.exit(1);
 }
 
 ipcMain.handle("arc", async (event, method: unknown, input: unknown): Promise<Result<unknown>> => {
