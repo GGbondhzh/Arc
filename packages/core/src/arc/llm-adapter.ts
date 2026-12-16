@@ -11,6 +11,7 @@ import {
 import { ServiceApiKeyNotFoundError } from "../llm/service-resolver.js";
 import { LLMConfigurationError } from "../utils/effective-llm-config.js";
 import { loadProjectConfig } from "../utils/config-loader.js";
+import { createClaudeCliCompleter, loadArcModelBackend } from "./cli-adapter.js";
 import { ArcError } from "./hash.js";
 import { TruthOpSchema, type StoryTruth, type TruthOp } from "./truth.js";
 import type { AuditIssue, ChapterDraft, DraftClaims } from "./audit.js";
@@ -252,8 +253,14 @@ export function createInkOSArcModel(deps: InkOSArcModelDeps): ArcModel {
  */
 export async function resolveArcCompleterForProject(
   projectRoot: string,
-  options: { readonly loadConfig?: typeof loadProjectConfig } = {},
+  options: { readonly loadConfig?: typeof loadProjectConfig; readonly env?: NodeJS.ProcessEnv } = {},
 ): Promise<{ readonly complete: ArcTextCompleter; readonly model: string; readonly temperature?: number } | undefined> {
+  // Subscription backend: the user's logged-in local `claude` CLI (no API key involved).
+  const backend = await loadArcModelBackend(projectRoot, options.env ?? process.env);
+  if (backend.backend === "claude-cli") {
+    const model = backend.model ?? "opus";
+    return { complete: createClaudeCliCompleter({ model, effort: backend.effort ?? "medium" }), model: `claude-cli:${model}` };
+  }
   const load = options.loadConfig ?? loadProjectConfig;
   let config;
   try {
@@ -280,7 +287,7 @@ export async function resolveArcCompleterForProject(
  */
 export async function resolveArcModelForProject(
   projectRoot: string,
-  options: { readonly loadConfig?: typeof loadProjectConfig } = {},
+  options: { readonly loadConfig?: typeof loadProjectConfig; readonly env?: NodeJS.ProcessEnv } = {},
 ): Promise<ArcModel | undefined> {
   const resolved = await resolveArcCompleterForProject(projectRoot, options);
   if (!resolved) return undefined;

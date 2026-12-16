@@ -66,13 +66,16 @@ arcCommand
   .option("--root <path>", "Project root (directory with inkos.json)", ".")
   .option("--book <id>", "Book id", "ember-sect")
   .option("--real-model", "Use the model service configured for this project (inkos.json / Studio 模型配置)")
+  .option("--backend <backend>", "With --real-model: api (inkos.json + key) or claude-cli (your logged-in local claude CLI / subscription)")
   .option("--max-tokens <n>", "Per-chapter token budget")
   .option("--resume-halted", "Continue a job halted by the budget")
-  .action(async (chapterArg: string, opts: { root: string; book: string; realModel?: boolean; maxTokens?: string; resumeHalted?: boolean }) => {
+  .action(async (chapterArg: string, opts: { root: string; book: string; realModel?: boolean; backend?: string; maxTokens?: string; resumeHalted?: boolean }) => {
     try {
       const root = resolve(opts.root);
       const chapter = Number(chapterArg);
-      const model = opts.realModel ? await arc.resolveArcModelForProject(root) : new arc.ScriptedArcModel(arc.demoScript());
+      if (opts.backend && opts.backend !== "api" && opts.backend !== "claude-cli") throw new Error("--backend must be api or claude-cli");
+      const env = opts.backend ? { ...process.env, ARC_MODEL_BACKEND: opts.backend } : process.env;
+      const model = opts.realModel ? await arc.resolveArcModelForProject(root, { env }) : new arc.ScriptedArcModel(arc.demoScript());
       if (!model) throw new arc.ArcError("ARC_MODEL_UNAVAILABLE", "No usable model service is configured for this project; configure one in Studio → 模型配置 (or inkos.json + secrets), then retry.");
       if (!opts.realModel) log("使用脚本化演示模型（只有第 1–3 章有脚本）；加 --real-model 使用已配置的模型服务。");
       const style = await new arc.AuthorMemory(root).styleRules();
