@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CASES, CASES_HASH } from "../src/engine/eval/cases.ts";
+import { CASES, CASES_HASH, world } from "../src/engine/eval/cases.ts";
 import { EvalRunner, judgeGate, patchProblems, scriptedEval } from "../src/engine/eval/runner.ts";
 import { EvalStore, type Result } from "../src/engine/eval/store.ts";
 import type { ModelRequest } from "../src/engine/models/claude-cli.ts";
@@ -10,6 +10,7 @@ import { ModelError } from "../src/engine/models/errors.ts";
 import { Ledger } from "../src/engine/models/ledger.ts";
 import { createScripted } from "../src/engine/models/scripted.ts";
 import { tuneSkills } from "../src/engine/skills/packs.ts";
+import { renderLedger } from "../src/engine/steps/extraction.ts";
 import { DEFAULT_TUNING, EvalGroup, type StageChoice } from "../src/shared/domain.ts";
 import { requests } from "../src/shared/ipc.ts";
 import { CHAPTER, engine, founded, skills } from "./support/jobs.ts";
@@ -129,8 +130,19 @@ describe("one improvement round", () => {
   it("gate: needs a fix, no regression, no holdout loss; one bad round is a failure", () => {
     const res = (caseId: string, group: EvalGroup, ...ok: boolean[]): Result[] => ok.map((passed, i) => ({ caseId, title: caseId, group, stage: "extract", round: i + 1, passed, problems: [], output: null, tokens: 0, costMicro: 0, durationMs: 0 }));
     const before = [...res("a", "regression", true, true), ...res("b", "backlog", false, false), ...res("h", "holdout", true, true)];
-    expect(judgeGate(2, 1, before, before).problems).toEqual(["没有修好任何失败项"]);
-    expect(judgeGate(2, 1, before, [...res("a", "regression", true, false), ...res("b", "backlog", true, true), ...res("h", "holdout", false, true)]).problems).toEqual(["原来能过的现在不过了：a", "留出集通过数从 1 降到 0"]);
+    expect(judgeGate(2, 1, before, before, "extract").problems).toEqual(["没有修好任何失败项"]);
+    expect(judgeGate(2, 1, before, [...res("a", "regression", true, false), ...res("b", "backlog", true, true), ...res("h", "holdout", false, true)], "extract").problems).toEqual(["原来能过的现在不过了：a", "留出集通过数从 1 降到 0"]);
+  });
+
+  it("an improvement in a step the patch did not touch is chance, not a fix", () => {
+    const res = (passed: boolean): Result[] => [{ caseId: "r", title: "r", group: "backlog", stage: "review", round: 1, passed, problems: [], output: null, tokens: 0, costMicro: 0, durationMs: 0 }];
+    expect(judgeGate(2, 1, res(false), res(true), "extract")).toMatchObject({ fixed: [], problems: ["没有修好任何失败项"] });
+  });
+
+  it("the ledger says who someone is when the chapter only uses a title", () => {
+    const ledger = renderLedger(world().current, "莫会长亲自来了渡口。");
+    expect(ledger).toMatch(/moheng「莫衡」.*潮信商会会长，人称莫会长/);
+    expect(ledger).not.toMatch(/欠着商会二百两/);
   });
 
   it("the host limits what a patch may say, and the built-in tuning changes no prompt", () => {

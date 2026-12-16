@@ -93,13 +93,15 @@ export function declarationProblems(x: Extraction, text: string, has: (key: stri
   ];
 }
 
+/** Someone the text does not name in full may still be there under a title or a nickname, so say who each one is. */
+const brief = (notes: string) => { const first = /^[^。！？\n]*/.exec(notes)![0].slice(0, 60); return first && `${first}（正文没有出现这个全名，可能用了称呼）`; };
 /** The complete list of ids the model may refer to, so it does not invent a second name for the same thing. */
 export function renderLedger(current: ReadonlyMap<string, EntityRow>, text: string): string {
   const rows = [...current.values()], of = <K extends Kind>(kind: K) => rows.filter((e) => e.kind === kind).map((e) => ({ id: e.id, body: e.body as Body<K> }));
   const knows = of("knowledge"), list = (title: string, lines: string[]) => `${title}：${lines.length ? `\n${lines.map((l) => `- ${l}`).join("\n")}` : "（无）"}`;
   const lastDay = Math.max(...of("event").filter((e) => !e.body.flashback).map((e) => e.body.day), 0);
   return [
-    list("角色", of("character").map((c) => `${c.id}「${c.body.name}」${c.body.traits.join("、")}。${text.includes(c.body.name) ? c.body.notes : ""}`)),
+    list("角色", of("character").map((c) => `${c.id}「${c.body.name}」${c.body.traits.join("、")}。${text.includes(c.body.name) ? c.body.notes : brief(c.body.notes)}`)),
     list("秘密", of("secret").map((x) => `${x.id}：${x.body.description}（知情：${knows.filter((k) => k.body.secretId === x.id).map((k) => k.body.characterId).join("、") || "无人"}）`)),
     list("物品", of("item").map((i) => `${i.id}「${i.body.name}」持有者：${i.body.holderId ?? "无"}`)),
     list("未结束的伏笔", of("hook").filter((h) => h.body.status !== "resolved" && h.body.status !== "superseded").map((h) => `${h.id}：${h.body.description}${h.body.dueByChapter ? `（第 ${h.body.dueByChapter} 章前回收）` : ""}`)),

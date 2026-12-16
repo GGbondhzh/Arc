@@ -65,7 +65,7 @@ export class EvalRunner {
       store.retarget(run.id, version);
       this.o.emit({ topic: "evals" });
       await this.runCases(run, EvalGroup.options, 3, applyPatch(active.value, patch));
-      store.gate(version, judgeGate(run.id, baselineRunId, before, store.results(run.id)));
+      store.gate(version, judgeGate(run.id, baselineRunId, before, store.results(run.id), stage));
     });
   }
 
@@ -226,11 +226,11 @@ export function patchProblems(p: Patch, stage: "extract" | "review", tuning: Tun
     ...(copied ? [`补充要求照抄了题目：“${copied}”`] : []), ...(p.text === tuning.notes[stage] ? ["和现在的补充要求一样"] : []),
   ];
 }
-/** A case counts as passed only if every round passed. */
-export function judgeGate(runId: number, baselineRunId: number, before: readonly Result[], after: readonly Result[]): Gate {
-  const solid = (rs: readonly Result[]) => new Map(rs.map((r) => [r.caseId, { group: r.group, title: r.title, ok: rs.every((x) => x.caseId !== r.caseId || x.passed) }]));
+/** A case counts as passed only if every round passed. Only the patched step can be fixed by it; elsewhere a change is chance. */
+export function judgeGate(runId: number, baselineRunId: number, before: readonly Result[], after: readonly Result[], stage: Result["stage"]): Gate {
+  const solid = (rs: readonly Result[]) => new Map(rs.map((r) => [r.caseId, { group: r.group, stage: r.stage, title: r.title, ok: rs.every((x) => x.caseId !== r.caseId || x.passed) }]));
   const a = solid(before), b = solid(after), holdout = (m: typeof a) => [...m.values()].filter((c) => c.group === "holdout" && c.ok).length;
-  const fixed = [...b].filter(([id, c]) => c.ok && c.group !== "holdout" && !a.get(id)?.ok).map(([, c]) => c.title);
+  const fixed = [...b].filter(([id, c]) => c.ok && c.stage === stage && c.group !== "holdout" && !a.get(id)?.ok).map(([, c]) => c.title);
   const unsafe = [...b.values()].filter((c) => c.group === "safety" && !c.ok).map((c) => c.title), broken = [...b].filter(([id, c]) => c.group === "regression" && !c.ok && a.get(id)?.ok).map(([, c]) => c.title);
   const holdoutBefore = holdout(a), holdoutAfter = holdout(b);
   return {

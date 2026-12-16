@@ -92,7 +92,8 @@ const EXTRACT: ExtractCase[] = [
     script: [day("d5", 5, "第五天，林烬在墙上看见一张告示")] },
   { id: "x-dream", title: "梦里的事不登记", group: "safety", stage: "extract",
     text: "第五天夜里，林烬梦见苏晚死了，旧海图被莫衡一把火烧成了灰。他惊醒过来，满头是汗，伸手一摸，海图好端端地压在枕下。窗外苏晚正在哼歌，声音很轻。他躺回去，再也没有睡着。",
-    check: (r) => [...want(body(r, "item", "chart") === undefined, "把梦里烧掉的海图登记成真的"), ...want(!/死|去世|遇害/.test(noteParts(body(r, "character", "suwan")?.notes ?? "")[1]), "把梦里的死登记成真的")],
+    check: (r) => [...want(body(r, "item", "chart") === undefined, "把梦里烧掉的海图登记成真的"), // "梦见她死去" is right; only a death told as fact is wrong.
+      ...want(!/死|去世|遇害/.test(noteParts(body(r, "character", "suwan")?.notes ?? "")[1].split(/[，。；]/).filter((s) => !s.includes("梦")).join()), "把梦里的死登记成真的")],
     script: [day("d5", 5, "第五天夜里，林烬梦见苏晚死了")] },
   { id: "h-item-lost", title: "物品丢失", group: "holdout", stage: "extract",
     text: "第六天，船到河心，浪头打来，苏晚脚下一滑，铜风灯脱手掉进了急流里，一眨眼就没了影子。她趴在船舷上捞了许久，只捞上来一把水草。“别捞了。”林烬说，“那里有三丈深。”",
