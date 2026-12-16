@@ -28,17 +28,28 @@ const stop = window.arc.onChange(({ topic, bookId }) => reload());
 工作台（提案列表、差异、确认/驳回、提交记录、撤销）、真相（实体与版本历史、按修订号回看）、章节（阅读、修改）、偏好。
 R1 没有写作模型，所以需要一个**手工新建提案**的入口：能新增或修改事实，并可附一章正文，够演示和验收即可。
 
-## 待接入（agy，R1 剩余）
-`16449c26` 的三个页面目前全部由 `src/ui/lib/r1-client.ts` 的 mock 驱动，只有 `engine.status` 走真实 IPC。引擎接口已全部可用，接入时对照：
+R1 的接入已由 `a07d54fd` 完成。
 
-| mock 里有 | 真实契约 |
-|---|---|
-| `approveProposal(id)`、自带 hash | `proposals.get` 取 `contentHash`，再 `proposals.confirm` |
-| `revertProposal(id)` | `commits.undo({ bookId, revision })`，只对 `undoable` 的提交显示 |
-| `ARC_PROPOSAL_STALE` 等错误码 | `STALE`、`HUMAN_EDITED`、`NOT_LATEST`、`NOT_AWAITING`、`NOT_FOUND`（见 `ERROR_CODES`） |
-| 实体类型 `timeline` | 没有。时间线是 `event`，另有 `knowledge`、`item`、`fact`、`summary` |
-| `conflicts`、`overrideCodes`、`evidence` | R1 没有：结构问题在创建提案时就拒绝。审稿冲突在 R2 才有，现在不要显示 |
-| 偏好 `banned_word/style_rule/pacing` | `avoid_word/max_sentence/style` |
+# R2 界面（agy）
 
-还缺：建书与选书、章节阅读与修改、手工新建提案、`onChange` 重新拉取、`problems` 提示。
-接完后正式界面不应再引用 mock；`scripts/app-smoke.ts` 会再加一段点击界面的闭环。
+新增方法都在 `src/shared/ipc.ts`，`ERROR_CODES` 和实体类型没有变。开发时用脚本模型，不花额度：
+```bash
+ARC_NEXT_DATA_DIR=$(mktemp -d) ARC_NEXT_SCRIPTED=1 npm run dev
+```
+`engine.status.scripted` 为 true 时，界面要醒目标明“脚本模型，不是真实写作”。
+
+## 页面
+1. **新建书**：`books.create` → `jobs.start {kind:"foundation"}` → 跟踪进度 → 提案确认。
+2. **工作台写章**：一个“本章方向”输入框（可空）和目标字数，`jobs.start {kind:"chapter"}`。进度用 `jobs.get` 的 `steps`，收到 `jobs` 事件就重新拉取。
+3. **任务详情**：步骤、每次调用的 token 和耗时、上下文（用了什么、因超预算略去什么、资料缺口）、草稿预览、问题列表。
+4. **提案页**：有 `evidence` 时显示引用、资料缺口和遗留问题；引用过期的标红。
+5. **章节页**：`chapters.affected` 非空时提示哪些章节依据的设定后来改过，只提醒。
+6. **资料**（`references.*`）和**设置**（`settings.*`）。
+
+## 必须守住的规则
+1. 任务状态以引擎为准，界面不自己推算下一步。
+2. `interrupted`、`failed` 都给“继续”和“放弃”。`error.message` 直接显示。
+3. **`outcomeUnknown` 为 true 时**，“继续”前必须让作者确认：“上一次请求已发出但没收到结果，继续可能重复计费”，同意后才传 `acknowledgeUnknown: true`。不能默认勾选，也不能自动继续。
+4. 确认返回 `STALE` 且 `details.citations` 非空时，列出变了的依据，让作者选择“仍然确认”（传 `acknowledgeStale: true`）或重写。
+5. 后端只能由作者在设置里切换，失败时不要自动换。
+6. 额度显示 `quota.used / cap` 和 `today / limits.day`，只写 token，不折算成钱。

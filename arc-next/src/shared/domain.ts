@@ -63,3 +63,40 @@ export const PreferenceRule = z.discriminatedUnion("type", [
 ]);
 export type PreferenceRule = z.infer<typeof PreferenceRule>;
 export const PreferenceStatus = z.enum(["candidate", "confirmed", "rejected", "superseded"]);
+
+// ── writing jobs (R2) ────────────────────────────────────────────────────────
+export const JobSpec = z.discriminatedUnion("kind", [
+  /** Builds the book's premise, rules, volumes, cast and opening hooks. Once per book. */
+  z.strictObject({ kind: z.literal("foundation"), premise: text(4000), chapters: z.int().min(3).max(2000) }),
+  /** Writes the next chapter. instruction is the author's direction for it and may be empty. */
+  z.strictObject({ kind: z.literal("chapter"), instruction: z.string().max(4000), targetChars: z.int().min(300).max(8000) }),
+]);
+export type JobSpec = z.infer<typeof JobSpec>;
+/** running → ready, or → interrupted / failed (both can be resumed), or → cancelled. */
+export const JobStatus = z.enum(["running", "interrupted", "failed", "ready", "cancelled"]);
+export type JobStatus = z.infer<typeof JobStatus>;
+export const StepName = z.enum(["foundation.frame", "foundation.cast", "plan", "context", "draft", "extract", "verify", "revise", "propose"]);
+export type StepName = z.infer<typeof StepName>;
+/** outcome_unknown: a model call was sent and its answer was lost. It is never sent again without the author saying so. */
+export const StepStatus = z.enum(["running", "done", "failed", "interrupted", "outcome_unknown"]);
+export type StepStatus = z.infer<typeof StepStatus>;
+
+/** should_fix starts one revision; what is still there afterwards is shown to the author. */
+export const Issue = z.strictObject({ level: z.enum(["should_fix", "note"]), code: z.string(), message: z.string(), quote: z.string().nullable() });
+export type Issue = z.infer<typeof Issue>;
+
+/** What a model step was shown. A citation goes stale when its source gets a newer version. */
+export const SourceKind = z.enum(["entity", "chapter", "reference", "preference"]);
+export const Citation = z.strictObject({ source: SourceKind, id: z.string(), version: z.int(), hash: z.string().length(64), label: z.string() });
+export type Citation = z.infer<typeof Citation>;
+
+export const Settings = z.strictObject({
+  /** Switched only by the author, never automatically. */
+  backend: z.enum(["claude", "agy"]),
+  effort: z.enum(["low", "medium", "high"]),
+  /** Worst-case tokens checked before every call; a call that does not fit is not sent. */
+  limits: z.strictObject({ call: z.int().min(5_000).max(400_000), job: z.int().min(10_000).max(1_000_000), day: z.int().min(10_000).max(2_000_000) }),
+  contextTokens: z.int().min(2_000).max(60_000),
+});
+export type Settings = z.infer<typeof Settings>;
+export const DEFAULT_SETTINGS: Settings = { backend: "claude", effort: "medium", limits: { call: 150_000, job: 250_000, day: 600_000 }, contextTokens: 14_000 };
