@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
-import type { ChapterDetail, ChapterListItem } from "../lib/arc-client.ts";
+import {
+  SOURCE_KIND_LABEL,
+  type AffectedChapter,
+  type ChapterDetail,
+  type ChapterListItem,
+} from "../lib/arc-client.ts";
 
 interface ChaptersPanelProps {
   bookTitle: string;
   chapters: ChapterListItem[];
+  affectedChapters: AffectedChapter[];
   selectedChapter: ChapterDetail | null;
   loading: boolean;
   onSelectChapter: (number: number) => void;
@@ -19,6 +25,7 @@ const ORIGIN_LABEL: Record<ChapterListItem["origin"], string> = {
 export function ChaptersPanel({
   bookTitle,
   chapters,
+  affectedChapters,
   selectedChapter,
   loading,
   onSelectChapter,
@@ -67,16 +74,51 @@ export function ChaptersPanel({
         </p>
       </div>
 
+      {/* R2: chapters.affected advisory banner (reminder only, never auto-rewrites) */}
+      {affectedChapters.length > 0 && (
+        <div
+          role="region"
+          aria-label="设定变更影响提醒"
+          className="arc-surface-card border-amber-500/40 bg-amber-500/8 p-4 text-xs"
+        >
+          <p className="font-semibold text-amber-800 dark:text-amber-200">
+            有 {affectedChapters.length} 个已落盘章节依据的设定或资料后来发生过变动（仅提醒，不会自动改写）
+          </p>
+          <ul className="mt-2 space-y-1.5">
+            {affectedChapters.map((ch) => (
+              <li key={ch.number} className="flex flex-wrap items-baseline gap-2">
+                <button
+                  type="button"
+                  onClick={() => onSelectChapter(ch.number)}
+                  className="font-semibold underline underline-offset-2 hover:opacity-80"
+                >
+                  第 {ch.number} 章 {ch.title}
+                </button>
+                <span className="opacity-80">
+                  {ch.sources
+                    .map(
+                      (s) =>
+                        `${SOURCE_KIND_LABEL[s.source] ?? s.source}「${s.label}」v${s.usedVersion} → v${s.currentVersion}`,
+                    )
+                    .join("；")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]">
         <div className="arc-surface-card p-3">
           {chapters.length === 0 ? (
             <p className="p-6 text-center text-sm opacity-65">
-              暂无已提交章节。前往「工作台」新建附带章节的提案并确认后，章节将出现在这里。
+              暂无已提交章节。前往「工作台」写章并确认提案后，章节将出现在这里。
             </p>
           ) : (
             <ul className="space-y-1.5" aria-label="章节列表">
               {chapters.map((ch) => {
                 const isSelected = selectedChapter?.current.number === ch.number;
+                const isAffected = affectedChapters.some((a) => a.number === ch.number);
                 return (
                   <li key={ch.number}>
                     <button
@@ -96,7 +138,14 @@ export function ChaptersPanel({
                         </span>
                       </div>
                       <p className="mt-1 text-sm font-semibold">{ch.title}</p>
-                      <p className="mt-1 font-mono text-[11px] opacity-60">{ch.chars.toLocaleString()} 字</p>
+                      <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-mono opacity-60">{ch.chars.toLocaleString()} 字</span>
+                        {isAffected && (
+                          <span className="font-medium text-amber-700 dark:text-amber-300">
+                            依据已更新
+                          </span>
+                        )}
+                      </div>
                     </button>
                   </li>
                 );

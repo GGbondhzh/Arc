@@ -1,4 +1,12 @@
-import type { Kind, PreferenceRule, ProposalStatus } from "../../shared/domain.ts";
+import type {
+  JobStatus,
+  Kind,
+  PreferenceRule,
+  ProposalStatus,
+  Settings,
+  StepName,
+  StepStatus,
+} from "../../shared/domain.ts";
 import type { ArcFailure, Entity, ErrorCode, Output } from "../../shared/ipc.ts";
 
 export type Book = Output<"books.list">[number];
@@ -7,9 +15,15 @@ export type ProposalDetail = Output<"proposals.get">;
 export type CommitItem = Output<"commits.list">[number];
 export type ChapterListItem = Output<"chapters.list">[number];
 export type ChapterDetail = Output<"chapters.get">;
+export type AffectedChapter = Output<"chapters.affected">[number];
 export type PreferenceItem = Output<"preferences.list">[number];
 export type FactHistoryItem = Output<"facts.history">[number];
 export type EngineStatus = Output<"engine.status">;
+export type JobItem = Output<"jobs.list">[number];
+export type JobDetail = Output<"jobs.get">;
+export type ReferenceItem = Output<"references.list">[number];
+export type ReferenceDetail = Output<"references.get">;
+export type { Settings };
 
 export const KIND_LABEL: Record<Kind, string> = {
   character: "角色",
@@ -32,6 +46,41 @@ export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = {
   reverted: "已撤销",
   rejected: "已驳回",
   stale: "已过期",
+};
+
+export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
+  running: "运行中",
+  interrupted: "已中断",
+  failed: "执行失败",
+  ready: "已生成提案",
+  cancelled: "已放弃",
+};
+
+export const STEP_NAME_LABEL: Record<StepName, string> = {
+  "foundation.frame": "建书框架",
+  "foundation.cast": "建书角色与伏笔",
+  plan: "章节备忘",
+  context: "引用检索",
+  draft: "正文草稿",
+  extract: "事实抽取",
+  verify: "规则核验",
+  revise: "定向修订",
+  propose: "生成提案",
+};
+
+export const STEP_STATUS_LABEL: Record<StepStatus, string> = {
+  running: "运行中",
+  done: "已完成",
+  failed: "失败",
+  interrupted: "中断",
+  outcome_unknown: "结果未知",
+};
+
+export const SOURCE_KIND_LABEL: Record<string, string> = {
+  entity: "事实实体",
+  chapter: "历史章节",
+  reference: "参考资料",
+  preference: "作者偏好",
 };
 
 export const PREFERENCE_TYPE_LABEL: Record<PreferenceRule["type"], string> = {
@@ -66,12 +115,22 @@ export interface HumanEditedDetails {
   current: string;
 }
 
+export interface StaleCitationItem {
+  label: string;
+  source?: string;
+  id?: string;
+  usedVersion?: number;
+  currentVersion?: number;
+}
+
 export interface FormattedError {
   code: ErrorCode | "BRIDGE_UNAVAILABLE" | "UNKNOWN";
   title: string;
   detail: string;
   humanEdited?: HumanEditedDetails;
   problems?: string[];
+  staleCitations?: StaleCitationItem[];
+  staleProposal?: { proposalId: string; contentHash: string };
 }
 
 export function extractHumanEdited(details?: Record<string, unknown>): HumanEditedDetails | undefined {
@@ -82,6 +141,32 @@ export function extractHumanEdited(details?: Record<string, unknown>): HumanEdit
     return { committed, current };
   }
   return undefined;
+}
+
+export function extractStaleCitations(details?: Record<string, unknown>): StaleCitationItem[] | undefined {
+  if (!details) return undefined;
+  const raw = details["citations"];
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const items: StaleCitationItem[] = raw.map((entry) => {
+    if (typeof entry === "string") return { label: entry };
+    if (entry && typeof entry === "object") {
+      const obj = entry as Record<string, unknown>;
+      const label =
+        typeof obj["label"] === "string"
+          ? obj["label"]
+          : typeof obj["id"] === "string"
+            ? obj["id"]
+            : JSON.stringify(obj);
+      const item: StaleCitationItem = { label };
+      if (typeof obj["source"] === "string") item.source = obj["source"];
+      if (typeof obj["id"] === "string") item.id = obj["id"];
+      if (typeof obj["usedVersion"] === "number") item.usedVersion = obj["usedVersion"];
+      if (typeof obj["currentVersion"] === "number") item.currentVersion = obj["currentVersion"];
+      return item;
+    }
+    return { label: String(entry) };
+  });
+  return items;
 }
 
 export function formatArcError(error: ArcFailure): FormattedError {
@@ -104,8 +189,16 @@ export function formatArcError(error: ArcFailure): FormattedError {
     }
     case "HASH_MISMATCH":
       return base("提案内容与你刚才看到的不一致，已重新加载，请重看后再决定");
-    case "STALE":
+    case "STALE": {
+      const staleCitations = extractStaleCitations(error.details);
+      if (staleCitations) {
+        return {
+          ...base("提案引用的设定或资料已更新，请核对后选择「仍然确认」或重写"),
+          staleCitations,
+        };
+      }
       return base("真相库或章节已更新，已重新加载，请刷新提案或重看后再决定");
+    }
     case "CONFLICT":
       return base("提案涉及的事实已被后续提交改动，无法自动刷新");
     case "NOT_LATEST":

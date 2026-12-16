@@ -4,9 +4,12 @@ import type { Entity } from "../../shared/ipc.ts";
 import {
   KIND_LABEL,
   PROPOSAL_STATUS_LABEL,
+  SOURCE_KIND_LABEL,
   formatBodyPreview,
   type ChapterListItem,
   type CommitItem,
+  type JobDetail,
+  type JobItem,
   type ProposalDetail,
   type ProposalSummary,
 } from "../lib/arc-client.ts";
@@ -20,12 +23,21 @@ interface ProposalPanelProps {
   commits: CommitItem[];
   entities: Entity[];
   chapters: ChapterListItem[];
+  jobs: JobItem[];
+  selectedJobId: string;
+  selectedJobDetail: JobDetail | null;
+  loadingJobDetail: boolean;
   selectedProposalId: string;
   selectedDetail: ProposalDetail | null;
   loadingDetail: boolean;
+  onSelectJob: (jobId: string) => void;
+  onStartChapter: (instruction: string, targetChars: number) => Promise<void>;
+  onResumeJob: (jobId: string, acknowledgeUnknown?: boolean) => Promise<void>;
+  onStopJob: (jobId: string) => Promise<void>;
+  onDiscardJob: (jobId: string) => Promise<void>;
   onSelectProposal: (id: string) => void;
   onCreateProposal: (content: ProposalContent) => Promise<boolean>;
-  onConfirm: (proposalId: string, contentHash: string) => Promise<void>;
+  onConfirm: (proposalId: string, contentHash: string, acknowledgeStale?: boolean) => Promise<void>;
   onReject: (proposalId: string, reason: string) => Promise<void>;
   onRefresh: (proposalId: string) => Promise<void>;
   onUndo: (revision: number) => Promise<void>;
@@ -57,9 +69,18 @@ export function ProposalPanel({
   commits,
   entities,
   chapters,
+  jobs,
+  selectedJobId,
+  selectedJobDetail,
+  loadingJobDetail,
   selectedProposalId,
   selectedDetail,
   loadingDetail,
+  onSelectJob,
+  onStartChapter,
+  onResumeJob,
+  onStopJob,
+  onDiscardJob,
   onSelectProposal,
   onCreateProposal,
   onConfirm,
@@ -228,7 +249,19 @@ export function ProposalPanel({
 
   return (
     <section aria-label="提案工作台与提交记录" className="space-y-4">
-      <JobPipelineStrip />
+      <JobPipelineStrip
+        jobs={jobs}
+        selectedJobId={selectedJobId}
+        selectedJobDetail={selectedJobDetail}
+        loadingJobDetail={loadingJobDetail}
+        hasOpenProposal={pendingCount > 0}
+        onSelectJob={onSelectJob}
+        onStartChapter={onStartChapter}
+        onResumeJob={onResumeJob}
+        onStopJob={onStopJob}
+        onDiscardJob={onDiscardJob}
+        onOpenProposal={onSelectProposal}
+      />
       <div className="arc-surface-card p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -756,6 +789,77 @@ export function ProposalPanel({
                   ) : (
                     <div className="arc-surface-subtle mt-2.5 p-4 text-xs leading-7 whitespace-pre-wrap">
                       {selectedDetail.content.chapter.text ?? "（移除该章）"}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {selectedDetail.evidence && (
+                <div className="space-y-3 rounded-2xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-semibold tracking-wide uppercase opacity-75">
+                      任务依据与引用校验（任务 {selectedDetail.evidence.jobId}）
+                    </h4>
+                    <span className="font-mono text-[11px] opacity-65">
+                      引用 {selectedDetail.evidence.citations.length} · 缺口{" "}
+                      {selectedDetail.evidence.gaps.length} · 问题{" "}
+                      {selectedDetail.evidence.issues.length}
+                    </span>
+                  </div>
+
+                  {selectedDetail.evidence.citations.length > 0 && (
+                    <ul className="space-y-1.5 text-xs">
+                      {selectedDetail.evidence.citations.map((c, idx) => (
+                        <li
+                          key={`${c.source}:${c.id}:${idx}`}
+                          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                            c.stale
+                              ? "border-rose-500/45 bg-rose-500/10 text-rose-800 dark:text-rose-200"
+                              : "border-[var(--arc-border)] bg-[var(--arc-surface)]"
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded border border-current/25 px-1.5 py-0.2 text-[10px]">
+                              {SOURCE_KIND_LABEL[c.source] ?? c.source}
+                            </span>
+                            <span className="font-medium">{c.label}</span>
+                            <span className="font-mono text-[10px] opacity-70">v{c.version}</span>
+                          </div>
+                          {c.stale ? (
+                            <span className="font-semibold text-rose-700 dark:text-rose-300">
+                              引用已过期
+                            </span>
+                          ) : (
+                            <span className="font-mono text-[10px] opacity-60">
+                              {c.hash.slice(0, 10)}…
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {selectedDetail.evidence.gaps.length > 0 && (
+                    <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs">
+                      <p className="font-semibold text-amber-800 dark:text-amber-200">资料缺口</p>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                        {selectedDetail.evidence.gaps.map((g, i) => (
+                          <li key={i}>{g}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {selectedDetail.evidence.issues.length > 0 && (
+                    <div className="rounded-xl border border-amber-500/35 bg-amber-500/8 p-3 text-xs">
+                      <p className="font-semibold text-amber-800 dark:text-amber-200">遗留问题</p>
+                      <ul className="mt-1 space-y-1">
+                        {selectedDetail.evidence.issues.map((iss, i) => (
+                          <li key={i}>
+                            <span className="font-mono text-[10px]">[{iss.code}]</span> {iss.message}
+                          </li>
+                        ))}
+                      </ul>
                     </div>
                   )}
                 </div>

@@ -5,6 +5,7 @@ import {
   entitySummary,
   entityTitle,
   extractHumanEdited,
+  extractStaleCitations,
   formatArcError,
   formatBodyPreview,
   formatPreferenceRule,
@@ -83,5 +84,20 @@ describe("R1 UI Contract Helpers (arc-client)", () => {
     expect(quotaPercent(344_628, 2_000_000)).toBe(17.2);
     expect(quotaPercent(3_000_000, 2_000_000)).toBe(100);
     expect(quotaPercent(100, 0)).toBe(0);
+  });
+
+  it("extracts STALE citations so UI can offer acknowledgeStale confirmation", () => {
+    const res = formatArcError({
+      code: "STALE",
+      message: "依据已变更",
+      details: {
+        citations: [{ source: "entity", id: "core_rule", label: "沉钟潮汐律", usedVersion: 1, currentVersion: 2 }],
+      },
+    });
+    expect(res.title).toContain("仍然确认");
+    expect(res.staleCitations).toEqual([
+      { source: "entity", id: "core_rule", label: "沉钟潮汐律", usedVersion: 1, currentVersion: 2 },
+    ]);
+    expect(extractStaleCitations({ citations: [] })).toBeUndefined();
   });
 });

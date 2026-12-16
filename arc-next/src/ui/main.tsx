@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { Kind, PreferenceRule, ProposalContent } from "../shared/domain.ts";
+import type { Kind, PreferenceRule, ProposalContent, Settings } from "../shared/domain.ts";
 import type { ArcApi, Entity, Input, Method, Output } from "../shared/ipc.ts";
 import {
   ArcLogo,
@@ -21,6 +21,7 @@ import { SettingsPanel } from "./components/SettingsPanel.tsx";
 import { TruthPanel } from "./components/TruthPanel.tsx";
 import {
   formatArcError,
+  type AffectedChapter,
   type Book,
   type ChapterDetail,
   type ChapterListItem,
@@ -28,9 +29,13 @@ import {
   type EngineStatus,
   type FactHistoryItem,
   type FormattedError,
+  type JobDetail,
+  type JobItem,
   type PreferenceItem,
   type ProposalDetail,
   type ProposalSummary,
+  type ReferenceDetail,
+  type ReferenceItem,
 } from "./lib/arc-client.ts";
 import "./main.css";
 
@@ -80,6 +85,7 @@ function App() {
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
 
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
+  const [settings, setSettings] = useState<Settings | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
   const [activeBookId, setActiveBookId] = useState<string>("");
   const [newBookTitle, setNewBookTitle] = useState("");
@@ -88,6 +94,12 @@ function App() {
   const [entities, setEntities] = useState<Entity[]>([]);
   const [viewingRevision, setViewingRevision] = useState<number>(0);
   const [revisionPinned, setRevisionPinned] = useState(false);
+  const [references, setReferences] = useState<ReferenceItem[]>([]);
+
+  const [jobs, setJobs] = useState<JobItem[]>([]);
+  const [selectedJobId, setSelectedJobId] = useState<string>("");
+  const [selectedJobDetail, setSelectedJobDetail] = useState<JobDetail | null>(null);
+  const [loadingJobDetail, setLoadingJobDetail] = useState(false);
 
   const [proposals, setProposals] = useState<ProposalSummary[]>([]);
   const [selectedProposalId, setSelectedProposalId] = useState<string>("");
@@ -97,6 +109,7 @@ function App() {
   const [commits, setCommits] = useState<CommitItem[]>([]);
 
   const [chapters, setChapters] = useState<ChapterListItem[]>([]);
+  const [affectedChapters, setAffectedChapters] = useState<AffectedChapter[]>([]);
   const [selectedChapterNum, setSelectedChapterNum] = useState<number | null>(null);
   const [selectedChapterDetail, setSelectedChapterDetail] = useState<ChapterDetail | null>(null);
   const [loadingChapterDetail, setLoadingChapterDetail] = useState(false);
@@ -135,6 +148,11 @@ function App() {
     if (status) setEngineStatus(status);
   }, [callEngine]);
 
+  const loadSettings = useCallback(async () => {
+    const s = await callEngine("settings.get", {});
+    if (s) setSettings(s);
+  }, [callEngine]);
+
   const loadBooks = useCallback(async () => {
     const list = await callEngine("books.list", {});
     if (!list) return;
@@ -159,6 +177,52 @@ function App() {
       if (res) {
         setEntities(res.entities);
         setViewingRevision(res.revision);
+      }
+    },
+    [callEngine],
+  );
+
+  const loadReferences = useCallback(
+    async (bookId: string) => {
+      if (!bookId) {
+        setReferences([]);
+        return;
+      }
+      const list = await callEngine("references.list", { bookId });
+      if (list) setReferences(list);
+    },
+    [callEngine],
+  );
+
+  const loadJobs = useCallback(
+    async (bookId: string) => {
+      if (!bookId) {
+        setJobs([]);
+        setSelectedJobId("");
+        setSelectedJobDetail(null);
+        return;
+      }
+      const list = await callEngine("jobs.list", { bookId });
+      if (list) {
+        setJobs(list);
+        setSelectedJobId((prev) => (prev && list.some((j) => j.id === prev) ? prev : (list[0]?.id ?? "")));
+      }
+    },
+    [callEngine],
+  );
+
+  const loadJobDetail = useCallback(
+    async (jobId: string) => {
+      if (!jobId) {
+        setSelectedJobDetail(null);
+        return;
+      }
+      setLoadingJobDetail(true);
+      try {
+        const detail = await callEngine("jobs.get", { jobId });
+        if (detail) setSelectedJobDetail(detail);
+      } finally {
+        setLoadingJobDetail(false);
       }
     },
     [callEngine],
@@ -209,17 +273,22 @@ function App() {
     async (bookId: string) => {
       if (!bookId) {
         setChapters([]);
+        setAffectedChapters([]);
         setSelectedChapterNum(null);
         setSelectedChapterDetail(null);
         return;
       }
-      const list = await callEngine("chapters.list", { bookId });
+      const [list, affected] = await Promise.all([
+        callEngine("chapters.list", { bookId }),
+        callEngine("chapters.affected", { bookId }),
+      ]);
       if (list) {
         setChapters(list);
         setSelectedChapterNum((prev) =>
           prev !== null && list.some((c) => c.number === prev) ? prev : (list[0]?.number ?? null),
         );
       }
+      if (affected) setAffectedChapters(affected);
     },
     [callEngine],
   );
@@ -246,28 +315,36 @@ function App() {
       await Promise.all([
         loadBooks(),
         loadFacts(bookId),
+        loadReferences(bookId),
+        loadJobs(bookId),
         loadProposalsAndCommits(bookId),
         loadChapters(bookId),
       ]);
     },
-    [loadBooks, loadFacts, loadProposalsAndCommits, loadChapters],
+    [loadBooks, loadFacts, loadReferences, loadJobs, loadProposalsAndCommits, loadChapters],
   );
 
   // Initial load
   useEffect(() => {
     void loadEngineStatus();
+    void loadSettings();
     void loadBooks();
     void loadPreferences();
-  }, [loadEngineStatus, loadBooks, loadPreferences]);
+  }, [loadEngineStatus, loadSettings, loadBooks, loadPreferences]);
 
   // Reload per-book views when active book changes
   useEffect(() => {
     setRevisionPinned(false);
     if (!activeBookId) {
       setEntities([]);
+      setReferences([]);
+      setJobs([]);
+      setSelectedJobId("");
+      setSelectedJobDetail(null);
       setProposals([]);
       setCommits([]);
       setChapters([]);
+      setAffectedChapters([]);
       setSelectedProposalId("");
       setSelectedProposalDetail(null);
       setSelectedChapterNum(null);
@@ -275,9 +352,16 @@ function App() {
       return;
     }
     void loadFacts(activeBookId);
+    void loadReferences(activeBookId);
+    void loadJobs(activeBookId);
     void loadProposalsAndCommits(activeBookId);
     void loadChapters(activeBookId);
-  }, [activeBookId, loadFacts, loadProposalsAndCommits, loadChapters]);
+  }, [activeBookId, loadFacts, loadReferences, loadJobs, loadProposalsAndCommits, loadChapters]);
+
+  // Load selected job detail
+  useEffect(() => {
+    void loadJobDetail(selectedJobId);
+  }, [selectedJobId, loadJobDetail]);
 
   // Load selected proposal detail
   useEffect(() => {
@@ -293,15 +377,22 @@ function App() {
     void loadChapterDetail(activeBookId, selectedChapterNum);
   }, [activeBookId, selectedChapterNum, loadChapterDetail]);
 
-  // Subscribe to real engine onChange events
+  // Subscribe to ALL 9 real engine onChange topics
   useEffect(() => {
     if (!bridge?.onChange) return;
     return bridge.onChange((event) => {
       if (event.topic === "engine") void loadEngineStatus();
+      if (event.topic === "settings") void loadSettings();
       if (event.topic === "books") void loadBooks();
       if (event.topic === "preferences") void loadPreferences();
       if (activeBookId && (!event.bookId || event.bookId === activeBookId)) {
         if (event.topic === "facts" && !revisionPinned) void loadFacts(activeBookId);
+        if (event.topic === "references") void loadReferences(activeBookId);
+        if (event.topic === "jobs") {
+          void loadJobs(activeBookId);
+          void loadEngineStatus();
+          if (selectedJobId) void loadJobDetail(selectedJobId);
+        }
         if (event.topic === "proposals") {
           void loadProposalsAndCommits(activeBookId);
           if (selectedProposalId) void loadProposalDetail(selectedProposalId);
@@ -316,12 +407,17 @@ function App() {
     bridge,
     activeBookId,
     revisionPinned,
+    selectedJobId,
     selectedProposalId,
     selectedChapterNum,
     loadEngineStatus,
+    loadSettings,
     loadBooks,
     loadPreferences,
     loadFacts,
+    loadReferences,
+    loadJobs,
+    loadJobDetail,
     loadProposalsAndCommits,
     loadProposalDetail,
     loadChapters,
@@ -348,6 +444,33 @@ function App() {
     } finally {
       setCreatingBook(false);
     }
+  }
+
+  async function handleStartFoundationBook(
+    title: string,
+    premise: string,
+    chaptersCount: number,
+  ): Promise<boolean> {
+    const created = await callEngine("books.create", { title });
+    if (!created) return false;
+    await loadBooks();
+    setActiveBookId(created.id);
+
+    const job = await callEngine("jobs.start", {
+      bookId: created.id,
+      spec: { kind: "foundation", premise, chapters: chaptersCount },
+    });
+    if (!job) return false;
+
+    await loadJobs(created.id);
+    setSelectedJobId(job.id);
+    setActiveView("proposals");
+    setFeedback({
+      tone: "success",
+      title: `已创建《${created.title}》并启动建书任务`,
+      detail: "引擎正在生成框架、角色与伏笔，完成后将以待审提案呈现在工作台。",
+    });
+    return true;
   }
 
   async function handleCreateBookWithFoundation(
@@ -386,6 +509,67 @@ function App() {
     return true;
   }
 
+  async function handleStartChapterJob(instruction: string, targetChars: number) {
+    if (!activeBookId) return;
+    const job = await callEngine("jobs.start", {
+      bookId: activeBookId,
+      spec: { kind: "chapter", instruction, targetChars },
+    });
+    if (job) {
+      await loadJobs(activeBookId);
+      setSelectedJobId(job.id);
+      setFeedback({
+        tone: "success",
+        title: `已启动写第 ${job.chapter ?? "下一"} 章任务`,
+        detail: "步骤进度与模型调用 Trace 将通过实时事件自动更新。",
+      });
+    }
+  }
+
+  async function handleResumeJob(jobId: string, acknowledgeUnknown?: boolean) {
+    if (!activeBookId) return;
+    const input =
+      acknowledgeUnknown !== undefined ? { jobId, acknowledgeUnknown } : { jobId };
+    const job = await callEngine("jobs.resume", input);
+    if (job) {
+      await loadJobs(activeBookId);
+      await loadJobDetail(jobId);
+      setFeedback({
+        tone: "success",
+        title: "已继续执行任务",
+        detail: "已完成的步骤产物自动复用，不会重复计费。",
+      });
+    }
+  }
+
+  async function handleStopJob(jobId: string) {
+    if (!activeBookId) return;
+    const job = await callEngine("jobs.stop", { jobId });
+    if (job) {
+      await loadJobs(activeBookId);
+      await loadJobDetail(jobId);
+      setFeedback({
+        tone: "success",
+        title: "已请求停止任务",
+        detail: "停止后可随时点击「继续任务」从断点续跑。",
+      });
+    }
+  }
+
+  async function handleDiscardJob(jobId: string) {
+    if (!activeBookId) return;
+    const job = await callEngine("jobs.discard", { jobId });
+    if (job) {
+      await loadJobs(activeBookId);
+      await loadJobDetail(jobId);
+      setFeedback({
+        tone: "success",
+        title: "已放弃该任务",
+        detail: "真相库未受任何影响，你现在可以启动新任务。",
+      });
+    }
+  }
+
   async function handleCreateProposal(content: ProposalContent): Promise<boolean> {
     if (!activeBookId) return false;
     const created = await callEngine("proposals.create", { bookId: activeBookId, content });
@@ -400,9 +584,17 @@ function App() {
     return true;
   }
 
-  async function handleConfirmProposal(proposalId: string, contentHash: string) {
+  async function handleConfirmProposal(
+    proposalId: string,
+    contentHash: string,
+    acknowledgeStale?: boolean,
+  ) {
     if (!bridge?.request || !activeBookId) return;
-    const res = await bridge.request("proposals.confirm", { proposalId, contentHash });
+    const input =
+      acknowledgeStale !== undefined
+        ? { proposalId, contentHash, acknowledgeStale }
+        : { proposalId, contentHash };
+    const res = await bridge.request("proposals.confirm", input);
     if (res.ok) {
       await reloadBookData(activeBookId);
       await loadProposalDetail(proposalId);
@@ -416,6 +608,9 @@ function App() {
       return;
     }
     const formatted = formatArcError(res.error);
+    if (formatted.staleCitations) {
+      formatted.staleProposal = { proposalId, contentHash };
+    }
     setFeedback({ tone: "error", ...formatted });
     if (
       res.error.code === "HASH_MISMATCH" ||
@@ -507,6 +702,18 @@ function App() {
     return false;
   }
 
+  async function handleSaveSettings(next: Settings): Promise<boolean> {
+    const saved = await callEngine("settings.set", next);
+    if (!saved) return false;
+    setSettings(saved);
+    setFeedback({
+      tone: "success",
+      title: "运行设置已保存",
+      detail: `后端：${saved.backend}（${saved.effort}），单次/单任务/当日上限已生效。`,
+    });
+    return true;
+  }
+
   async function handleDecidePreference(id: number, decision: "confirm" | "reject") {
     const updated = await callEngine("preferences.decide", { id, decision });
     if (updated) {
@@ -540,6 +747,42 @@ function App() {
     [activeBookId, callEngine],
   );
 
+  const handleLoadReference = useCallback(
+    async (id: string): Promise<ReferenceDetail | null> => {
+      return callEngine("references.get", { id });
+    },
+    [callEngine],
+  );
+
+  async function handleSaveReference(input: {
+    id?: string;
+    bookId: string | null;
+    title: string;
+    text: string;
+  }): Promise<boolean> {
+    const saved = await callEngine("references.save", input);
+    if (!saved) return false;
+    if (activeBookId) await loadReferences(activeBookId);
+    setFeedback({
+      tone: "success",
+      title: `已保存参考资料「${saved.title}」（v${saved.version}）`,
+      detail: "参考资料仅作为模型只读引用，不会写入硬事实表。",
+    });
+    return true;
+  }
+
+  async function handleRemoveReference(id: string): Promise<boolean> {
+    const res = await callEngine("references.remove", { id });
+    if (!res) return false;
+    if (activeBookId) await loadReferences(activeBookId);
+    setFeedback({
+      tone: "success",
+      title: "已删除参考资料",
+      detail: "后续任务将不再引用该资料。",
+    });
+    return true;
+  }
+
   function handleSelectRevision(rev: number) {
     if (!activeBookId || !activeBook) return;
     setRevisionPinned(rev !== activeBook.revision);
@@ -570,7 +813,7 @@ function App() {
           <div className="flex items-center gap-1.5">
             <h1 className="truncate text-base font-semibold tracking-tight">Arc Next</h1>
             <span className="rounded-full border border-[var(--arc-border-strong)] px-1.5 py-0.2 text-[10px] font-medium opacity-75">
-              R1
+              R2
             </span>
           </div>
           <p className="truncate text-xs opacity-65">
@@ -579,7 +822,7 @@ function App() {
         </div>
       </div>
 
-      {/* Book Switcher & Create */}
+      {/* Book Switcher & Quick Create */}
       <div className="space-y-2 rounded-2xl border border-[var(--arc-border)] bg-[var(--arc-surface)]/75 p-2.5">
         {books.length > 0 && (
           <label className="block">
@@ -603,7 +846,7 @@ function App() {
             type="text"
             value={newBookTitle}
             onChange={(e) => setNewBookTitle(e.target.value)}
-            placeholder="新书名…"
+            placeholder="快速建空书…"
             aria-label="新建书目名称"
             className="min-w-0 flex-1 rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface)] px-2.5 py-1.5 text-xs outline-none focus:border-[var(--arc-focus)]"
           />
@@ -677,9 +920,16 @@ function App() {
                 <dd className="font-mono">{engineStatus.sqlite}</dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="opacity-65">试写额度</dt>
+                <dt className="opacity-65">累计额度</dt>
                 <dd className="font-mono">
                   {engineStatus.quota.used.toLocaleString()} / {engineStatus.quota.cap.toLocaleString()}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="opacity-65">今日已用</dt>
+                <dd className="font-mono">
+                  {engineStatus.quota.today.toLocaleString()} /{" "}
+                  {(settings?.limits.day ?? 600_000).toLocaleString()}
                 </dd>
               </div>
             </dl>
@@ -751,6 +1001,11 @@ function App() {
             </div>
 
             <div className="flex items-center gap-2">
+              {engineStatus?.scripted && (
+                <span className="rounded-full border border-amber-500/45 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                  脚本模型 · 非真实写作
+                </span>
+              )}
               {activeBook && (
                 <span className="hidden rounded-full border border-[var(--arc-border-strong)] px-2.5 py-1 font-mono text-[11px] opacity-80 sm:inline-block">
                   《{activeBook.title}》 r{activeBook.revision}
@@ -769,7 +1024,17 @@ function App() {
             </div>
           </header>
 
-          {/* Rule 7: Prominent non-dismissible startup consistency problems banner */}
+          {/* Scripted mode notice */}
+          {engineStatus?.scripted && (
+            <div
+              role="status"
+              className="arc-surface-card border-amber-500/45 bg-amber-500/10 px-5 py-3 text-xs text-amber-900 dark:text-amber-200"
+            >
+              <strong>脚本模型，不是真实写作</strong>：当前以 <code className="font-mono">ARC_NEXT_SCRIPTED=1</code> 启动，建书与写章均由内置脚本驱动，不消耗真实模型额度。
+            </div>
+          )}
+
+          {/* Startup consistency problems banner */}
           {engineStatus && engineStatus.problems.length > 0 && (
             <div
               role="alert"
@@ -786,7 +1051,7 @@ function App() {
             </div>
           )}
 
-          {/* Feedback & HUMAN_EDITED Banner */}
+          {/* Feedback / HUMAN_EDITED / STALE Citations Banner */}
           {feedback && (
             <div
               role={feedback.tone === "error" ? "alert" : "status"}
@@ -826,7 +1091,7 @@ function App() {
                 </button>
               </div>
 
-              {/* Rule 3: HUMAN_EDITED side-by-side comparison, NO force override */}
+              {/* Rule 3 (R1): HUMAN_EDITED side-by-side comparison, NO force override */}
               {feedback.tone === "error" && feedback.humanEdited && (
                 <div className="grid grid-cols-1 gap-3 border-t border-rose-500/20 pt-3 md:grid-cols-2">
                   <div className="rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface)] p-3 text-xs leading-6 whitespace-pre-wrap">
@@ -841,16 +1106,57 @@ function App() {
                   </div>
                 </div>
               )}
+
+              {/* Rule 4 (R2): STALE with details.citations -> let author choose 仍然确认 */}
+              {feedback.tone === "error" && feedback.staleCitations && feedback.staleProposal && (
+                <div className="space-y-2.5 border-t border-rose-500/20 pt-3 text-xs">
+                  <p className="font-semibold text-rose-700 dark:text-rose-300">
+                    以下引用的依据在起草后已变动：
+                  </p>
+                  <ul className="list-disc space-y-0.5 pl-5 opacity-90">
+                    {feedback.staleCitations.map((c, idx) => (
+                      <li key={idx}>
+                        {c.label}
+                        {c.usedVersion !== undefined && c.currentVersion !== undefined
+                          ? `（v${c.usedVersion} → v${c.currentVersion}）`
+                          : ""}
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleConfirmProposal(
+                          feedback.staleProposal!.proposalId,
+                          feedback.staleProposal!.contentHash,
+                          true,
+                        )
+                      }
+                      className="arc-glass-pill-active rounded-full px-4 py-1.5 text-xs font-semibold"
+                    >
+                      仍然确认（接受过期引用）
+                    </button>
+                    <span className="opacity-70">或驳回本提案后重新生成该章。</span>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           <main className="min-w-0 flex-1 pb-8">
             {activeView === "new-book" ? (
-              <NewBookPanel onCreateBookWithFoundation={handleCreateBookWithFoundation} />
+              <NewBookPanel
+                scripted={Boolean(engineStatus?.scripted)}
+                onStartFoundationBook={handleStartFoundationBook}
+                onCreateBookWithFoundation={handleCreateBookWithFoundation}
+              />
             ) : activeView === "settings" ? (
               <SettingsPanel
                 engineStatus={engineStatus}
+                settings={settings}
                 preferences={preferences}
+                onSaveSettings={handleSaveSettings}
                 onDecidePreference={handleDecidePreference}
                 onAddPreference={handleAddPreference}
               />
@@ -858,27 +1164,17 @@ function App() {
               <section className="arc-surface-card p-10 text-center">
                 <h2 className="text-xl font-semibold tracking-tight">开始你的第一本书</h2>
                 <p className="mt-2 text-sm opacity-75">
-                  在左侧边栏输入书名点击「建书」，或在下方直接创建新书目，即可体验提案确认、真相版本与安全撤销闭环。
+                  前往「新建书」启动建书任务，或在左侧快速创建空书目，即可体验建书 → 写章 → 核验 → 确认落盘全闭环。
                 </p>
-                <form
-                  onSubmit={handleCreateBook}
-                  className="mx-auto mt-6 flex max-w-md items-center gap-2"
-                >
-                  <input
-                    type="text"
-                    value={newBookTitle}
-                    onChange={(e) => setNewBookTitle(e.target.value)}
-                    placeholder="输入书名，例如：青铜潮汐"
-                    className="flex-1 rounded-full border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-4 py-2 text-sm outline-none focus:border-[var(--arc-focus)]"
-                  />
+                <div className="mt-6 flex justify-center gap-3">
                   <button
-                    type="submit"
-                    disabled={creatingBook || !newBookTitle.trim()}
-                    className="arc-glass-pill-active rounded-full px-5 py-2 text-sm font-semibold disabled:opacity-45"
+                    type="button"
+                    onClick={() => setActiveView("new-book")}
+                    className="arc-glass-pill-active rounded-full px-5 py-2 text-sm font-semibold"
                   >
-                    新建书目
+                    前往新建书
                   </button>
-                </form>
+                </div>
               </section>
             ) : (
               <>
@@ -890,9 +1186,18 @@ function App() {
                     commits={commits}
                     entities={entities}
                     chapters={chapters}
+                    jobs={jobs}
+                    selectedJobId={selectedJobId}
+                    selectedJobDetail={selectedJobDetail}
+                    loadingJobDetail={loadingJobDetail}
                     selectedProposalId={selectedProposalId}
                     selectedDetail={selectedProposalDetail}
                     loadingDetail={loadingProposalDetail}
+                    onSelectJob={setSelectedJobId}
+                    onStartChapter={handleStartChapterJob}
+                    onResumeJob={handleResumeJob}
+                    onStopJob={handleStopJob}
+                    onDiscardJob={handleDiscardJob}
                     onSelectProposal={setSelectedProposalId}
                     onCreateProposal={handleCreateProposal}
                     onConfirm={handleConfirmProposal}
@@ -903,18 +1208,24 @@ function App() {
                 )}
                 {activeView === "truth" && (
                   <TruthPanel
+                    bookId={activeBook.id}
                     bookTitle={activeBook.title}
                     currentRevision={activeBook.revision}
                     viewingRevision={viewingRevision}
                     entities={entities}
+                    references={references}
                     onSelectRevision={handleSelectRevision}
                     loadHistory={handleLoadFactHistory}
+                    loadReference={handleLoadReference}
+                    onSaveReference={handleSaveReference}
+                    onRemoveReference={handleRemoveReference}
                   />
                 )}
                 {activeView === "chapters" && (
                   <ChaptersPanel
                     bookTitle={activeBook.title}
                     chapters={chapters}
+                    affectedChapters={affectedChapters}
                     selectedChapter={selectedChapterDetail}
                     loading={loadingChapterDetail}
                     onSelectChapter={setSelectedChapterNum}
