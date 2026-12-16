@@ -22,7 +22,7 @@ const path = join(out, "arc.db"), db = openWriter(path), reader = openReader(pat
 const store = new Store(db), jobs = new JobStore(db, store);
 jobs.recover();
 if (day) store.saveSettings({ ...DEFAULT_SETTINGS, limits: { ...DEFAULT_SETTINGS.limits, day: Number(day) } });
-const runner = new JobRunner({ jobs, reads: new Queries(reader), skills: loadSkillPacks(SKILLS_DIR), backend: ({ effort, limits }) => {
+const runner = new JobRunner({ jobs, reads: new Queries(reader), skills: loadSkillPacks(SKILLS_DIR), backend: ({ effort }, { limits }) => {
   ledger.dayLimit = limits.day;
   return backendName === "agy" ? createAgyCli({ ledger, effort }) : { name: "claude", call: createClaudeCli({ ledger, effort }), estimate: estimateClaudeCall };
 } });

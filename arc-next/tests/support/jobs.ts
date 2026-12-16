@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { DEFAULT_SETTINGS, type JobSpec, type Settings } from "../../src/shared/domain.ts";
+import { DEFAULT_SETTINGS, type JobSpec, type Settings, type StageChoice } from "../../src/shared/domain.ts";
 import { openReader, openWriter } from "../../src/engine/db/open.ts";
 import { JobRunner } from "../../src/engine/jobs/runner.ts";
 import { JobStore } from "../../src/engine/jobs/store.ts";
@@ -22,7 +22,7 @@ export function engine(path: string, o: EngineOptions = {}) {
   const raw = openWriter(path), db = o.wrap?.(raw) ?? raw, reader = openReader(path);
   const ledger = new Ledger(join(dirname(path), "quota.db"), o.cap);
   const sent: string[] = [];
-  const backend = (s: Settings): Backend => {
+  const backend = (_: StageChoice, s: Settings): Backend => {
     ledger.dayLimit = s.limits.day;
     return createScripted({ ledger, ...(o.answer ? { answer: o.answer } : {}), ...(o.delayMs ? { delayMs: o.delayMs } : {}), onSend: (r) => { sent.push(r.purpose); o.onSend?.(r); } });
   };
@@ -42,4 +42,4 @@ export async function founded(e: ReturnType<typeof engine>, chapters = 0): Promi
   return book;
 }
 /** The proposal a job produced, without ids or times. */
-export const product = (e: ReturnType<typeof engine>, proposalId: string) => { const d = e.store.proposalDetail(proposalId); return { hash: d.contentHash, citations: d.evidence!.citations, issues: d.evidence!.issues, gaps: d.evidence!.gaps }; };
+export const product = (e: ReturnType<typeof engine>, proposalId: string) => { const d = e.store.proposalDetail(proposalId); return { hash: d.contentHash, citations: d.evidence!.citations, issues: d.evidence!.issues, gaps: d.evidence!.gaps, reviews: d.evidence!.reviews }; };

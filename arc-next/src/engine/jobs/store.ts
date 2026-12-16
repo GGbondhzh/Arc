@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { Citation, Issue, JobSpec, ProposalContent, StepName, StepStatus } from "../../shared/domain.ts";
+import type { Citation, Issue, JobSpec, ProposalContent, Review, StepName, StepStatus } from "../../shared/domain.ts";
 import type { ChangeEvent, Output } from "../../shared/ipc.ts";
 import { tx } from "../db/open.ts";
 import { ArcError } from "../errors.ts";
@@ -11,8 +11,8 @@ import type { Store } from "../store.ts";
 
 type Arg = string | number | null;
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
-export interface Evidence { citations: Citation[]; issues: Issue[]; gaps: string[] }
-export interface CallInfo { backend: string; purpose: string; requestHash: string; skillHash: string; contextHash: string; estimate: number; limits: { call: number; job: number } }
+export interface Evidence { citations: Citation[]; issues: Issue[]; gaps: string[]; reviews: Review[] }
+export interface CallInfo { backend: string; effort: string; purpose: string; requestHash: string; skillHash: string; contextHash: string; estimate: number; limits: { call: number; job: number } }
 
 /** Job bookkeeping. Every method is one transaction, so whatever kills the engine, the next start can tell exactly what had finished. */
 export class JobStore extends Queries {
@@ -45,7 +45,7 @@ export class JobStore extends Queries {
       if (spec.kind === "foundation" && founded) throw new ArcError("INVALID", "这本书已经有建书设定了");
       if (spec.kind === "chapter" && !founded) throw new ArcError("INVALID", "还没有建书设定，请先完成建书并确认");
       const chapter = spec.kind === "chapter" ? (this.chapters(bookId).at(-1)?.number ?? 0) + 1 : null;
-      this.run("INSERT INTO jobs (id,book_id,kind,chapter,spec,status) VALUES (?,?,?,?,?,'running')", id, bookId, spec.kind, chapter, JSON.stringify(spec));
+      this.run("INSERT INTO jobs (id,book_id,kind,chapter,spec,status) VALUES (?,?,?,?,?,'running')", id, bookId, spec.kind, chapter, JSON.stringify(spec.kind === "chapter" ? { ...spec, language: spec.language ?? this.settings().language } : spec));
     });
     this.changed(id);
     return id;
@@ -112,14 +112,20 @@ export class JobStore extends Queries {
   }
   jobTokens(jobId: string): number { return this.one<{ n: number }>("SELECT COALESCE(SUM(c.charged),0) n FROM model_calls c JOIN job_steps s ON s.id=c.step_id WHERE s.job_id=?", jobId)!.n; }
 
+  saveLocalizations(pairs: ReadonlyArray<readonly [hash: string, text: string]>): void {
+    tx(this.db, () => { for (const [hash, text] of pairs) this.run("INSERT INTO localizations (hash,text) VALUES (?,?) ON CONFLICT (hash) DO NOTHING", hash, text); });
+  }
+  /** Would the worst case fit right now, counting calls still in flight? */
+  fitsJob(jobId: string, estimate: number, limit: number): boolean { return this.jobTokens(jobId) + estimate <= limit; }
+
   /** Written before sending. A call whose worst case does not fit is recorded as refused and never sent. */
   openCall(jobId: string, stepId: number, c: CallInfo): number {
     const { id, refusal } = tx(this.db, () => {
       const spent = this.jobTokens(jobId);
       const refusal = c.estimate > c.limits.call ? `这次调用最多 ${c.estimate} token，超过单次上限 ${c.limits.call}，没有发出`
         : spent + c.estimate > c.limits.job ? `本任务已用 ${spent}，这次最多 ${c.estimate}，超过单个任务上限 ${c.limits.job}，没有发出` : null;
-      const id = Number(this.run("INSERT INTO model_calls (step_id,backend,purpose,request_hash,skill_hash,context_hash,status,estimate,charged,error) VALUES (?,?,?,?,?,?,?,?,?,?)",
-        stepId, c.backend, c.purpose, c.requestHash, c.skillHash, c.contextHash, refusal ? "refused" : "sent", c.estimate, refusal ? 0 : c.estimate, refusal && `BUDGET: ${refusal}`).lastInsertRowid);
+      const id = Number(this.run("INSERT INTO model_calls (step_id,backend,effort,purpose,request_hash,skill_hash,context_hash,status,estimate,charged,error) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        stepId, c.backend, c.effort, c.purpose, c.requestHash, c.skillHash, c.contextHash, refusal ? "refused" : "sent", c.estimate, refusal ? 0 : c.estimate, refusal && `BUDGET: ${refusal}`).lastInsertRowid);
       return { id, refusal };
     });
     if (refusal) throw new ModelError("BUDGET", refusal);
@@ -139,7 +145,7 @@ export class JobStore extends Queries {
     const job = this.jobRow(jobId);
     const { id } = this.store.createProposal(job.book_id, content, "model", (proposalId) => {
       if (this.jobRow(jobId).status !== "running") throw new ModelError("CANCELLED", "任务已停止");
-      this.run("INSERT INTO proposal_evidence (proposal_id,job_id,citations,issues,gaps) VALUES (?,?,?,?,?)", proposalId, jobId, JSON.stringify(evidence.citations), JSON.stringify(evidence.issues), JSON.stringify(evidence.gaps));
+      this.run("INSERT INTO proposal_evidence (proposal_id,job_id,citations,issues,gaps,reviews) VALUES (?,?,?,?,?,?)", proposalId, jobId, JSON.stringify(evidence.citations), JSON.stringify(evidence.issues), JSON.stringify(evidence.gaps), JSON.stringify(evidence.reviews));
       this.run(`INSERT INTO job_steps (job_id,name,round,input_hash,status,output,ended_at) VALUES (?,'propose',?,'','done','{}',${NOW})`, jobId, round);
       this.run(`UPDATE jobs SET status='ready', proposal_id=?, updated_at=${NOW} WHERE id=?`, proposalId, jobId);
     });

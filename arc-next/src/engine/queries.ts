@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { DEFAULT_SETTINGS, Settings, type Body, type Citation, type Issue, type JobSpec, type JobStatus, type Kind, type PreferenceRule, type ProposalContent, type ProposalStatus, type StepName, type StepStatus } from "../shared/domain.ts";
+import { DEFAULT_SETTINGS, Settings, type Body, type Citation, type Issue, type JobSpec, type JobStatus, type Kind, type Language, type PreferenceRule, type ProposalContent, type ProposalStatus, type Review, type StepName } from "../shared/domain.ts";
 import type { Entity, Output } from "../shared/ipc.ts";
 import { keyOf, type EntityRow } from "./domain/changes.ts";
 import { ArcError } from "./errors.ts";
@@ -101,17 +101,19 @@ export class Queries {
   // ── what a draft was based on ──────────────────────────────────────────────
 
   private evidence(p: ProposalRow): Output<"proposals.get">["evidence"] {
-    const row = this.one<{ job_id: string; citations: string; issues: string; gaps: string }>("SELECT job_id, citations, issues, gaps FROM proposal_evidence WHERE proposal_id=?", p.id);
+    const row = this.one<{ job_id: string; citations: string; issues: string; gaps: string; reviews: string }>("SELECT job_id, citations, issues, gaps, reviews FROM proposal_evidence WHERE proposal_id=?", p.id);
     if (!row) return null;
     const waiting = p.status === "awaiting_author";
     return {
-      jobId: row.job_id, issues: JSON.parse(row.issues) as Issue[], gaps: JSON.parse(row.gaps) as string[],
+      jobId: row.job_id, issues: JSON.parse(row.issues) as Issue[], gaps: JSON.parse(row.gaps) as string[], reviews: JSON.parse(row.reviews) as Review[],
       citations: (JSON.parse(row.citations) as Citation[]).map((c) => ({ ...c, stale: waiting && this.sourceVersion(p.book_id, c) !== c.version })),
     };
   }
   staleCitations(p: ProposalRow): Citation[] {
     return (this.evidence({ ...p, status: "awaiting_author" })?.citations ?? []).filter((c) => c.stale).map(({ stale: _, ...c }) => c);
   }
+  blockingIssues(p: ProposalRow): Issue[] { return (this.evidence(p)?.issues ?? []).filter((i) => i.level === "block"); }
+  localization(hash: string): string | undefined { return this.one<{ text: string }>("SELECT text FROM localizations WHERE hash=?", hash)?.text; }
   /** 0 when the source is gone or no longer applies. */
   sourceVersion(bookId: string, c: Pick<Citation, "source" | "id">): number {
     if (c.source === "preference") return this.one("SELECT 1 FROM preferences WHERE id=? AND status='confirmed'", Number(c.id)) ? 1 : 0;
@@ -147,7 +149,11 @@ export class Queries {
   }
   settings(): Settings {
     const row = this.one<{ value: string }>("SELECT value FROM settings WHERE id=1");
-    return row ? Settings.parse(JSON.parse(row.value)) : DEFAULT_SETTINGS;
+    if (!row) return DEFAULT_SETTINGS;
+    const value = JSON.parse(row.value) as Record<string, unknown>;
+    // R2 had one backend for everything: keep the limits the author set, take the new per-stage defaults.
+    if (!value.stages) { const { limits, contextTokens } = value; return Settings.parse({ ...DEFAULT_SETTINGS, limits, contextTokens }); }
+    return Settings.parse(value);
   }
 
   // ── jobs ───────────────────────────────────────────────────────────────────
@@ -158,7 +164,8 @@ export class Queries {
     return row;
   }
   protected outcomeUnknown(jobId: string): boolean {
-    return this.one<{ status: StepStatus }>("SELECT status FROM job_steps WHERE job_id=? ORDER BY id DESC LIMIT 1", jobId)?.status === "outcome_unknown";
+    // Reviewers run side by side, so look at every step that was not run again since, not just the last one.
+    return this.one("SELECT 1 FROM job_steps s WHERE job_id=? AND status='outcome_unknown' AND NOT EXISTS (SELECT 1 FROM job_steps t WHERE t.job_id=s.job_id AND t.name=s.name AND t.id>s.id AND t.status<>'outcome_unknown')", jobId) !== undefined;
   }
   protected jobOut(j: JobRow): Output<"jobs.start"> {
     const step = this.one<{ name: StepName }>("SELECT name FROM job_steps WHERE job_id=? ORDER BY id DESC LIMIT 1", j.id)?.name ?? null;
@@ -170,6 +177,11 @@ export class Queries {
       tokens: this.one<{ n: number }>("SELECT COALESCE(SUM(c.charged),0) n FROM model_calls c JOIN job_steps s ON s.id=c.step_id WHERE s.job_id=?", j.id)!.n,
       createdAt: j.created_at, updatedAt: j.updated_at,
     };
+  }
+  /** Before the proposal exists only the rules have spoken. */
+  private jobFindings(proposalId: string | null, soFar: Issue[]): { issues: Issue[]; reviews: Review[] } {
+    const done = proposalId && this.evidence(this.proposal(proposalId));
+    return done ? { issues: done.issues, reviews: done.reviews } : { issues: soFar, reviews: [] };
   }
   jobs(bookId: string): Output<"jobs.list"> {
     this.requireBook(bookId);
@@ -185,12 +197,12 @@ export class Queries {
     return {
       job,
       steps: this.all("SELECT id, name, round, status, error, started_at startedAt, ended_at endedAt FROM job_steps WHERE job_id=? ORDER BY id", id),
-      calls: this.all(`SELECT c.id, s.name step, c.backend, c.model, c.status, c.estimate, c.charged, c.input, c.output, c.cache_read cacheRead, c.cache_write cacheWrite, c.duration_ms durationMs, c.error, c.started_at startedAt
+      calls: this.all(`SELECT c.id, s.name step, c.backend, c.model, c.effort, c.status, c.estimate, c.charged, c.input, c.output, c.cache_read cacheRead, c.cache_write cacheWrite, c.duration_ms durationMs, c.error, c.started_at startedAt
         FROM model_calls c JOIN job_steps s ON s.id=c.step_id WHERE s.job_id=? ORDER BY c.id`, id),
       plan,
       context: context && { tokens: context.tokens, budget: context.budget, included: context.included, omitted: context.omitted, gaps: context.gaps },
       draft: draft && { title: plan?.title ?? "", text: draft.text },
-      issues: last<Issue[]>("verify") ?? [],
+      ...this.jobFindings(job.proposalId, last<Issue[]>("verify") ?? []),
     };
   }
 
@@ -222,11 +234,12 @@ export class Queries {
 
   preferences(): Output<"preferences.list"> { return this.all<PreferenceRow>("SELECT * FROM preferences ORDER BY id DESC").map(preferenceOut); }
   /** Only confirmed rules reach a prompt, newest first, inside their own budget so they cannot crowd out facts. */
-  promptPreferences(budgetChars: number): { lines: string[]; ids: number[]; omitted: number } {
+  promptPreferences(budgetChars: number, language: Language = "zh"): { lines: string[]; ids: number[]; omitted: number } {
     const lines: string[] = [], ids: number[] = [];
     let used = 0, omitted = 0;
     for (const { id, rule } of this.preferences().filter((p) => p.status === "confirmed")) {
-      const line = rule.type === "avoid_word" ? `不要使用“${rule.word}”` : rule.type === "max_sentence" ? `单句不超过 ${rule.chars} 字` : `${rule.topic}：${rule.instruction}`;
+      const line = language === "en-zh" ? (rule.type === "avoid_word" ? `Never use the word “${rule.word}”` : rule.type === "max_sentence" ? `No sentence longer than ${rule.chars} characters` : `${rule.topic}：${rule.instruction}`)
+        : rule.type === "avoid_word" ? `不要使用“${rule.word}”` : rule.type === "max_sentence" ? `单句不超过 ${rule.chars} 字` : `${rule.topic}：${rule.instruction}`;
       if (used + line.length > budgetChars) omitted++;
       else { lines.push(line); ids.push(id); used += line.length; }
     }

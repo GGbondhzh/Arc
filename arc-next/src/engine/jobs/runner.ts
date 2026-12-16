@@ -1,14 +1,14 @@
 import { z } from "zod";
-import type { JobSpec, ProposalContent, Settings, StepName } from "../../shared/domain.ts";
+import type { JobSpec, ProposalContent, Settings, Stage, StageChoice, StepName } from "../../shared/domain.ts";
 import type { Output } from "../../shared/ipc.ts";
 import { ContextError } from "../context/assemble.ts";
 import { ArcError } from "../errors.ts";
 import type { Backend, ModelCall, ModelRequest } from "../models/claude-cli.ts";
-import { ModelError, redact } from "../models/errors.ts";
+import { ModelError, redact, STOP_ALL } from "../models/errors.ts";
 import { usageTotal } from "../models/ledger.ts";
 import { submitJson } from "../models/submit.ts";
 import type { JobRow, Queries } from "../queries.ts";
-import type { PackName, SkillPack } from "../skills/packs.ts";
+import type { Skills } from "../skills/packs.ts";
 import { sha256 } from "../store.ts";
 import { runChapter } from "../steps/chapter.ts";
 import { runFoundation } from "../steps/foundation.ts";
@@ -16,17 +16,28 @@ import type { Evidence, JobStore } from "./store.ts";
 
 interface Ask { system: string; prompt: string; skillHash: string; maxOutputTokens: number }
 
-/** All a step can do: read facts, ask the model, hand back a result. It holds no way to write. */
+interface Submit<T, U> extends Ask {
+  schema: z.ZodType<T>; check: (value: T, attempt: number) => string[];
+  /** Turn the answer into what is stored, e.g. edits into the edited text. */
+  finish?: (value: T) => U;
+  /** Accept a failed call as this step's result. Never offered errors that must stop the job. */
+  recover?: (error: ModelError) => U;
+}
+/** Each stage has its own backend and effort; the four reviewers share one. */
+export const stageOf = (name: StepName): Stage => (name.startsWith("review.") ? "review" : name) as Stage;
+
+/** All a step can do: read facts, ask the model, hand back a result. It cannot write facts; remember only fills the translation cache. */
 export interface StepContext {
-  q: Queries; job: JobRow; settings: Settings; skills: Record<PackName, SkillPack>; hash: (text: string) => string;
-  submit<T>(name: StepName, round: number, ask: Ask & { schema: z.ZodType<T>; check: (value: T) => string[] }): Promise<T>;
+  q: Queries; job: JobRow; settings: Settings; skills: Skills; hash: (text: string) => string;
+  submit<T, U = T>(name: StepName, round: number, ask: Submit<T, U>): Promise<U>;
   write(name: StepName, round: number, ask: Ask & { clean: (text: string) => string }): Promise<string>;
   local<T>(name: StepName, round: number, input: unknown, compute: () => T): Promise<T>;
+  remember(pairs: ReadonlyArray<readonly [hash: string, text: string]>): void;
   propose(round: number, content: ProposalContent, evidence: Evidence): void;
 }
 
 export class JobRunner {
-  private readonly o: { jobs: JobStore; reads: Queries; backend: (settings: Settings) => Backend; skills: Record<PackName, SkillPack> };
+  private readonly o: { jobs: JobStore; reads: Queries; backend: (choice: StageChoice, settings: Settings) => Backend; skills: Skills };
   private readonly active = new Map<string, { abort: AbortController; done: Promise<void> }>();
   constructor(options: JobRunner["o"]) { this.o = options; }
 
@@ -72,8 +83,11 @@ export class JobRunner {
   }
 
   private context(job: JobRow, signal: AbortSignal): StepContext {
-    const { jobs, reads, skills } = this.o, settings = reads.settings(), backend = this.o.backend(settings);
-    const live = () => { if (signal.aborted) throw new ModelError("CANCELLED", "任务已停止"); };
+    const { jobs, reads, skills } = this.o, settings = reads.settings();
+    const inFlight = new Set<Promise<unknown>>();
+    /** Set by a rate limit or a login problem: side-by-side steps that have not sent yet must not send. */
+    let stopped: ModelError | undefined;
+    const live = () => { if (signal.aborted) throw new ModelError("CANCELLED", "任务已停止"); if (stopped) throw stopped; };
 
     /** Reuse a finished step with the same input; otherwise run it and store either its result or why it has none. */
     const step = async <T>(name: StepName, round: number, inputHash: string, body: (stepId: number) => T | Promise<T>): Promise<T> => {
@@ -97,14 +111,19 @@ export class JobRunner {
       const requestHash = sha256(JSON.stringify([request.system, request.prompt, request.jsonSchema ?? null]));
       const stored = jobs.storedReply(job.id, name, requestHash);
       if (stored) return stored;
-      const estimate = backend.estimate(request);
-      const callId = jobs.openCall(job.id, stepId, { backend: backend.name, purpose: name, requestHash, skillHash, contextHash: sha256(request.prompt), estimate, limits: settings.limits });
+      const choice = settings.stages[stageOf(name)], backend = this.o.backend(choice, settings), estimate = backend.estimate(request);
+      // Calls in flight hold their worst case. Let them settle before deciding that this one does not fit.
+      while (inFlight.size && !jobs.fitsJob(job.id, estimate, settings.limits.job)) { await Promise.race(inFlight); live(); }
+      const callId = jobs.openCall(job.id, stepId, { backend: backend.name, effort: choice.effort, purpose: name, requestHash, skillHash, contextHash: sha256(request.prompt), estimate, limits: settings.limits });
       try {
-        const reply = await backend.call({ ...request, signal });
+        const sent = backend.call({ ...request, signal }), settled = sent.then(() => {}, () => {}).finally(() => inFlight.delete(settled));
+        inFlight.add(settled);
+        const reply = await sent;
         jobs.closeCall(callId, reply, usageTotal(reply.usage));
         return reply;
       } catch (error) {
         const { code, message } = describe(error), known = error instanceof ModelError;
+        if (known && STOP_ALL.has(error.code)) stopped = error;
         const unsent = known && !error.outcomeUnknown && error.charged === 0;
         jobs.failCall(callId, unsent ? "refused" : known && !error.outcomeUnknown ? "failed" : "unknown", known ? error.charged : estimate, `${code}: ${message}`);
         throw known ? error : new ModelError("FAILED", message, { outcomeUnknown: true, charged: estimate });
@@ -113,9 +132,17 @@ export class JobRunner {
 
     return {
       q: reads, job, settings, skills, hash: sha256,
-      submit: (name, round, { schema, check, skillHash, ...ask }) =>
+      submit: <T, U = T>(name: StepName, round: number, { schema, check, skillHash, finish, recover, ...ask }: Submit<T, U>) =>
         step(name, round, sha256(JSON.stringify([ask.system, ask.prompt, z.toJSONSchema(schema, { target: "draft-7" })])),
-          async (stepId) => (await submitJson(metered(name, stepId, skillHash), { ...ask, purpose: name }, { schema, mode: "schema", check })).value),
+          async (stepId): Promise<U> => {
+            try {
+              const { value } = await submitJson(metered(name, stepId, skillHash), { ...ask, purpose: name }, { schema, mode: "schema", check });
+              return finish ? finish(value) : value as unknown as U;
+            } catch (error) {
+              if (recover && error instanceof ModelError && !signal.aborted && error.code !== "CANCELLED" && !STOP_ALL.has(error.code)) return recover(error);
+              throw error;
+            }
+          }),
       write: async (name, round, { clean, skillHash, ...ask }) =>
         (await step(name, round, sha256(JSON.stringify([ask.system, ask.prompt])), async (stepId) => {
           const text = clean((await metered(name, stepId, skillHash)({ ...ask, purpose: name })).text);
@@ -123,6 +150,7 @@ export class JobRunner {
           return { text };
         })).text,
       local: (name, round, input, compute) => step(name, round, sha256(JSON.stringify(input)), compute),
+      remember: (pairs) => { jobs.saveLocalizations(pairs); },
       propose: (round, content, evidence) => { live(); jobs.propose(job.id, round, content, evidence); },
     };
   }

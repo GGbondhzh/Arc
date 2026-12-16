@@ -10,6 +10,7 @@ import { JobRunner } from "./jobs/runner.ts";
 import { JobStore } from "./jobs/store.ts";
 import { createAgyCli } from "./models/agy-cli.ts";
 import { createClaudeCli, estimateClaudeCall } from "./models/claude-cli.ts";
+import { ModelError } from "./models/errors.ts";
 import { Ledger, LEDGER_PATH, TRIAL_CAP } from "./models/ledger.ts";
 import { createScripted } from "./models/scripted.ts";
 import { Queries } from "./queries.ts";
@@ -51,9 +52,10 @@ const store = new Store(writer, { beforeCommit: () => { backup(writer, join(data
 const jobs = new JobStore(writer, store, emit);
 const runner = new JobRunner({
   jobs, reads: new Queries(reader), skills: loadSkillPacks(skillsDir),
-  backend: ({ backend, effort, limits }) => {
+  backend: ({ backend, effort }, { limits }) => {
     ledger.dayLimit = limits.day;
     if (scripted) return createScripted({ ledger, delayMs: Number(process.env.ARC_NEXT_SCRIPTED) || 0 });
+    if (backend === "api") throw new ModelError("UNAVAILABLE", "API 后端还没有接入，请在设置里换成 claude 或 agy");
     return backend === "agy" ? createAgyCli({ ledger, effort }) : { name: "claude", call: createClaudeCli({ ledger, effort }), estimate: estimateClaudeCall };
   },
 });

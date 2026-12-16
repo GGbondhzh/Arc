@@ -19,7 +19,8 @@ export function parseJsonText(text: string): unknown {
  * outcomes propagate immediately: repeating those wastes quota.
  */
 export async function submitJson<T>(call: ModelCall, request: Omit<ModelRequest, "jsonSchema">, options: {
-  schema: z.ZodType<T>; mode: SubmitMode; check?: (value: T) => string[];
+  schema: z.ZodType<T>; mode: SubmitMode; /** attempt is 1 or 2. Wishes belong to attempt 1 only; what is still wrong on attempt 2 fails the step. */
+  check?: (value: T, attempt: number) => string[];
 }): Promise<SubmitResult<T>> {
   const jsonSchema = z.toJSONSchema(options.schema, { target: "draft-7" }) as object;
   const problems: string[] = [];
@@ -36,7 +37,7 @@ export async function submitJson<T>(call: ModelCall, request: Omit<ModelRequest,
       raw = options.mode === "schema" && reply.structured !== undefined ? reply.structured : parseJsonText(reply.text);
       const parsed = options.schema.safeParse(raw);
       if (parsed.success) {
-        const failed = options.check?.(parsed.data) ?? [];
+        const failed = options.check?.(parsed.data, attempt) ?? [];
         if (failed.length === 0) return { value: parsed.data, attempts: attempt, tokens, durationMs, problems };
         problem = failed.join("；");
       } else problem = parsed.error.issues.slice(0, 5).map((i) => `${i.path.join(".") || "根"}: ${i.message}`).join("；");

@@ -31,8 +31,9 @@ describe("from an empty book to three chapters", () => {
     for (const number of [1, 2, 3]) {
       const done = await e.run(book, CHAPTER);
       expect(done.job).toMatchObject({ status: "ready", chapter: number, error: null });
-      expect(done.steps.map((s) => s.name)).toEqual(number === 2
-        ? ["plan", "context", "draft", "extract", "verify", "revise", "extract", "verify", "propose"] : ["plan", "context", "draft", "extract", "verify", "propose"]);
+      const reviews = ["review.character", "review.hook", "review.timeline", "review.style"];
+      expect(done.steps.map((s) => s.name)).toEqual(["localize", "plan", "context", "draft", "verify", ...(number === 2 ? ["revise"] : []), "extract", "verify", ...reviews, "propose"]);
+      expect(done.reviews.map((r) => [r.dimension, r.status, r.findings, r.discarded])).toEqual([["character", "checked", 0, 0], ["hook", "checked", 0, 0], ["timeline", "checked", 0, 0], ["style", "checked", 1, 1]]);
       expect(e.store.chapters(book)).toHaveLength(number - 1);
       const { evidence, content } = e.store.proposalDetail(done.job.proposalId!);
       expect(evidence!.issues.filter((i) => i.level === "should_fix")).toEqual([]);
@@ -49,7 +50,7 @@ describe("from an empty book to three chapters", () => {
     expect(body("character/acheng")).toMatchObject({ name: "阿成" });
     expect([1, 2, 3].map((c) => body(`summary/ch-${c}`))).not.toContain(undefined);
     expect(findInconsistencies(e.raw)).toEqual([]);
-    expect(e.sent).toHaveLength(2 + 3 + 5 + 3);
+    expect(e.sent).toHaveLength(2 + 3 * (1 + 3 + 4) + 1);
   });
 
   it("gives steps a connection that cannot write", async () => {
@@ -61,7 +62,7 @@ describe("from an empty book to three chapters", () => {
 });
 
 describe("continuing after a failure", () => {
-  it.each(["plan", "draft", "extract", "revise"])("%s fails: finished steps are reused and the result is the same", async (purpose) => {
+  it.each(["localize", "plan", "draft", "extract", "revise"])("%s fails: finished steps are reused and the result is the same", async (purpose) => {
     const good = make(), expected = product(good, (await good.run(await founded(good, 1), CHAPTER)).job.proposalId!);
     const e = make(), book = await founded(e, 1);
     e.sent.length = 0;
@@ -72,7 +73,7 @@ describe("continuing after a failure", () => {
     const done = await f.resume(failed.job.id);
     expect(done.job.status).toBe("ready");
     expect(product(f, done.job.proposalId!)).toEqual(expected);
-    expect(f.sent.length).toBe(5 + 1); // the failed request, and nothing else twice
+    expect(f.sent.length).toBe(5 + 4 + 1); // the failed request, and nothing else twice
     expect(f.sent[before]).toBe(purpose);
   });
 
@@ -84,7 +85,7 @@ describe("continuing after a failure", () => {
     expect(failed.draft!.text.length).toBeGreaterThan(500);
     e.sent.length = 0;
     const done = await e.resume(failed.job.id);
-    expect(e.sent).toEqual(["extract"]);
+    expect(e.sent).toEqual(["extract", "review.character", "review.hook", "review.timeline", "review.style"]);
     expect(done.draft).toEqual(failed.draft);
   });
 
@@ -139,7 +140,7 @@ describe("continuing after a failure", () => {
     e.store.saveReference({ bookId: book, title: "渡口志", text: "林烬的父亲在账房留下过一本手札。" });
     e.sent.length = 0;
     expect((await e.resume(failed.job.id)).job.status).toBe("ready");
-    expect(e.sent).toEqual(["plan", "draft", "extract"]);
+    expect(e.sent.slice(0, 3)).toEqual(["plan", "draft", "extract"]);
   });
 });
 
@@ -193,7 +194,7 @@ describe("sources that change", () => {
     expect(evidence!.citations.filter((c) => c.stale)).toMatchObject([{ source: "reference", id: ref.id, version: 1 }]);
     expect(() => e.store.confirm(proposalId, contentHash)).toThrow(/依据后来改过/);
     expect(e.store.chapters(book)).toEqual([]);
-    e.store.confirm(proposalId, contentHash, true);
+    e.store.confirm(proposalId, contentHash, { acknowledgeStale: true });
     expect(e.store.affectedChapters(book)).toMatchObject([{ number: 1, sources: [{ id: ref.id, usedVersion: 1, currentVersion: 2 }] }]);
 
     const rules = e.store.facts(book).entities.find((x) => x.id === "rules")!;

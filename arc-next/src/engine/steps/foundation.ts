@@ -66,7 +66,7 @@ export function foundationContent(f: Frame, c: Cast, versionOf: (key: string) =>
 const ROLE = "你是长篇小说的架构师，用中文工作。只按要求的格式给出结果。id 用小写英文或拼音，稳定、好认。";
 
 export async function runFoundation(ctx: StepContext, spec: Extract<JobSpec, { kind: "foundation" }>): Promise<void> {
-  const pack = ctx.skills.foundation, system = `${ROLE}\n\n${pack.text}`;
+  const pack = ctx.skills.zh.foundation, system = `${ROLE}\n\n${pack.text}`;
   const author = `【作者的要求】\n${spec.premise}\n\n【篇幅】全书约 ${spec.chapters} 章`;
   const frame = await ctx.submit("foundation.frame", 0, {
     system, skillHash: pack.hash, maxOutputTokens: 14_000, schema: Frame, check: (v) => frameProblems(v, spec.chapters),
@@ -77,5 +77,5 @@ export async function runFoundation(ctx: StepContext, spec: Extract<JobSpec, { k
     prompt: `${author}\n\n【已定的框架】\n${JSON.stringify(frame)}\n\n请设计开篇需要的角色、秘密、关键物品和伏笔。\n- 每个角色都要有自己的动机和让步的底线，说话做事能彼此区分。\n- 秘密要写清谁已经知道；没列出的人就是不知道。\n- 伏笔只留少数几条撑得起全书的，并给出合理的回收期限。`,
   });
   const { versions } = ctx.q.entityMap(ctx.job.book_id);
-  ctx.propose(0, foundationContent(frame, cast, (key) => versions.get(key) ?? 0), { citations: [], issues: [], gaps: [] });
+  ctx.propose(0, foundationContent(frame, cast, (key) => versions.get(key) ?? 0), { citations: [], issues: [], gaps: [], reviews: [] });
 }

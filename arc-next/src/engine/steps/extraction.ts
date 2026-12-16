@@ -21,6 +21,9 @@ export const Extraction = z.strictObject({
     z.strictObject({ op: z.literal("fact.set"), id: Id, subject: s(120), predicate: s(120), object: s(400), quote }),
     z.strictObject({ op: z.literal("fact.end"), id: Id, quote }),
   ])).max(60),
+  /** Not changes: what the rules compare with the recorded facts. */
+  uses: z.array(z.strictObject({ characterId: Id, itemId: Id, quote })).max(12).describe("角色在当前时间线里亲手使用或带着某件已登记物品"),
+  reveals: z.array(z.strictObject({ characterId: Id, secretId: Id, quote })).max(12).describe("角色的言行明确表现出他知道某个已登记秘密的内容；只是怀疑、试探或提到相关人物不算"),
   summary: z.strictObject({ events: s(1200).describe("本章发生了什么，按先后写"), changes: z.string().max(800).describe("章末与章初相比，什么不一样了") }),
 });
 export type Extraction = z.infer<typeof Extraction>;
@@ -79,6 +82,15 @@ export function toChanges(x: Extraction, chapter: number, text: string, state: {
   const changes = [...next.values()].filter((e) => JSON.stringify(state.current.get(keyOf(e))?.body) !== JSON.stringify(e.body))
     .map((e) => ({ kind: e.kind, id: e.id, expectVersion: state.versions.get(keyOf(e)) ?? 0, body: e.body, ...(e.quote ? { quote: e.quote } : {}) }) as Change);
   return { changes, problems: [...new Set([...problems, ...problemsWith(state.current, state.versions, changes)])] };
+}
+
+/** Wrong declarations are sent back once; after that the rules just skip them. */
+export function declarationProblems(x: Extraction, text: string, has: (key: string) => boolean): string[] {
+  return [
+    ...x.uses.flatMap((u) => [`character/${u.characterId}`, `item/${u.itemId}`].filter((k) => !has(k))).map((k) => `uses 里的 ${k} 不存在`),
+    ...x.reveals.flatMap((u) => [`character/${u.characterId}`, `secret/${u.secretId}`].filter((k) => !has(k))).map((k) => `reveals 里的 ${k} 不存在`),
+    ...[...x.uses, ...x.reveals].filter((u) => !quoted(text, u.quote)).map((u) => `引文在正文里找不到：“${u.quote.slice(0, 40)}”`),
+  ];
 }
 
 /** The complete list of ids the model may refer to, so it does not invent a second name for the same thing. */

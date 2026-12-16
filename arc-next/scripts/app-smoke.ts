@@ -91,8 +91,9 @@ async function writeBook(page: Page, appPid: number) {
       const refused = await ask(page, "jobs.resume", { jobId: id });
       assert.equal(!refused.ok && refused.error.code, "CONFLICT");
       await must(page, "jobs.resume", { jobId: id, acknowledgeUnknown: true });
-      const calls = (await settled(id)).calls.map((c) => `${c.step}:${c.status}`);
-      assert.deepEqual(calls, ["plan:ok", "draft:ok", "extract:ok", "revise:unknown", "revise:ok", "extract:ok"]);
+      const finished = await settled(id), calls = finished.calls.map((c) => `${c.step}:${c.status}`);
+      assert.deepEqual(finished.reviews.map((r) => r.status), ["checked", "checked", "checked", "checked"]);
+      assert.deepEqual(calls, ["localize:ok", "plan:ok", "draft:ok", "revise:unknown", "revise:ok", "extract:ok", "review.character:ok", "review.hook:ok", "review.timeline:ok", "review.style:ok"]);
       recovered = { killedDuring: "revise", calls };
     }
     await accept(id);

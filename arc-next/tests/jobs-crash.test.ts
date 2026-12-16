@@ -28,7 +28,7 @@ it("killed at any point while writing a chapter, the job continues to the same r
   expect(finished.signal, finished.stderr).toBe(null);
   const points = Number(finished.stdout), w = engine(join(whole, "arc.db"));
   const expected = product(w, w.jobs.jobs(w.store.books()[0]!.id)[0]!.proposalId!); w.close();
-  expect(finished.sent).toEqual(["plan", "draft", "extract", "revise", "extract"]);
+  expect(finished.sent).toEqual(["localize", "plan", "draft", "revise", "extract", "review.character", "review.hook", "review.timeline", "review.style"]);
 
   const seen = { interruptedSteps: new Set<string>(), unknown: 0, notStarted: 0, alreadyDone: 0, resumed: 0, resent: 0 };
   let next = 1;
@@ -52,10 +52,11 @@ it("killed at any point while writing a chapter, the job continues to the same r
           expect(() => r.runner.resume(job.id, false), at).toThrow(/重复计费/);
           expect(r.sent, at).toEqual([]);
         }
-        const unknown = job.outcomeUnknown;
+        const unknown = job.outcomeUnknown, lost = r.jobs.jobDetail(job.id).calls.filter((c) => c.status === "unknown").length;
+        expect(lost > 0, at).toBe(unknown);
         job = (await r.resume(job.id, unknown)).job;
         const total = killed.sent.length + r.sent.length;
-        expect(total - finished.sent.length, `${at}: only an unknown request may be sent again`).toBeLessThanOrEqual(unknown ? 1 : 0);
+        expect(total - finished.sent.length, `${at}: only an unknown request may be sent again`).toBeLessThanOrEqual(lost);
         expect(total, at).toBeGreaterThanOrEqual(finished.sent.length);
         seen.resent += total - finished.sent.length;
       }
@@ -67,7 +68,7 @@ it("killed at any point while writing a chapter, the job continues to the same r
     }
   };
   await Promise.all(Array.from({ length: Math.min(8, availableParallelism()) }, worker));
-  expect([...seen.interruptedSteps].sort()).toEqual(["context", "draft", "extract", "plan", "revise", "verify"]);
-  expect(seen.resent).toBeGreaterThanOrEqual(5); // each of the five requests was lost at least once
+  expect([...seen.interruptedSteps].sort()).toEqual(["context", "draft", "extract", "localize", "plan", "review.character", "review.hook", "review.style", "review.timeline", "revise", "verify"]);
+  expect(seen.resent).toBeGreaterThanOrEqual(9); // each of the nine requests was lost at least once
   if (process.env.ARC_CRASH_LOG) appendFileSync(process.env.ARC_CRASH_LOG, `${JSON.stringify({ node: process.versions.node, test: "job", points, ...seen, interruptedSteps: [...seen.interruptedSteps] })}\n`);
 }, 240_000);

@@ -38,7 +38,7 @@ export function createCommands(store: Store, options: { caller: Caller; reads?: 
     "proposals.create": (i) => store.createProposal(i.bookId, i.content as ProposalContent, options.caller === "author" ? "author" : "model"),
     "proposals.refresh": (i) => store.refresh(i.proposalId),
     "proposals.reject": (i) => store.reject(i.proposalId, i.reason),
-    "proposals.confirm": (i) => store.confirm(i.proposalId, i.contentHash, i.acknowledgeStale),
+    "proposals.confirm": (i) => store.confirm(i.proposalId, i.contentHash, i),
     "commits.list": (i) => reads.commits(i.bookId),
     "commits.undo": (i) => store.undo(i.bookId, i.revision),
     "chapters.list": (i) => reads.chapters(i.bookId),

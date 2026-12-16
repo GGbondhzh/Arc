@@ -8,7 +8,7 @@
  *
  * Deleted entity = a version whose body is JSON null. Deleted chapter = a revision with NULL text.
  */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 const NOW = "(strftime('%Y-%m-%dT%H:%M:%fZ','now'))";
 
 export const SCHEMA = `
@@ -206,4 +206,11 @@ ${["jobs", "job_steps", "model_calls", "proposal_evidence", "reference_versions"
   `CREATE TRIGGER ${t}_no_delete BEFORE DELETE ON ${t} BEGIN SELECT RAISE(ABORT, 'ARC_APPEND_ONLY'); END;`).join("\n")}
 ${["proposal_evidence", "reference_versions"].map((t) =>
   `CREATE TRIGGER ${t}_no_update BEFORE UPDATE ON ${t} BEGIN SELECT RAISE(ABORT, 'ARC_APPEND_ONLY'); END;`).join("\n")}
+`;
+
+/** R3: additive again. localizations is a cache keyed by the Chinese text's hash; losing it only costs a retranslation. */
+export const SCHEMA_V4 = `
+ALTER TABLE model_calls ADD COLUMN effort TEXT;
+ALTER TABLE proposal_evidence ADD COLUMN reviews TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(reviews));
+CREATE TABLE localizations (hash TEXT PRIMARY KEY, text TEXT NOT NULL) STRICT;
 `;

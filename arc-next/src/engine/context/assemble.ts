@@ -1,8 +1,9 @@
-import type { Body, Citation, Kind } from "../../shared/domain.ts";
+import type { Body, Citation, Kind, Language } from "../../shared/domain.ts";
 import type { Entity } from "../../shared/ipc.ts";
 import { estimateTokens } from "../models/ledger.ts";
 import type { Queries } from "../queries.ts";
 import { sha256 } from "../store.ts";
+import { factText, glossary, lostNames } from "./localize.ts";
 import { fullText, fuse, passages } from "./search.ts";
 
 export class ContextError extends Error {}
@@ -17,10 +18,15 @@ export interface ContextRequest {
   characterIds?: readonly string[];
   /** Things the plan says it must look up. */
   needs?: readonly string[];
+  language?: Language;
 }
 
 const SECTIONS = ["全书设定", "当前分卷", "人物", "秘密与知情范围", "未回收的伏笔", "物品", "其他设定", "已确立的事实", "时间线", "前情提要", "上一章结尾", "旧章节片段", "参考资料"] as const;
 type Section = (typeof SECTIONS)[number];
+const ENGLISH: Record<Section, string> = {
+  全书设定: "Book setup", 当前分卷: "Current volume", 人物: "Characters", 秘密与知情范围: "Secrets and who knows them", 未回收的伏笔: "Open hooks", 物品: "Objects", 其他设定: "Other settings",
+  已确立的事实: "Established facts", 时间线: "Timeline", 前情提要: "Story so far", 上一章结尾: "How the last chapter ended (original Chinese)", 旧章节片段: "Passages from earlier chapters (original Chinese)", 参考资料: "Reference material",
+};
 interface Chunk { section: Section; label: string; text: string; protected: boolean; citation: Citation; /** For the "recent first" list. */ chapter?: number; /** Only worth its tokens when search finds it. */ searchedOnly?: boolean }
 const TAIL = 900, MAX_PASSAGES = 8;
 
@@ -37,39 +43,46 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
   const characters = of("character"), nameOf = new Map(characters.map((c) => [c.id, c.body.name]));
   const previous = r.chapter > 1 ? q.chapterRow(r.bookId, r.chapter - 1) : undefined;
   const focus = new Set([...(r.characterIds ?? []), ...characters.filter((c) => `${r.query}${previous?.text ?? ""}`.includes(c.body.name)).map((c) => c.id)]);
-  const chunks: Chunk[] = [];
+  const chunks: Chunk[] = [], en = r.language === "en-zh";
+  // Without a translation that kept every name, the Chinese is shown: correct, just not English.
+  const terms = en ? glossary(q, r.bookId) : [];
+  const tr = (zh: string) => { const t = en ? q.localization(sha256(zh)) : undefined; return t !== undefined && !lostNames(zh, t, terms).length ? t : zh; };
   const add = (section: Section, e: Entity, label: string, text: string, isProtected: boolean, chapter?: number) =>
     chunks.push({ section, label, text, protected: isProtected, citation: entityCitation(e, label), ...(chapter === undefined ? {} : { chapter }) });
 
   for (const s of of("setting")) {
     const range = volumeRange(s.body), core = s.id === "brief" || s.id === "rules";
     if (range && !(range[0] <= r.chapter && r.chapter <= range[1])) continue;
-    add(core ? "全书设定" : range ? "当前分卷" : "其他设定", s, `设定「${s.body.title}」`, `「${s.body.title}」${s.body.body}`, core || !!range);
+    add(core ? "全书设定" : range ? "当前分卷" : "其他设定", s, `设定「${s.body.title}」`, `「${s.body.title}」${tr(s.body.body)}`, core || !!range);
   }
   for (const c of characters) {
-    add("人物", c, `人物「${c.body.name}」`, `${c.id}「${c.body.name}」${c.body.traits.join("、")}${c.body.notes ? `。${c.body.notes}` : ""}`, focus.has(c.id));
+    add("人物", c, `人物「${c.body.name}」`, `${c.id}「${c.body.name}」${tr(c.body.traits.join("、"))}${c.body.notes ? `${en ? ". " : "。"}${tr(c.body.notes)}` : ""}`, focus.has(c.id));
   }
   const knowledge = of("knowledge");
   for (const s of of("secret")) {
     const knows = knowledge.filter((k) => k.body.secretId === s.id);
-    const who = knows.map((k) => nameOf.get(k.body.characterId)).join("、") || "无人";
-    add("秘密与知情范围", s, `秘密 ${s.id}`, `${s.id}：${s.body.description}（知情：${who}；其余角色不知道，不能在言行中表现出知道）`, true);
+    const who = knows.map((k) => nameOf.get(k.body.characterId)).join("、") || (en ? "nobody" : "无人");
+    add("秘密与知情范围", s, `秘密 ${s.id}`, en ? `${s.id}: ${tr(s.body.description)} (known by: ${who}. Nobody else knows, and they must not act or speak as if they did)`
+      : `${s.id}：${s.body.description}（知情：${who}；其余角色不知道，不能在言行中表现出知道）`, true);
   }
   for (const h of of("hook")) {
     if (h.body.status === "resolved" || h.body.status === "superseded") continue;
     const due = h.body.dueByChapter, when = due === null ? "没有期限" : due < r.chapter ? `应在第 ${due} 章前回收，已逾期` : due === r.chapter ? "本章到期" : `第 ${due} 章前回收`;
-    add("未回收的伏笔", h, `伏笔 ${h.id}`, `${h.id}：${h.body.description}（${h.body.status === "progressing" ? "推进中" : h.body.status === "deferred" ? "已延期" : "未推进"}，${when}${h.body.note ? `；${h.body.note}` : ""}）`, true);
+    const whenEn = due === null ? "no deadline" : due < r.chapter ? `OVERDUE, was due by chapter ${due}` : due === r.chapter ? "due in this chapter" : `resolve by chapter ${due}`;
+    add("未回收的伏笔", h, `伏笔 ${h.id}`, en ? `${h.id}: ${tr(h.body.description)} (${h.body.status}; ${whenEn}${h.body.note ? `; ${tr(h.body.note)}` : ""})` : `${h.id}：${h.body.description}（${h.body.status === "progressing" ? "推进中" : h.body.status === "deferred" ? "已延期" : "未推进"}，${when}${h.body.note ? `；${h.body.note}` : ""}）`, true);
   }
   for (const i of of("item")) {
     const holder = i.body.holderId;
-    add("物品", i, `物品「${i.body.name}」`, `${i.id}「${i.body.name}」${holder ? `在${nameOf.get(holder)}手里` : "无人持有"}`, holder !== null && focus.has(holder));
+    add("物品", i, `物品「${i.body.name}」`, en ? `${i.id}「${i.body.name}」 ${holder ? `held by ${nameOf.get(holder)}` : "held by nobody"}` : `${i.id}「${i.body.name}」${holder ? `在${nameOf.get(holder)}手里` : "无人持有"}`, holder !== null && focus.has(holder));
   }
   for (const f of of("fact")) {
     if (f.body.untilChapter !== null && f.body.untilChapter < r.chapter) continue;
-    add("已确立的事实", f, `事实 ${f.id}`, `${f.id}：${f.body.subject} ${f.body.predicate} ${f.body.object}（第 ${f.body.fromChapter} 章起）`, false, f.body.fromChapter);
+    add("已确立的事实", f, `事实 ${f.id}`, en ? `${f.id}: ${tr(factText(f.body))} (since chapter ${f.body.fromChapter})` : `${f.id}：${factText(f.body)}（第 ${f.body.fromChapter} 章起）`, false, f.body.fromChapter);
   }
-  for (const e of of("event")) add("时间线", e, `事件 ${e.id}`, `第 ${e.body.day} 天（第 ${e.body.chapter} 章${e.body.flashback ? "，回忆" : ""}）：${e.body.description}`, e.body.chapter === r.chapter - 1 && !e.body.flashback, e.body.chapter);
-  for (const s of of("summary")) add("前情提要", s, `第 ${s.body.chapter} 章摘要`, `第 ${s.body.chapter} 章：${s.body.events}${s.body.changes ? `；变化：${s.body.changes}` : ""}`, s.body.chapter === r.chapter - 1, s.body.chapter);
+  for (const e of of("event")) add("时间线", e, `事件 ${e.id}`, en ? `Day ${e.body.day} (chapter ${e.body.chapter}${e.body.flashback ? ", flashback" : ""}): ${tr(e.body.description)}`
+    : `第 ${e.body.day} 天（第 ${e.body.chapter} 章${e.body.flashback ? "，回忆" : ""}）：${e.body.description}`, e.body.chapter === r.chapter - 1 && !e.body.flashback, e.body.chapter);
+  for (const s of of("summary")) add("前情提要", s, `第 ${s.body.chapter} 章摘要`, en ? `Chapter ${s.body.chapter}: ${tr(s.body.events)}${s.body.changes ? ` Changes: ${tr(s.body.changes)}` : ""}`
+    : `第 ${s.body.chapter} 章：${s.body.events}${s.body.changes ? `；变化：${s.body.changes}` : ""}`, s.body.chapter === r.chapter - 1, s.body.chapter);
 
   for (const { number } of q.chapters(r.bookId)) {
     if (number >= r.chapter) continue;
@@ -105,11 +118,12 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
     if (tokens + cost(c) <= r.budget) { chosen.push(c); tokens += cost(c); } else omitted.push(c.label);
   }
 
+  // Names keep their Chinese characters in both modes, so this check works in both.
   const all = chunks.map((c) => c.text).join("\n");
   const gaps = [...new Set(r.needs ?? [])].filter((n) => !all.includes(n));
   const seen = new Set<string>();
   return {
-    text: SECTIONS.flatMap((s) => { const own = chosen.filter((c) => c.section === s); return own.length ? [`## ${s}\n${own.map((c) => (s === "上一章结尾" ? c.text : `- ${c.text}`)).join("\n")}`] : []; }).join("\n\n"),
+    text: SECTIONS.flatMap((s) => { const own = chosen.filter((c) => c.section === s); return own.length ? [`## ${en ? ENGLISH[s] : s}\n${own.map((c) => (s === "上一章结尾" ? c.text : `- ${c.text}`)).join("\n")}`] : []; }).join("\n\n"),
     tokens, budget: r.budget, gaps, omitted: [...new Set(omitted)],
     citations: chosen.map((c) => c.citation).filter((c) => { const k = `${c.source}/${c.id}`; return !seen.has(k) && !!seen.add(k); }),
     included: chosen.map((c) => ({ label: c.label, protected: c.protected })),

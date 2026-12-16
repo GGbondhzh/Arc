@@ -1,5 +1,5 @@
 import type { Cast, Frame } from "../steps/foundation.ts";
-import type { ChapterPlan } from "../steps/chapter.ts";
+import { paragraphs, type ChapterPlan, type Edits } from "../steps/prompts.ts";
 import type { Extraction } from "../steps/extraction.ts";
 import type { Backend, ModelRequest } from "./claude-cli.ts";
 import { ModelError } from "./errors.ts";
@@ -51,7 +51,7 @@ const EXTRACT = (n: number): Extraction => {
   if (n < 3) ops.push({ op: "hook.advance", id: "old_map", note: `显出第 ${n} 道线`, quote: k.map });
   if (n === 2) ops.push({ op: "item.move", id: "chart", holderId: "suwan", quote: k.item });
   if (n === 3) ops.push({ op: "hook.resolve", id: "old_map", note: "缺角一直在苏晚手里", quote: k.map }, { op: "knowledge.learn", characterId: "suwan", secretId: "sunk_ship", quote: k.secret }, { op: "knowledge.learn", characterId: "linjin", secretId: "sunk_ship", quote: k.secret });
-  return { ops, summary: { events: `第 ${n} 天，林烬继续追查海图。`, changes: n === 2 ? "海图到了苏晚手里。" : "" } };
+  return { ops, uses: n === 1 ? [{ characterId: "linjin", itemId: "chart", quote: k.map }] : [], reveals: n === 3 ? [{ characterId: "suwan", secretId: "sunk_ship", quote: k.secret }] : [], summary: { events: `第 ${n} 天，林烬继续追查海图。`, changes: n === 2 ? "海图到了苏晚手里。" : "" } };
 };
 
 export function scriptedAnswer(r: ModelRequest): { text: string; structured?: unknown } {
@@ -63,7 +63,15 @@ export function scriptedAnswer(r: ModelRequest): { text: string; structured?: un
     case "plan": return json(PLAN(n));
     // Chapter 2 comes out too short on purpose, so the revision path runs too.
     case "draft": return { text: prose(n, n === 2 ? target * 0.5 : target) };
-    case "revise": return { text: prose(n, target) };
+    case "revise": {
+      const old = paragraphs(r.prompt.split(/【正文】每段前是段号和字数|\[Text\] Each paragraph/)[1] ?? "").filter((l) => /^\[\d+\|/.test(l)).length, next = paragraphs(prose(n, target));
+      const edits: Edits["edits"] = Array.from({ length: old }, (_, i) => ({ paragraph: i + 1, text: i < old - 1 ? next[i] ?? "" : next.slice(i).join("\n\n") }));
+      return json({ edits });
+    }
+    case "localize": return json({ items: [...r.prompt.matchAll(/<note n="(\d+)">([\s\S]*?)<\/note>/g)].map((m) => ({ n: Number(m[1]), en: `EN ${m[2]}` })) });
+    case "review.character": return json({ checks: [{ fact: "character/linjin", verdict: "ok", severity: "note", note: "林烬谨慎，行动一致", quote: "林烬推开了渡口的门" }] });
+    case "review.style": return json({ checks: [{ fact: null, verdict: "problem", severity: "note", note: "开头两章句式相同", quote: "林烬推开了渡口的门" }, { fact: null, verdict: "problem", severity: "should_fix", note: "引文不存在，应作废", quote: "这句话不在正文里面" }] });
+    case "review.hook": case "review.timeline": return json({ checks: [] });
     case "extract": return json(EXTRACT(n));
     default: throw new ModelError("FAILED", `脚本模型没有准备 ${r.purpose} 的回答`);
   }

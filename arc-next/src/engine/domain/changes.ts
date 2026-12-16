@@ -57,3 +57,10 @@ export function problemsWith(current: ReadonlyMap<string, EntityRow>, versions: 
   }
   return problems;
 }
+
+/**
+ * The one definition of a late hook (plan §4.6): its chapter may still be the due chapter itself;
+ * from the next chapter on it is overdue. A hook the author deferred without a new date is not.
+ */
+export const isOverdue = (hook: Body<"hook"> | undefined, chapter: number): boolean =>
+  hook !== undefined && (hook.status === "open" || hook.status === "progressing") && hook.dueByChapter !== null && hook.dueByChapter < chapter;

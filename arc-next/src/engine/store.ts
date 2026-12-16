@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { ProposalContent, type Change, type ChapterDraft, type PreferenceRule, type Settings } from "../shared/domain.ts";
+import { ProposalContent, type Body, type Change, type ChapterDraft, type PreferenceRule, type Settings } from "../shared/domain.ts";
 import type { ChangeEvent, Output } from "../shared/ipc.ts";
 import { tx } from "./db/open.ts";
-import { problemsWith } from "./domain/changes.ts";
+import { isOverdue, problemsWith } from "./domain/changes.ts";
 import { removedWords } from "./domain/edit-habits.ts";
 import { ArcError } from "./errors.ts";
 import { chapterOut, contentOf, preferenceOut, Queries, referenceOut, type ProposalRow } from "./queries.ts";
@@ -88,10 +88,13 @@ export class Store extends Queries {
   refresh(id: string): Output<"proposals.refresh"> {
     const old = this.proposal(id);
     if (old.status !== "stale") throw new ArcError("NOT_AWAITING", "只有过期的提案需要刷新", { status: old.status });
+    const chapter = contentOf(old).chapter?.number ?? 0, { current } = this.entityMap(old.book_id);
+    // The author may have deferred an overdue hook in between; then it no longer blocks.
+    const issues = (this.proposalDetail(id).evidence?.issues ?? []).filter((i) => i.code !== "HOOK_OVERDUE" || isOverdue(current.get(i.fact ?? "")?.body as Body<"hook"> | undefined, chapter));
     try {
       // Same evidence, so sources that changed meanwhile still show up as stale.
       return this.createProposal(old.book_id, contentOf(old), old.source, (id) => {
-        this.run("INSERT INTO proposal_evidence SELECT ?, job_id, citations, issues, gaps FROM proposal_evidence WHERE proposal_id=?", id, old.id);
+        this.run("INSERT INTO proposal_evidence (proposal_id,job_id,citations,issues,gaps,reviews) SELECT ?, job_id, citations, ?, gaps, reviews FROM proposal_evidence WHERE proposal_id=?", id, JSON.stringify(issues), old.id);
         this.run("UPDATE jobs SET proposal_id=? WHERE proposal_id=?", id, old.id);
       });
     }
@@ -103,7 +106,7 @@ export class Store extends Queries {
 
   // ── trusted facts ──────────────────────────────────────────────────────────
 
-  confirm(id: string, contentHash: string, acknowledgeStale = false): Output<"proposals.confirm"> {
+  confirm(id: string, contentHash: string, { acknowledgeStale = false, overrideReason }: { acknowledgeStale?: boolean | undefined; overrideReason?: string | undefined } = {}): Output<"proposals.confirm"> {
     const ready = this.proposal(id);
     if (ready.status === "awaiting_author" && ready.content_hash === contentHash) this.beforeCommit();
     const { p, ...result } = tx(this.db, () => {
@@ -117,8 +120,11 @@ export class Store extends Queries {
       if (problems.length) throw new ArcError("STALE", "事实或章节已经更新，请刷新提案后再确认", { problems });
       const citations = this.staleCitations(p);
       if (citations.length && !acknowledgeStale) throw new ArcError("STALE", `写这份提案时用到的 ${citations.length} 处依据后来改过，请看过后再决定`, { citations });
+      const issues = this.blockingIssues(p);
+      if (issues.length && !overrideReason) throw new ArcError("CONFLICT", `有 ${issues.length} 处硬冲突没有解决，需要你写明理由才能确认`, { issues });
       const revision = this.apply(p);
-      if (citations.length) this.run("UPDATE proposals SET reason='作者知道依据已更新，仍然确认' WHERE id=?", p.id);
+      const reason = [...(citations.length ? ["作者知道依据已更新，仍然确认"] : []), ...(issues.length ? [`作者放行硬冲突：${overrideReason}`] : [])].join("；");
+      if (reason) this.run("UPDATE proposals SET reason=? WHERE id=?", reason, p.id);
       return { p, revision, repeated: false };
     });
     if (!result.repeated) this.changed(p.book_id, "facts", "proposals", "chapters");
@@ -204,6 +210,8 @@ export class Store extends Queries {
     this.emit({ topic: "references" });
   }
   saveSettings(value: Settings): Settings {
+    const reserved = Object.entries(value.stages).filter(([, c]) => c.backend === "api").map(([stage]) => stage);
+    if (reserved.length) throw new ArcError("INVALID", "API 后端还没有接入，请选择 claude 或 agy", { problems: reserved });
     tx(this.db, () => this.run("INSERT INTO settings (id,value) VALUES (1,?) ON CONFLICT (id) DO UPDATE SET value=excluded.value", JSON.stringify(value)));
     this.emit({ topic: "settings" });
     return this.settings();

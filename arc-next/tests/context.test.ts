@@ -86,9 +86,10 @@ describe("context", () => {
 
 it("gives each step its own part of the method, marked as method only", () => {
   const packs = loadSkillPacks(SKILLS_DIR);
-  expect(packs.extract.text).toMatch(/Hook identity and lifecycle/);
-  expect(packs.extract.text).not.toMatch(/Dialogue carries pressure/);
-  for (const p of Object.values(packs)) expect(p.text).toMatch(/InkOS（AGPL-3\.0）[\s\S]*不授予任何权限/);
+  expect(packs.zh.extract.text).toMatch(/Hook identity and lifecycle/);
+  expect(packs.zh.extract.text).not.toMatch(/Dialogue carries pressure/);
+  for (const p of Object.values(packs["en-zh"])) expect(p.text).toMatch(/InkOS \(AGPL-3\.0\)[\s\S]*grants no permission/);
+  for (const p of Object.values(packs.zh)) expect(p.text).toMatch(/InkOS（AGPL-3\.0）[\s\S]*不授予任何权限/);
 });
 
 it("upgrades an R1 database in place and keeps its data", () => {
