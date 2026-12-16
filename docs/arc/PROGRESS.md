@@ -59,3 +59,14 @@
 - [x] N3 最终验收：install / build / typecheck / test / test:flows 全部通过（test：core 150 / 865，studio 55 / 356，cli 24 / 88；flows：core 45 / 193，studio 9 / 20，cli 2 / 11）；arc:eval 13/13；arc:demo 通过。截图 `docs/arc/screenshots/arc-final.png`（工作台真数据）、`arc-final-eval.png`（评测面板真数据：2 次运行，13/13），Studio 跑在 4580 端口，截完已关闭
 - [x] N4 三篇文档、契约 §5.4、讲法文档末尾校对注、桌面已最终同步
 - 最终：合并 agy SSE 前端 f3d8000b（merge `67cdce60`），SSE 前后端已接通（前端订阅 `/api/v1/arc/events`，轮询兜底）；build / typecheck / test 通过（core 150 / 865，studio 56 / 360，cli 24 / 88）
+
+## 阶段 P（套餐额度真实模型冒烟）检查点
+- [x] P1 摸底：上游 provider 只有 HTTP API 类型（anthropic / openai / custom + 各家端点；Copilot 需要 OAuth token），**没有** Claude Code / 本地 CLI 订阅类型，所以给 Arc 加本地 CLI 适配器
+- [x] P1 实测本机 `claude` 2.1.333 无头模式：`-p --output-format json --model opus --effort medium --tools "" --no-session-persistence --strict-mcp-config --system-prompt ...`
+  - 子进程已登录（剥离 CLAUDECODE / CLAUDE_CODE_* 等会话环境变量后依然成功，说明登录态来自本机用户凭据存储，用户自己启动 Studio 同样可用）
+  - 实际模型 `claude-opus-5-5`；JSON 带 `usage`（input / output / cache_creation / cache_read）、`duration_ms`、`total_cost_usd`（这是按 API 价格的估算，套餐不按这个计费）
+  - 探针：最小调用 4.1s / 2.5s；自定义 system prompt 时缓存创建约 1k token（默认约 7k）
+  - CLI 没有 temperature 参数：抽取和 Judge 的 “temperature 0” 在 CLI 后端下无法保证
+- [ ] P2 `arc/cli-adapter.ts`（mock 子进程单测）+ 后端选择（`.inkos/arc-model.json` / `ARC_MODEL_BACKEND`）+ CLI `--backend`
+- [ ] P3 一次性副本冒烟
+- [ ] P4 文档
