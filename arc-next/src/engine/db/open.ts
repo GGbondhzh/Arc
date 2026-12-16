@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { SCHEMA, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_VERSION } from "./schema.ts";
+import { SCHEMA, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_VERSION } from "./schema.ts";
 
 export function tx<T>(db: DatabaseSync, fn: () => T): T {
   db.exec("BEGIN IMMEDIATE");
@@ -31,7 +31,8 @@ export function openWriter(path: string): DatabaseSync {
       if (version === 0) db.exec(SCHEMA);
       if (version < 3) db.exec(SCHEMA_V3);
       if (version < 4) db.exec(SCHEMA_V4);
-      if (version < 5) db.exec(`${SCHEMA_V5}; PRAGMA user_version = ${SCHEMA_VERSION};`);
+      if (version < 5) db.exec(SCHEMA_V5);
+      if (version < 6) db.exec(`${SCHEMA_V6}; PRAGMA user_version = ${SCHEMA_VERSION};`);
     });
     return db;
   } catch (error) {

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { DEFAULT_SETTINGS, Settings, type Body, type Citation, type Issue, type JobSpec, type JobStatus, type Kind, type Language, type PreferenceRule, type ProposalContent, type ProposalStatus, type Review, type StepName } from "../shared/domain.ts";
+import { DEFAULT_SETTINGS, Settings, Tuning, type Body, type Citation, type Issue, type JobSpec, type JobStatus, type Kind, type Language, type PreferenceRule, type ProposalContent, type ProposalStatus, type Review, type StepName } from "../shared/domain.ts";
 import type { Entity, Output } from "../shared/ipc.ts";
 import { keyOf, type EntityRow } from "./domain/changes.ts";
 import { ArcError } from "./errors.ts";
@@ -158,6 +158,12 @@ export class Queries {
     return Settings.parse({ api: DEFAULT_SETTINGS.api, ...value });
   }
 
+  /** The version jobs use now. */
+  activeTuning(): { id: number; value: Tuning } {
+    const row = this.one<{ id: number; value: string }>("SELECT v.id, v.value FROM tuning_events e JOIN tuning_versions v ON v.id=e.version WHERE e.kind='activate' ORDER BY e.id DESC LIMIT 1")!;
+    return { id: row.id, value: Tuning.parse(JSON.parse(row.value)) };
+  }
+
   // ── jobs ───────────────────────────────────────────────────────────────────
 
   protected jobRow(id: string): JobRow {
@@ -202,7 +208,7 @@ export class Queries {
     return {
       job,
       steps: this.all("SELECT id, name, round, status, error, started_at startedAt, ended_at endedAt FROM job_steps WHERE job_id=? ORDER BY id", id),
-      calls: this.all(`SELECT c.id, s.name step, c.backend, c.model, c.effort, c.status, c.estimate, c.charged, c.input, c.output, c.cache_read cacheRead, c.cache_write cacheWrite, c.thinking, c.cost_micro/1e6 costCny, c.duration_ms durationMs, c.error, c.started_at startedAt
+      calls: this.all(`SELECT c.id, s.name step, c.backend, c.model, c.effort, c.status, c.skill_hash skillHash, c.context_hash contextHash, c.tuning, c.estimate, c.charged, c.input, c.output, c.cache_read cacheRead, c.cache_write cacheWrite, c.thinking, c.cost_micro/1e6 costCny, c.duration_ms durationMs, c.error, c.started_at startedAt
         FROM model_calls c JOIN job_steps s ON s.id=c.step_id WHERE s.job_id=? ORDER BY c.id`, id),
       plan,
       context: context && { tokens: context.tokens, budget: context.budget, included: context.included, omitted: context.omitted, gaps: context.gaps },
@@ -226,6 +232,12 @@ export class Queries {
   /** Latest revision, including a removed chapter (text null). */
   chapterRow(bookId: string, number: number): ChapterRow | undefined {
     return this.one("SELECT * FROM chapter_revisions WHERE book_id=? AND number=? ORDER BY rev DESC LIMIT 1", bookId, number);
+  }
+  /** The book revision that confirmed this chapter. */
+  chapterRevision(bookId: string, number: number): number {
+    const row = this.one<{ revision: number }>("SELECT c.revision FROM chapter_revisions r JOIN commits c ON c.id=r.commit_id WHERE r.book_id=? AND r.number=? AND r.origin='proposal' ORDER BY r.rev DESC LIMIT 1", bookId, number);
+    if (!row) throw new ArcError("NOT_FOUND", "没有这一章的确认记录");
+    return row.revision;
   }
   chapters(bookId: string): Output<"chapters.list"> {
     this.requireBook(bookId);

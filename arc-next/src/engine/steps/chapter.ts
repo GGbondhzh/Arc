@@ -3,7 +3,7 @@ import { assembleContext, type Pack } from "../context/assemble.ts";
 import { glossary, renderGlossary } from "../context/localize.ts";
 import type { StepContext } from "../jobs/runner.ts";
 import { countChars, lengthRange, REPAIRABLE, stateChecks, textChecks } from "./checks.ts";
-import { declarationProblems, Extraction, renderLedger, toChanges } from "./extraction.ts";
+import { declarationProblems, extractAsk, Extraction, toChanges } from "./extraction.ts";
 import { localize } from "./localize.ts";
 import { applyEdits, chapterPlan, draftAsk, Edits, paragraphs, planAsk, reviseAsk, type ChapterBrief } from "./prompts.ts";
 import { runReviews } from "./review.ts";
@@ -19,7 +19,7 @@ const MAX_NAMES = 60;
  */
 export async function runChapter(ctx: StepContext, spec: Extract<JobSpec, { kind: "chapter" }>): Promise<void> {
   const { q, job } = ctx, bookId = job.book_id, number = job.chapter!, { targetChars } = spec;
-  const language = spec.language ?? "zh", skills = ctx.skills[language], budget = ctx.settings.contextTokens;
+  const language = spec.language ?? "zh", skills = ctx.skills[language], budget = ctx.settings.contextTokens, { maxPassages } = ctx.tuning;
   if (language === "en-zh") await localize(ctx);
   const terms = language === "en-zh" ? glossary(q, bookId) : [];
   // The whole table while it is short; later, the names this request actually mentions.
@@ -27,7 +27,7 @@ export async function runChapter(ctx: StepContext, spec: Extract<JobSpec, { kind
     names: renderGlossary(terms.length <= MAX_NAMES ? terms : terms.filter((t) => about.includes(t.name) || spec.instruction.includes(t.name)).slice(0, MAX_NAMES)) });
 
   // plan
-  const before = assembleContext(q, { bookId, chapter: number, budget, query: spec.instruction, language });
+  const before = assembleContext(q, { bookId, chapter: number, budget, query: spec.instruction, language, maxPassages });
   const known = q.entityMap(bookId).current;
   // The plan decides the length: too many scenes cannot be written short, and revision alone will not fix it.
   const maxScenes = Math.min(5, Math.max(2, Math.round(targetChars / 900)));
@@ -46,7 +46,7 @@ export async function runChapter(ctx: StepContext, spec: Extract<JobSpec, { kind
   const pack = await ctx.local<Pack & { preferences: string[] }>("context", 0, [before.citations, plan, budget], () => {
     // Old chapters are Chinese, so an English plan finds them through the hooks' own Chinese descriptions.
     const about = plan.hooks.map((h) => (known.get(`hook/${h.id}`)?.body as Body<"hook"> | undefined)?.description ?? "").join("\n");
-    const p = assembleContext(q, { bookId, chapter: number, budget, query: `${spec.instruction}\n${planText}\n${about}`, characterIds: plan.scenes.flatMap((x) => x.characterIds), needs: plan.needs, language });
+    const p = assembleContext(q, { bookId, chapter: number, budget, query: `${spec.instruction}\n${planText}\n${about}`, characterIds: plan.scenes.flatMap((x) => x.characterIds), needs: plan.needs, language, maxPassages });
     const own = q.promptPreferences(600, language);
     return {
       ...p, preferences: own.lines,
@@ -81,13 +81,11 @@ export async function runChapter(ctx: StepContext, spec: Extract<JobSpec, { kind
     text = next;
   };
   const extract = (round: number) => ctx.submit("extract", round, {
-    system: `你负责把已写好的章节登记成结构化变化，用中文。只登记正文明确写出的事，不推测，不评价。\n\n${ctx.skills.zh.extract.text}`, skillHash: ctx.skills.zh.extract.hash,
-    maxOutputTokens: 8000, schema: Extraction,
+    ...extractAsk(ctx.skills.zh.extract, { chapter: number, text, current: state.current, hooks: plan.hooks }), schema: Extraction,
     check: (x, attempt) => {
       const { changes, problems } = toChanges(x, number, text, state), added = new Set(changes.map((c) => `${c.kind}/${c.id}`));
       return [...problems, ...(attempt === 1 ? declarationProblems(x, text, (k) => state.current.has(k) || added.has(k)) : [])];
     },
-    prompt: `【本章】第 ${number} 章\n【已登记的清单】\n${renderLedger(state.current, text)}\n\n【本章原计划处理的伏笔】${plan.hooks.map((h) => `${h.id}（${h.action}）`).join("、") || "无"}\n\n【正文】\n${text}\n\n请登记本章造成的变化。以下必须登记：\n1. 有名字或会再出现的新人物、新物品；物品易手、丢失、损坏。\n2. 角色得知某个秘密；出现新的秘密。\n3. 伏笔的推进和回收；本章新埋、之后必须交代的悬念。\n4. 至少一条时间线事件，写明故事内第几天。\n5. 人物处境的持久变化（受伤、位置、关系、身份）。\n已有的东西用清单里的 id，不要另起新 id。每条都附正文原文。没有发生的不要写。\n另外填写 uses 和 reveals，供宿主核对，没有就留空；在本章里才得知秘密的，既写 knowledge.learn，也可以写 reveals。`,
   });
 
   let round = 0;

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { BACKENDS, type ApiProvider } from "../shared/domain.ts";
+import { BACKENDS, type ApiProvider, type Settings, type StageChoice } from "../shared/domain.ts";
 import { requests, type ChangeEvent, type EngineMessage, type EngineRequest, type KeyMessage, type KeyStatus, type Output } from "../shared/ipc.ts";
 import { createCommands } from "./commands.ts";
 import { findInconsistencies } from "./consistency.ts";
@@ -7,15 +7,18 @@ import { backup } from "./db/backup.ts";
 import { openReader, openWriter } from "./db/open.ts";
 import { SCHEMA_VERSION } from "./db/schema.ts";
 import { toFailure } from "./errors.ts";
+import { CASES, CASES_HASH } from "./eval/cases.ts";
+import { EvalRunner, scriptedEval } from "./eval/runner.ts";
+import { EvalStore } from "./eval/store.ts";
 import { JobRunner } from "./jobs/runner.ts";
 import { JobStore } from "./jobs/store.ts";
 import { createAgyCli } from "./models/agy-cli.ts";
 import { createApiBackend } from "./models/api.ts";
 import { API_LEDGER_PATH, ApiLedger } from "./models/api-ledger.ts";
-import { createClaudeCli, estimateClaudeCall } from "./models/claude-cli.ts";
+import { createClaudeCli, estimateClaudeCall, type Backend } from "./models/claude-cli.ts";
 import { Ledger, LEDGER_PATH, TRIAL_CAP } from "./models/ledger.ts";
 import { isPeak, MICRO } from "./models/pricing.ts";
-import { createScripted } from "./models/scripted.ts";
+import { createScripted, scriptedAnswer } from "./models/scripted.ts";
 import { Queries } from "./queries.ts";
 import { verifySkills } from "./skills/manifest.ts";
 import { loadSkillPacks } from "./skills/packs.ts";
@@ -69,25 +72,28 @@ const status = (): Output<"engine.status"> => ({ schemaVersion: SCHEMA_VERSION, 
 const emit = (event: ChangeEvent) => send({ event });
 const store = new Store(writer, { beforeCommit: () => { backup(writer, join(dataDir, "backups")); }, emit });
 const jobs = new JobStore(writer, store, emit);
-const runner = new JobRunner({
-  jobs, reads: new Queries(reader), skills: loadSkillPacks(skillsDir), hasKey: (provider) => saved[provider],
-  backend: ({ backend, effort }, { limits, api }) => {
-    ledger.dayLimit = limits.day;
-    apiLedger.dayLimitMicro = Math.round(api.dayCny * MICRO);
-    if (scripted) return createScripted({ ledger, delayMs: Number(process.env.ARC_NEXT_SCRIPTED) || 0 });
-    if (BACKENDS[backend].billing === "api") return createApiBackend({ model: backend, effort, ledger: apiLedger, cnyPerUsd: api.cnyPerUsd, key: askKey });
-    return backend === "agy" ? createAgyCli({ ledger, effort }) : { name: "claude", call: createClaudeCli({ ledger, effort }), estimate: estimateClaudeCall };
-  },
-});
+const reads = new Queries(reader), packs = loadSkillPacks(skillsDir), hasKey = (provider: ApiProvider) => saved[provider];
+const backend = ({ backend, effort }: StageChoice, { limits, api }: Settings): Backend => {
+  ledger.dayLimit = limits.day;
+  apiLedger.dayLimitMicro = Math.round(api.dayCny * MICRO);
+  if (scripted) return createScripted({ ledger, delayMs: Number(process.env.ARC_NEXT_SCRIPTED) || 0 });
+  if (BACKENDS[backend].billing === "api") return createApiBackend({ model: backend, effort, ledger: apiLedger, cnyPerUsd: api.cnyPerUsd, key: askKey });
+  return backend === "agy" ? createAgyCli({ ledger, effort }) : { name: "claude", call: createClaudeCli({ ledger, effort }), estimate: estimateClaudeCall };
+};
+const runner = new JobRunner({ jobs, reads, skills: packs, hasKey, backend });
+const rehearsal = new Ledger(":memory:", Number.MAX_SAFE_INTEGER);
+const evalStore = new EvalStore(writer), evalRunner = new EvalRunner({ store: evalStore, reads, skills: packs, scripted, hasKey, emit,
+  // Rehearsals are free and must not eat the scripted ledger that the limit tests use.
+  backend: scripted ? () => createScripted({ ledger: rehearsal, answer: (r) => scriptedEval(r) ?? scriptedAnswer(r) }) : backend });
 // Never resumes by itself: continuing costs quota, so the author decides.
-if (!problems.length) jobs.recover();
-const command = createCommands(store, { caller: "author", jobs: { store: jobs, runner }, status });
+if (!problems.length) { jobs.recover(); evalStore.recover(); }
+const command = createCommands(store, { caller: "author", jobs: { store: jobs, runner }, evals: { store: evalStore, runner: evalRunner, scripted, emit, cases: { casesHash: CASES_HASH, cases: CASES.map(({ id, title, group, stage }) => ({ id, title, group, stage })) } }, status });
 
 process.parentPort.on("message", ({ data }: { data: EngineRequest | KeyMessage | { shutdown: true } }) => {
   if ("keys" in data) { saved = data.keys; return; }
   if ("keyReply" in data) { const w = waiting.get(data.keyReply); if (data.error) w?.reject(new Error(data.error)); else w?.resolve(data.key); return; }
   if ("shutdown" in data) {
-    runner.shutdown(); // signals the CLI process groups; the next start marks the jobs as interrupted
+    evalRunner.stop(); runner.shutdown(); // signals the CLI process groups; the next start marks the jobs as interrupted
     reader.close(); writer.close(); ledger.close(); apiLedger.close();
     process.exit(0);
   }

@@ -118,6 +118,19 @@ async function apiKeys(page: Page) {
   await must(page, "settings.set", settings);
   return { refusedWithoutKey: refused.error.message };
 }
+/** Evaluation, one improvement round and a rollback, all with scripted answers. */
+async function evaluate(page: Page) {
+  const choice = { backend: "deepseek-flash", effort: "low" } as const;
+  const finished = async (id: number) => { for (let t = 0; t < 600; t++) { const { run } = await must(page, "evals.get", { id }); if (run.status !== "running") { assert.equal(run.status, "done", run.error ?? ""); return run; } await new Promise((r) => setTimeout(r, 50)); } throw new Error("evaluation did not finish"); };
+  const base = await finished((await must(page, "evals.run", { groups: ["regression", "backlog", "safety", "holdout"], rounds: 3, choice })).id);
+  assert.deepEqual([base.total, base.passed, base.safetyStable, base.scripted], [120, 117, true, true]);
+  const improved = await finished((await must(page, "evals.improve", { baselineRunId: base.id })).id);
+  const candidate = (await must(page, "tuning.list", {}))[0]!;
+  assert.deepEqual(candidate.gate?.problems, []);
+  assert.equal((await must(page, "tuning.decide", { id: candidate.id, decision: "approve" })).status, "active");
+  assert.equal((await must(page, "tuning.rollback", { id: 1 })).status, "active");
+  return { base: `${base.passed}/${base.total}`, improved: `${improved.passed}/${improved.total}`, fixed: candidate.gate?.fixed };
+}
 async function afterRestart(page: Page) {
   assert.deepEqual(await must(page, "keys.status", {}), { deepseek: true, gemini: false });
   assert.deepEqual(await must(page, "keys.remove", { provider: "deepseek" }), { deepseek: false, gemini: false });
@@ -150,7 +163,7 @@ try {
       const refused = await page.evaluate(([m, i]) => window.arc.request(m as never, i as never), [method, input] as const) as { ok: boolean; error?: { code: string } };
       assert.equal(refused.error?.code, "INVALID");
     }
-    const r1 = round === 1 ? { engineKills: await closedLoop(page, app.process().pid!) } : round === 2 ? { writing: await writeBook(page, app.process().pid!), keys: await apiKeys(page) } : await afterRestart(page);
+    const r1 = round === 1 ? { engineKills: await closedLoop(page, app.process().pid!) } : round === 2 ? { writing: await writeBook(page, app.process().pid!), keys: await apiKeys(page), evaluation: await evaluate(page) } : await afterRestart(page);
     const pids = descendants(app.process().pid!);
     const ports = (() => { try { return execFileSync("lsof", ["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-p", pids.join(",")], { encoding: "utf8" }); } catch { return ""; } })()
       .split("\n").slice(1).filter(Boolean);

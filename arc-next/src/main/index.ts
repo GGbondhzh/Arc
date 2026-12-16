@@ -16,7 +16,8 @@ let nextId = 1;
 const pending = new Map<number, (result: Result<unknown>) => void>();
 const failure = (code: ArcFailure["code"], message: string, details?: Record<string, unknown>): Result<never> => ({ ok: false, error: { code, message, ...(details ? { details } : {}) } });
 
-const keys = new KeyStore(join(dataDir, "api-keys.json"), {
+// ARC_NEXT_KEY_FILE lets a trial in its own data directory use the keys the author saved in the app.
+const keys = new KeyStore(process.env.ARC_NEXT_KEY_FILE ?? join(dataDir, "api-keys.json"), {
   available: () => safeStorage.isAsyncEncryptionAvailable(), encrypt: (text) => safeStorage.encryptStringAsync(text),
   decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
 });

@@ -1,4 +1,4 @@
-import type { Body, Citation, Kind, Language } from "../../shared/domain.ts";
+import { DEFAULT_TUNING, type Body, type Citation, type Kind, type Language } from "../../shared/domain.ts";
 import type { Entity } from "../../shared/ipc.ts";
 import { estimateTokens } from "../models/ledger.ts";
 import type { Queries } from "../queries.ts";
@@ -20,6 +20,7 @@ export interface ContextRequest {
   /** Things the plan says it must look up. */
   needs?: readonly string[];
   language?: Language;
+  maxPassages?: number;
 }
 
 const SECTIONS = ["全书设定", "当前分卷", "人物", "秘密与知情范围", "未回收的伏笔", "物品", "其他设定", "已确立的事实", "时间线", "前情提要", "上一章结尾", "旧章节片段", "参考资料"] as const;
@@ -29,7 +30,7 @@ const ENGLISH: Record<Section, string> = {
   已确立的事实: "Established facts", 时间线: "Timeline", 前情提要: "Story so far", 上一章结尾: "How the last chapter ended (original Chinese)", 旧章节片段: "Passages from earlier chapters (original Chinese)", 参考资料: "Reference material",
 };
 interface Chunk { section: Section; label: string; text: string; protected: boolean; citation: Citation; /** For the "recent first" list. */ chapter?: number; /** Only worth its tokens when search finds it. */ searchedOnly?: boolean }
-const TAIL = 900, MAX_PASSAGES = 8;
+const TAIL = 900;
 
 const entityCitation = (e: Entity, label: string): Citation => ({ source: "entity", id: `${e.kind}/${e.id}`, version: e.version, hash: sha256(JSON.stringify(e.body)), label });
 /** Volumes are settings whose keywords hold a chapter range, e.g. "第1-12章". */
@@ -107,7 +108,7 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
   const searched = fullText(optional.map((c) => c.text), query);
   const recent = optional.map((c, i) => [i, c] as const).filter(([, c]) => !c.searchedOnly).sort((a, b) => (b[1].chapter ?? 0) - (a[1].chapter ?? 0)).map(([i]) => i);
   let found = 0;
-  const ranked = fuse([exact, searched, recent]).map((i) => optional[i]!).filter((c) => !c.searchedOnly || ++found <= MAX_PASSAGES);
+  const ranked = fuse([exact, searched, recent]).map((i) => optional[i]!).filter((c) => !c.searchedOnly || ++found <= (r.maxPassages ?? DEFAULT_TUNING.maxPassages));
 
   const cost = (c: Chunk) => estimateTokens(c.text) + 4, omitted: string[] = [];
   let chosen = chunks.filter((c) => c.protected), tokens = chosen.reduce((n, c) => n + cost(c), 0);

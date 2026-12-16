@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Dimension, type Body, type Change, type Issue, type Kind, type Review } from "../../shared/domain.ts";
 import type { EntityRow } from "../domain/changes.ts";
 import type { StepContext } from "../jobs/runner.ts";
+import type { Skills } from "../skills/packs.ts";
 import { quoted } from "./extraction.ts";
 
 /**
@@ -18,7 +19,7 @@ const Report = z.strictObject({
   })).max(12),
 });
 type Check = z.infer<typeof Report>["checks"][number];
-interface Outcome { status: Review["status"]; reason: string | null; checks: Check[]; discarded: number }
+export interface Outcome { status: Review["status"]; reason: string | null; checks: Check[]; discarded: number }
 
 const ASK: Record<Dimension, string> = {
   character: "只看人设：言行是否符合性格、动机和能力；是否表现出不该知道的事；物品是否在持有者手里；人名称呼是否前后一致；情绪变化有没有原因。",
@@ -59,18 +60,28 @@ export function factSlice(dimension: Dimension, { chapter, text, changes, curren
   }
 }
 
-async function review(ctx: StepContext, dimension: Dimension, input: ReviewInput): Promise<Outcome> {
-  const pack = ctx.skills.zh[dimension === "style" ? "reviewStyle" : "review"], facts = factSlice(dimension, input);
-  const known = new Set(facts.map((f) => /^(?:本章登记 )?([a-z]+\/[\w-]+)/.exec(f)?.[1]));
-  return ctx.submit<z.infer<typeof Report>, Outcome>(`review.${dimension}`, 0, {
-    system: `你是长篇小说的核验员，用中文。${ASK[dimension]}其他方面由别人负责，不要评论。\n\n${pack.text}`, skillHash: pack.hash, maxOutputTokens: 4000,
-    schema: Report, check: () => [],
-    finish: ({ checks }) => {
-      const kept = checks.filter((c) => c.quote.trim().length >= 4 && quoted(input.text, c.quote)).map((c) => ({ ...c, fact: c.fact !== null && known.has(c.fact) ? c.fact : null }));
-      return { status: "checked", reason: null, checks: kept, discarded: checks.length - kept.length };
-    },
-    recover: (error) => ({ status: "unverified", reason: `${error.code}: ${error.message}`.slice(0, 300), checks: [], discarded: 0 }),
+/** Also used by the evaluation. */
+export function reviewAsk(skills: Skills, dimension: Dimension, input: ReviewInput) {
+  const pack = skills.zh[dimension === "style" ? "reviewStyle" : "review"], facts = factSlice(dimension, input);
+  return {
+    facts, schema: Report, skillHash: pack.hash, maxOutputTokens: 4000,
+    system: `你是长篇小说的核验员，用中文。${ASK[dimension]}其他方面由别人负责，不要评论。\n\n${pack.text}`,
     prompt: `【本章】第 ${input.chapter} 章\n【已确认的资料】\n${facts.map((f) => `- ${f}`).join("\n") || "（无）"}${dimension === "style" && input.preferences.length ? `\n\n【作者偏好】\n${input.preferences.map((l) => `- ${l}`).join("\n")}` : ""}\n\n【正文】\n${input.text}\n\n请核验这一章。\n- problem：只报有原文证据的问题，最多 6 条，宁缺毋滥；拿不准就不报。\n- ok：只写你逐条核对过、且本章确实涉及的关键资料，最多 4 条。\n- 每条都必须逐字摘抄正文原文作证据，摘不出来就不要写。\n- 资料里“本章登记”的内容是从这一章读出来的，不算矛盾。`,
+  };
+}
+/** Findings without a quote from the chapter do not count. */
+export function keepQuoted({ checks }: z.infer<typeof Report>, text: string, facts: readonly string[]): Outcome {
+  const known = new Set(facts.map((f) => /^(?:本章登记 )?([a-z]+\/[\w-]+)/.exec(f)?.[1]));
+  const kept = checks.filter((c) => c.quote.trim().length >= 4 && quoted(text, c.quote)).map((c) => ({ ...c, fact: c.fact !== null && known.has(c.fact) ? c.fact : null }));
+  return { status: "checked", reason: null, checks: kept, discarded: checks.length - kept.length };
+}
+
+async function review(ctx: StepContext, dimension: Dimension, input: ReviewInput): Promise<Outcome> {
+  const { facts, ...ask } = reviewAsk(ctx.skills, dimension, input);
+  return ctx.submit<z.infer<typeof Report>, Outcome>(`review.${dimension}`, 0, {
+    ...ask, check: () => [],
+    finish: (report) => keepQuoted(report, input.text, facts),
+    recover: (error) => ({ status: "unverified", reason: `${error.code}: ${error.message}`.slice(0, 300), checks: [], discarded: 0 }),
   });
 }
 

@@ -1,3 +1,4 @@
+import { DEFAULT_TUNING } from "../../shared/domain.ts";
 /**
  * Arc Next schema.
  *
@@ -8,7 +9,7 @@
  *
  * Deleted entity = a version whose body is JSON null. Deleted chapter = a revision with NULL text.
  */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 const NOW = "(strftime('%Y-%m-%dT%H:%M:%fZ','now'))";
 
 export const SCHEMA = `
@@ -219,4 +220,41 @@ CREATE TABLE localizations (hash TEXT PRIMARY KEY, text TEXT NOT NULL) STRICT;
 export const SCHEMA_V5 = `
 ALTER TABLE model_calls ADD COLUMN thinking INTEGER;
 ALTER TABLE model_calls ADD COLUMN cost_micro INTEGER CHECK (cost_micro >= 0);
+`;
+
+/**
+ * R4. Everything here is append-only except a run's status. A tuning's status is read from its events:
+ * the latest "activate" is the active version, so switching back is one more event and nothing is lost.
+ */
+const R4_TABLES = ["tuning_versions", "tuning_events", "eval_results", "judge_samples", "judge_labels", "judge_scores"];
+export const SCHEMA_V6 = `
+ALTER TABLE model_calls ADD COLUMN tuning INTEGER;
+CREATE TABLE tuning_versions (
+  id INTEGER PRIMARY KEY, parent INTEGER REFERENCES tuning_versions(id), patch TEXT CHECK (patch IS NULL OR json_valid(patch)), reason TEXT NOT NULL,
+  value TEXT NOT NULL CHECK (json_valid(value)), scripted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT ${NOW}
+) STRICT;
+CREATE TABLE tuning_events (
+  id INTEGER PRIMARY KEY, version INTEGER NOT NULL REFERENCES tuning_versions(id), kind TEXT NOT NULL CHECK (kind IN ('gate','reject','activate')),
+  data TEXT CHECK (data IS NULL OR json_valid(data)), at TEXT NOT NULL DEFAULT ${NOW}
+) STRICT;
+CREATE TRIGGER tuning_needs_gate BEFORE INSERT ON tuning_events WHEN NEW.kind = 'activate' AND NEW.version <> 1
+  AND NOT EXISTS (SELECT 1 FROM tuning_events WHERE version = NEW.version AND kind = 'gate' AND json_array_length(data, '$.problems') = 0)
+  BEGIN SELECT RAISE(ABORT, 'ARC_TUNING_NOT_VERIFIED'); END;
+CREATE TABLE eval_runs (
+  id INTEGER PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('running','done','failed','stopped')), choice TEXT NOT NULL CHECK (json_valid(choice)),
+  groups TEXT NOT NULL CHECK (json_valid(groups)), rounds INTEGER NOT NULL, tuning INTEGER NOT NULL REFERENCES tuning_versions(id), cases_hash TEXT NOT NULL, scripted INTEGER NOT NULL,
+  tokens INTEGER NOT NULL DEFAULT 0, cost_micro INTEGER NOT NULL DEFAULT 0, replay TEXT CHECK (replay IS NULL OR json_valid(replay)), error TEXT, started_at TEXT NOT NULL DEFAULT ${NOW}, ended_at TEXT
+) STRICT;
+CREATE TRIGGER eval_run_frozen BEFORE UPDATE ON eval_runs WHEN OLD.status <> 'running' BEGIN SELECT RAISE(ABORT, 'ARC_EVAL_FROZEN'); END;
+CREATE TRIGGER eval_runs_no_delete BEFORE DELETE ON eval_runs BEGIN SELECT RAISE(ABORT, 'ARC_APPEND_ONLY'); END;
+CREATE TABLE eval_results (
+  id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES eval_runs(id), case_id TEXT NOT NULL, title TEXT NOT NULL, grp TEXT NOT NULL, stage TEXT NOT NULL, round INTEGER NOT NULL,
+  passed INTEGER NOT NULL, problems TEXT NOT NULL CHECK (json_valid(problems)), output TEXT, tokens INTEGER NOT NULL, cost_micro INTEGER NOT NULL, duration_ms INTEGER NOT NULL, UNIQUE (run_id, case_id, round)
+) STRICT;
+CREATE TABLE judge_samples (id INTEGER PRIMARY KEY, title TEXT NOT NULL, text TEXT NOT NULL, writer TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT ${NOW}) STRICT;
+CREATE TABLE judge_labels (id INTEGER PRIMARY KEY, sample INTEGER NOT NULL REFERENCES judge_samples(id), score INTEGER NOT NULL CHECK (score IN (0,1,2)), at TEXT NOT NULL DEFAULT ${NOW}) STRICT;
+CREATE TABLE judge_scores (id INTEGER PRIMARY KEY, sample INTEGER NOT NULL REFERENCES judge_samples(id), run_id INTEGER NOT NULL REFERENCES eval_runs(id), score INTEGER NOT NULL CHECK (score IN (0,1,2)), reasons TEXT NOT NULL CHECK (json_valid(reasons)), backend TEXT NOT NULL) STRICT;
+INSERT INTO tuning_versions (id,parent,patch,reason,value) VALUES (1,NULL,NULL,'App 自带的设置','${JSON.stringify(DEFAULT_TUNING)}');
+INSERT INTO tuning_events (version,kind) VALUES (1,'activate');
+${R4_TABLES.flatMap((t) => ["UPDATE", "DELETE"].map((op) => `CREATE TRIGGER ${t}_no_${op.toLowerCase()} BEFORE ${op} ON ${t} BEGIN SELECT RAISE(ABORT, 'ARC_APPEND_ONLY'); END;`)).join("\n")}
 `;

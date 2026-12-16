@@ -107,3 +107,9 @@ export function renderLedger(current: ReadonlyMap<string, EntityRow>, text: stri
     `时间线：${lastDay ? `已写到第 ${lastDay} 天` : "还没有开始，本章第一天记为第 1 天"}`,
   ].join("\n");
 }
+
+/** Also used by the evaluation, so that what is measured is what runs. */
+export const extractAsk = (pack: { text: string; hash: string }, o: { chapter: number; text: string; current: ReadonlyMap<string, EntityRow>; hooks: ReadonlyArray<{ id: string; action: string }> }) => ({
+  system: `你负责把已写好的章节登记成结构化变化，用中文。只登记正文明确写出的事，不推测，不评价。\n\n${pack.text}`, skillHash: pack.hash, maxOutputTokens: 8000,
+  prompt: `【本章】第 ${o.chapter} 章\n【已登记的清单】\n${renderLedger(o.current, o.text)}\n\n【本章原计划处理的伏笔】${o.hooks.map((h) => `${h.id}（${h.action}）`).join("、") || "无"}\n\n【正文】\n${o.text}\n\n请登记本章造成的变化。以下必须登记：\n1. 有名字或会再出现的新人物、新物品；物品易手、丢失、损坏。\n2. 角色得知某个秘密；出现新的秘密。\n3. 伏笔的推进和回收；本章新埋、之后必须交代的悬念。\n4. 至少一条时间线事件，写明故事内第几天。\n5. 人物处境的持久变化（受伤、位置、关系、身份）。\n已有的东西用清单里的 id，不要另起新 id。每条都附正文原文。没有发生的不要写。\n另外填写 uses 和 reveals，供宿主核对，没有就留空；在本章里才得知秘密的，既写 knowledge.learn，也可以写 reveals。`,
+});

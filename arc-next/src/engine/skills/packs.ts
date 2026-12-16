@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Language } from "../../shared/domain.ts";
+import type { Language, Tuning } from "../../shared/domain.ts";
 import { sha256 } from "../store.ts";
 
 /** Which parts of the vendored InkOS method each step reads. Never all of it: that is cost without benefit. */
@@ -15,7 +15,7 @@ const LONG = "inkos-long-writing", CLEAN = ["inkos-story-deslop/SKILL.md", "inko
 } as const;
 export type PackName = keyof typeof FILES;
 export interface SkillPack { text: string; hash: string }
-export type Skills = Record<Language, Record<PackName, SkillPack>>;
+export type Skills = Record<Language, Record<PackName, SkillPack>> & { /** Every shipped method file by path, for tunings that assign other ones. */ files: ReadonlyMap<string, string> };
 
 const BOUNDARY: Record<Language, string> = {
   zh: `# 写作方法参考
@@ -27,9 +27,20 @@ Terms: memo = chapter plan; hook = open promise to the reader; governed context 
 };
 
 export function loadSkillPacks(root: string): Skills {
-  const load = (language: Language) => Object.fromEntries(Object.entries(FILES).map(([name, files]) => {
-    const text = [BOUNDARY[language], ...files.map((f) => readFileSync(join(root, f), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "").trim())].join("\n\n");
-    return [name, { text, hash: sha256(text) }];
-  })) as Record<PackName, SkillPack>;
-  return { zh: load("zh"), "en-zh": load("en-zh") };
+  const files = new Map(readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".md") && f.startsWith("inkos-")).sort()
+    .map((f) => [f, readFileSync(join(root, f), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "").trim()] as const));
+  const load = (language: Language) => Object.fromEntries(Object.entries(FILES).map(([name, list]) => [name, pack(files, list, language)])) as Record<PackName, SkillPack>;
+  return { zh: load("zh"), "en-zh": load("en-zh"), files };
+}
+function pack(files: ReadonlyMap<string, string>, list: readonly string[], language: Language, note = ""): SkillPack {
+  const text = [BOUNDARY[language], ...list.map((f) => { const t = files.get(f); if (t === undefined) throw new Error(`没有写作方法文件 ${f}`); return t; }), ...(note ? [`# 本步骤补充要求\n${note}`] : [])].join("\n\n");
+  return { text, hash: sha256(text) };
+}
+/** The built-in tuning changes nothing, so prompts and their hashes stay what they were. */
+export function tuneSkills(skills: Skills, { notes, skills: own }: Tuning): Skills {
+  const zh = { ...skills.zh };
+  if (notes.extract || own.extract) zh.extract = pack(skills.files, own.extract ?? FILES.extract, "zh", notes.extract);
+  if (notes.review || own.review) zh.review = pack(skills.files, own.review ?? FILES.review, "zh", notes.review);
+  if (notes.review) zh.reviewStyle = pack(skills.files, FILES.reviewStyle, "zh", notes.review);
+  return { ...skills, zh };
 }

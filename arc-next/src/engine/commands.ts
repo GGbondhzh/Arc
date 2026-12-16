@@ -1,6 +1,8 @@
 import type { ProposalContent } from "../shared/domain.ts";
-import { requests, type Input, type Method, type Output } from "../shared/ipc.ts";
+import { requests, type ChangeEvent, type Input, type Method, type Output } from "../shared/ipc.ts";
 import { ArcError } from "./errors.ts";
+import type { EvalRunner } from "./eval/runner.ts";
+import type { EvalStore } from "./eval/store.ts";
 import type { JobRunner } from "./jobs/runner.ts";
 import type { JobStore } from "./jobs/store.ts";
 import { referenceOut, type Queries } from "./queries.ts";
@@ -26,9 +28,11 @@ export function authorize(caller: Caller, method: Method): void {
 type EngineMethod = Exclude<Method, `keys.${string}`>;
 type Handlers = { [M in EngineMethod]: (input: Input<M>) => Output<M> };
 
-export function createCommands(store: Store, options: { caller: Caller; reads?: Queries; jobs?: { store: JobStore; runner: JobRunner }; status: () => Output<"engine.status"> }) {
+export function createCommands(store: Store, options: { caller: Caller; reads?: Queries; jobs?: { store: JobStore; runner: JobRunner }; evals?: { store: EvalStore; runner: EvalRunner; scripted: boolean; cases: Output<"evals.cases">; emit: (event: ChangeEvent) => void }; status: () => Output<"engine.status"> }) {
   const reads = options.reads ?? store;
   const jobs = () => { if (!options.jobs) throw new ArcError("FORBIDDEN", "这里不能操作写作任务"); return options.jobs; };
+  const evals = () => { if (!options.evals) throw new ArcError("FORBIDDEN", "这里不能操作评测"); return options.evals; };
+  const changed = <T>(value: T): T => { evals().emit({ topic: "evals" }); return value; };
   const handlers: Handlers = {
     "engine.status": options.status,
     "books.list": () => reads.books(),
@@ -62,6 +66,21 @@ export function createCommands(store: Store, options: { caller: Caller; reads?: 
     "preferences.list": () => reads.preferences(),
     "preferences.add": (i) => store.addPreference(i.rule),
     "preferences.decide": (i) => store.decidePreference(i.id, i.decision),
+    "evals.cases": () => evals().cases,
+    "evals.list": () => evals().store.runs(),
+    "evals.get": (i) => evals().store.detail(i.id),
+    "evals.run": (i) => evals().runner.cases(i),
+    "evals.replay": (i) => evals().runner.replay(i),
+    "evals.improve": (i) => evals().runner.improve(i.baselineRunId),
+    "evals.stop": () => evals().runner.stop(),
+    "tuning.list": () => evals().store.versions(),
+    "tuning.decide": (i) => changed(evals().store.decide(i.id, i.decision, evals().scripted)),
+    "tuning.rollback": (i) => changed(evals().store.rollback(i.id)),
+    "judge.samples": () => evals().store.judge(),
+    "judge.text": (i) => ({ text: evals().store.sampleText(i.id) }),
+    "judge.add": (i) => changed(evals().store.addSample(i)),
+    "judge.label": (i) => changed(evals().store.label(i.id, i.score)),
+    "judge.run": (i) => evals().runner.judge(i.choice),
   };
   return <M extends Method>(method: M, input: unknown): Output<M> => {
     authorize(options.caller, method);

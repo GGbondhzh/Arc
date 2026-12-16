@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BACKENDS, STAGES, type ApiProvider, type JobSpec, type ProposalContent, type Settings, type Stage, type StageChoice, type StepName } from "../../shared/domain.ts";
+import { BACKENDS, STAGES, type ApiProvider, type JobSpec, type ProposalContent, type Settings, type Stage, type StageChoice, type StepName, type Tuning } from "../../shared/domain.ts";
 import type { Output } from "../../shared/ipc.ts";
 import { ContextError } from "../context/assemble.ts";
 import { ArcError } from "../errors.ts";
@@ -10,7 +10,7 @@ import { usageTotal } from "../models/ledger.ts";
 import { MICRO } from "../models/pricing.ts";
 import { submitJson } from "../models/submit.ts";
 import type { JobRow, Queries } from "../queries.ts";
-import type { Skills } from "../skills/packs.ts";
+import { tuneSkills, type Skills } from "../skills/packs.ts";
 import { sha256 } from "../store.ts";
 import { runChapter } from "../steps/chapter.ts";
 import { runFoundation } from "../steps/foundation.ts";
@@ -30,7 +30,7 @@ export const stageOf = (name: StepName): Stage => (name.startsWith("review.") ? 
 
 /** All a step can do: read facts, ask the model, hand back a result. It cannot write facts; remember only fills the translation cache. */
 export interface StepContext {
-  q: Queries; job: JobRow; settings: Settings; skills: Skills; hash: (text: string) => string;
+  q: Queries; job: JobRow; settings: Settings; tuning: Tuning; skills: Skills; hash: (text: string) => string;
   submit<T, U = T>(name: StepName, round: number, ask: Submit<T, U>): Promise<U>;
   write(name: StepName, round: number, ask: Ask & { clean: (text: string) => string }): Promise<string>;
   local<T>(name: StepName, round: number, input: unknown, compute: () => T): Promise<T>;
@@ -95,7 +95,7 @@ export class JobRunner {
   }
 
   private context(job: JobRow, signal: AbortSignal): StepContext {
-    const { jobs, reads, skills } = this.o, settings = reads.settings();
+    const { jobs, reads } = this.o, settings = reads.settings(), { id: tuningId, value: tuning } = reads.activeTuning(), skills = tuneSkills(this.o.skills, tuning);
     const inFlight = new Set<Promise<unknown>>();
     /** Set by a rate limit or a login problem: side-by-side steps that have not sent yet must not send. */
     let stopped: ModelError | undefined;
@@ -127,7 +127,7 @@ export class JobRunner {
       const estimateMicro = backend.estimateMicro?.(request), money = estimateMicro === undefined ? {} : { money: { estimateMicro, jobMicro: Math.round(settings.api.jobCny * MICRO) } };
       // Calls in flight hold their worst case. Let them settle before deciding that this one does not fit.
       while (inFlight.size && !jobs.fitsJob(job.id, { estimate, limits, ...money })) { await Promise.race(inFlight); live(); }
-      const callId = jobs.openCall(job.id, stepId, { backend: backend.name, effort: choice.effort, purpose: name, requestHash, skillHash, contextHash: sha256(request.prompt), estimate, limits, ...money });
+      const callId = jobs.openCall(job.id, stepId, { backend: backend.name, effort: choice.effort, purpose: name, requestHash, skillHash, contextHash: sha256(request.prompt), estimate, limits, tuning: tuningId, ...money });
       const others = [...inFlight];
       try {
         const sent = backend.call({ ...request, signal }), settled = sent.then(() => {}, () => {}).finally(() => inFlight.delete(settled));
@@ -148,7 +148,7 @@ export class JobRunner {
     };
 
     return {
-      q: reads, job, settings, skills, hash: sha256,
+      q: reads, job, settings, tuning, skills, hash: sha256,
       submit: <T, U = T>(name: StepName, round: number, { schema, check, skillHash, finish, recover, ...ask }: Submit<T, U>) =>
         step(name, round, sha256(JSON.stringify([ask.system, ask.prompt, z.toJSONSchema(schema, { target: "draft-7" })])),
           async (stepId): Promise<U> => {

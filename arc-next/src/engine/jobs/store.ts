@@ -13,7 +13,7 @@ import type { Store } from "../store.ts";
 type Arg = string | number | null;
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 export interface Evidence { citations: Citation[]; issues: Issue[]; gaps: string[]; reviews: Review[] }
-export interface CallInfo { backend: string; effort: string; purpose: string; requestHash: string; skillHash: string; contextHash: string; estimate: number;
+export interface CallInfo { backend: string; effort: string; purpose: string; requestHash: string; skillHash: string; contextHash: string; estimate: number; tuning: number;
   limits: { call: number; job: number };
   /** Set for API backends: the worst-case price replaces the token limits. */
   money?: { estimateMicro: number; jobMicro: number } }
@@ -130,8 +130,8 @@ export class JobStore extends Queries {
       const refusal = money ? (this.fitsJob(jobId, c) ? null : `本任务的 API 已花 ${yuan(this.jobMicro(jobId))}，这次最多 ${yuan(money.estimateMicro)}，超过单章上限 ${yuan(money.jobMicro)}，没有发出`)
         : c.estimate > c.limits.call ? `这次调用最多 ${c.estimate} token，超过单次上限 ${c.limits.call}，没有发出`
         : spent + c.estimate > c.limits.job ? `本任务已用 ${spent}，这次最多 ${c.estimate}，超过单个任务上限 ${c.limits.job}，没有发出` : null;
-      const id = Number(this.run("INSERT INTO model_calls (step_id,backend,effort,purpose,request_hash,skill_hash,context_hash,status,estimate,charged,cost_micro,error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-        stepId, c.backend, c.effort, c.purpose, c.requestHash, c.skillHash, c.contextHash, refusal ? "refused" : "sent", c.estimate, refusal ? 0 : c.estimate, money ? (refusal ? 0 : money.estimateMicro) : null, refusal && `BUDGET: ${refusal}`).lastInsertRowid);
+      const id = Number(this.run("INSERT INTO model_calls (step_id,backend,effort,purpose,request_hash,skill_hash,context_hash,status,estimate,charged,cost_micro,tuning,error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        stepId, c.backend, c.effort, c.purpose, c.requestHash, c.skillHash, c.contextHash, refusal ? "refused" : "sent", c.estimate, refusal ? 0 : c.estimate, money ? (refusal ? 0 : money.estimateMicro) : null, c.tuning, refusal && `BUDGET: ${refusal}`).lastInsertRowid);
       return { id, refusal };
     });
     if (refusal) throw new ModelError("BUDGET", refusal);
