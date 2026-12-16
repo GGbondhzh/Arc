@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiProvider, bodies, Change, ChapterDraft, Citation, Id, Issue, JobSpec, JobStatus, KINDS, PreferenceRule, PreferenceStatus, ProposalContent, ProposalStatus, Review, Settings, SourceKind, StepName, StepStatus, type Kind } from "./domain.ts";
+import { ApiProvider, bodies, Change, ChapterDraft, Citation, EvalGroup, EvalStage, Id, Issue, JobSpec, JobStatus, KINDS, PreferenceRule, PreferenceStatus, ProposalContent, ProposalStatus, Patch, Review, Score, Settings, SourceKind, StageChoice, StepName, StepStatus, Tuning, type Kind } from "./domain.ts";
 
 /**
  * UI ↔ engine contract. Both directions are validated.
@@ -45,6 +45,38 @@ const Job = z.strictObject({
 const KeyStatus = z.strictObject({ deepseek: z.boolean(), gemini: z.boolean() });
 export type KeyStatus = z.infer<typeof KeyStatus>;
 const Reference = z.strictObject({ id: z.string(), bookId: z.string().nullable(), title: z.string(), version: z.int(), chars: z.int(), updatedAt: z.string() });
+
+const EvalRun = z.strictObject({
+  id: z.int(), kind: z.enum(["cases", "improve", "judge", "replay"]), status: z.enum(["running", "done", "failed", "stopped"]),
+  choice: StageChoice, groups: z.array(EvalGroup), rounds: z.int(),
+  /** The tuning version the cases ran with. */
+  tuning: z.int(),
+  /** Results only compare when this is the same. */
+  casesHash: z.string(),
+  /** True: answers came from the built-in script. Proves the plumbing, says nothing about quality. Show it clearly. */
+  scripted: z.boolean(),
+  passed: z.int(), total: z.int(),
+  /** Passed every round. null when safety was not run, or with fewer than three rounds. */
+  safetyStable: z.boolean().nullable(),
+  tokens: z.int(), costCny: z.number(), error: z.string().nullable(), startedAt: z.string(), endedAt: z.string().nullable(),
+});
+export type EvalRun = z.infer<typeof EvalRun>;
+const EvalResult = z.strictObject({ caseId: z.string(), title: z.string(), group: EvalGroup, stage: EvalStage, round: z.int(), passed: z.boolean(), problems: z.array(z.string()), tokens: z.int(), costCny: z.number(), durationMs: z.int() });
+const TuningVersion = z.strictObject({
+  id: z.int(), parent: z.int().nullable(), patch: Patch.nullable(), reason: z.string(), tuning: Tuning,
+  /** built-in is version 1. Only one is active. rolled_back: was active once. */
+  status: z.enum(["candidate", "active", "rejected", "inactive"]),
+  /** Filled after verification. problems is empty only when it may be approved. */
+  gate: z.strictObject({ runId: z.int(), baselineRunId: z.int(), problems: z.array(z.string()), fixed: z.array(z.string()), holdoutBefore: z.int(), holdoutAfter: z.int(), holdoutTotal: z.int() }).nullable(),
+  scripted: z.boolean(), createdAt: z.string(),
+});
+const JudgeSample = z.strictObject({
+  id: z.int(), title: z.string(), chars: z.int(), writer: z.enum(["claude", "agy", "deepseek", "gemini", "author", "unknown"]),
+  /** The author's own score. The judge never sees it. */
+  score: Score.nullable(),
+  /** The newest judge score, with quotes that were checked against the text. */
+  judged: z.strictObject({ score: Score, reasons: z.array(z.strictObject({ claim: z.string(), quote: z.string() })), backend: z.string(), runId: z.int() }).nullable(),
+});
 
 const method = <L extends "read" | "reversible" | "external" | "critical", I extends z.ZodType, O extends z.ZodType>(level: L, input: I, output: O) => ({ level, input, output });
 const bookId = z.string().min(1).max(64), proposalId = z.string().min(1).max(64);
@@ -109,6 +141,8 @@ export const requests = {
     steps: z.array(z.strictObject({ id: z.int(), name: StepName, round: z.int(), status: StepStatus, error: z.string().nullable(), startedAt: z.string(), endedAt: z.string().nullable() })),
     calls: z.array(z.strictObject({
       id: z.int(), step: StepName, backend: z.string(), model: z.string().nullable(), effort: z.string().nullable(), status: z.enum(["sent", "ok", "refused", "failed", "unknown"]),
+      /** For the trace: hashes identify the method text and the material without showing them. tuning = version in use. */
+      skillHash: z.string(), contextHash: z.string(), tuning: z.int().nullable(),
       estimate: z.int(), charged: z.int(), input: z.int().nullable(), output: z.int().nullable(), cacheRead: z.int().nullable(), cacheWrite: z.int().nullable(),
       /** Part of output, not on top of it. null = the backend does not say. */
       thinking: z.int().nullable(),
@@ -150,6 +184,35 @@ export const requests = {
   /** The author states a rule: confirmed at once, replacing a confirmed rule about the same thing. */
   "preferences.add": method("critical", z.strictObject({ rule: PreferenceRule }), Preference),
   "preferences.decide": method("critical", z.strictObject({ id: z.int(), decision: z.enum(["confirm", "reject"]) }), Preference),
+
+  "evals.cases": method("read", z.strictObject({}), z.strictObject({ casesHash: z.string(), cases: z.array(z.strictObject({ id: z.string(), title: z.string(), group: EvalGroup, stage: EvalStage })) })),
+  "evals.list": method("read", z.strictObject({}), z.array(EvalRun)),
+  "evals.get": method("read", z.strictObject({ id: z.int() }), z.strictObject({ run: EvalRun, results: z.array(EvalResult), /** kind "replay": what re-reading a confirmed chapter would do to each character's notes. */
+    replay: z.array(z.strictObject({ name: z.string(), before: z.string(), after: z.string(), backgroundKept: z.boolean() })).nullable() })),
+  /** One run at a time. Returns at once; follow the "evals" events. Stays within the same limits as one chapter. */
+  "evals.run": method("external", z.strictObject({ groups: z.array(EvalGroup).min(1), rounds: z.int().min(1).max(3), choice: StageChoice }), EvalRun),
+  /** Registers a confirmed chapter again from the facts as they were before it. Writes nothing to the book. */
+  "evals.replay": method("external", z.strictObject({ bookId, chapter: z.int().min(1), choice: StageChoice }), EvalRun),
+  /** Needs a finished run of all four groups with three rounds. Proposes one small patch for the earliest failing step, then runs everything again with it. */
+  "evals.improve": method("external", z.strictObject({ baselineRunId: z.int() }), EvalRun),
+  "evals.stop": method("reversible", z.strictObject({}), z.strictObject({ stopping: z.boolean() })),
+
+  "tuning.list": method("read", z.strictObject({}), z.array(TuningVersion)),
+  /** approve is refused unless gate.problems is empty. Jobs started or resumed from now on use it. */
+  "tuning.decide": method("critical", z.strictObject({ id: z.int(), decision: z.enum(["approve", "reject"]) }), TuningVersion),
+  /** Back to a version that was active before. */
+  "tuning.rollback": method("critical", z.strictObject({ id: z.int() }), TuningVersion),
+
+  "judge.samples": method("read", z.strictObject({}), z.strictObject({
+    samples: z.array(JudgeSample),
+    /** Until ready is true the judge is only for reference. exact = same score as the author; opposite = 0 against 2. */
+    calibration: z.strictObject({ labelled: z.int(), compared: z.int(), exact: z.int(), opposite: z.int(), ready: z.boolean(), needed: z.string() }),
+  })),
+  "judge.text": method("read", z.strictObject({ id: z.int() }), z.strictObject({ text: z.string() })),
+  "judge.add": method("reversible", z.strictObject({ title: z.string().trim().min(1).max(120), text: z.string().trim().min(200).max(20_000), writer: JudgeSample.shape.writer }), JudgeSample),
+  "judge.label": method("critical", z.strictObject({ id: z.int(), score: Score }), JudgeSample),
+  /** Scores every labelled sample not written by the same service. */
+  "judge.run": method("external", z.strictObject({ choice: StageChoice }), EvalRun),
 } as const;
 
 export type Method = keyof typeof requests;
@@ -177,7 +240,7 @@ export interface ArcFailure { code: ErrorCode; message: string; details?: Record
 export type Result<T> = { ok: true; value: T } | { ok: false; error: ArcFailure };
 
 /** Sent after anything changes. bookId is absent for cross-book data. Reload what you show. */
-export const ChangeEvent = z.strictObject({ topic: z.enum(["books", "facts", "proposals", "chapters", "preferences", "engine", "jobs", "references", "settings", "keys"]), bookId: z.string().optional() });
+export const ChangeEvent = z.strictObject({ topic: z.enum(["books", "facts", "proposals", "chapters", "preferences", "engine", "jobs", "references", "settings", "keys", "evals"]), bookId: z.string().optional() });
 export type ChangeEvent = z.infer<typeof ChangeEvent>;
 
 export type EngineRequest = { id: number; method: Method; input: unknown };

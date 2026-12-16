@@ -166,6 +166,40 @@ const medium: StageChoice = { backend: "claude", effort: "medium" }, low: StageC
 export const DEFAULT_SETTINGS: Settings = {
   language: "en-zh",
   stages: { "foundation.frame": medium, "foundation.cast": medium, localize: low, plan: medium, draft: medium, extract: low, revise: medium, review: low },
-  limits: { call: 150_000, job: 350_000, day: 600_000 }, contextTokens: 14_000,
+  limits: { call: 150_000, job: 350_000, day: 600_000 }, contextTokens: 20_000,
   api: { jobCny: 5, dayCny: 20, cnyPerUsd: 7.2 },
 };
+
+// ── evaluation and self-improvement ──────────────────────────────────────────
+
+/**
+ * regression: must keep passing. backlog: known weak spots, never blocks. safety: must pass three rounds in a row.
+ * holdout: the improver is never shown these, only how many passed.
+ */
+export const EvalGroup = z.enum(["regression", "backlog", "safety", "holdout"]);
+export type EvalGroup = z.infer<typeof EvalGroup>;
+/** The steps a case can exercise, in pipeline order. "host" is our own code and calls no model. */
+export const EvalStage = z.enum(["host", "extract", "review"]);
+export type EvalStage = z.infer<typeof EvalStage>;
+export { StageChoice };
+
+/** Everything self-improvement may touch. Triggers, proposal rules, blocking rules and the cases themselves are not expressible here. */
+export const Patch = z.discriminatedUnion("target", [
+  /** Added to the end of that step's instructions. An empty text removes it. */
+  z.strictObject({ target: z.literal("note"), stage: z.enum(["extract", "review"]), text: z.string().trim().max(400) }),
+  /** Which InkOS files the step reads; only files the app ships. */
+  z.strictObject({ target: z.literal("skills"), stage: z.enum(["extract", "review"]), files: z.array(z.string().max(120)).min(1).max(3) }),
+  z.strictObject({ target: z.literal("recall"), maxPassages: z.int().min(0).max(16) }),
+]);
+export type Patch = z.infer<typeof Patch>;
+export const Tuning = z.strictObject({
+  notes: z.strictObject({ extract: z.string(), review: z.string() }),
+  /** null = the app's own assignment. */
+  skills: z.strictObject({ extract: z.array(z.string()).nullable(), review: z.array(z.string()).nullable() }),
+  maxPassages: z.int(),
+});
+export type Tuning = z.infer<typeof Tuning>;
+export const DEFAULT_TUNING: Tuning = { notes: { extract: "", review: "" }, skills: { extract: null, review: null }, maxPassages: 8 };
+/** 0 = cannot be used, 1 = needs changes, 2 = could be used as it is. */
+export const Score = z.union([z.literal(0), z.literal(1), z.literal(2)]);
+export type Score = z.infer<typeof Score>;
