@@ -953,14 +953,14 @@ function App() {
                 <dd className="font-mono">{engineStatus.sqlite}</dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="opacity-65">累计额度</dt>
-                <dd className="font-mono">
+                <dt className="shrink-0 opacity-65">累计额度</dt>
+                <dd className="text-right font-mono">
                   {engineStatus.quota.used.toLocaleString()} / {engineStatus.quota.cap.toLocaleString()}
                 </dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="opacity-65">今日已用</dt>
-                <dd className="font-mono">
+                <dt className="shrink-0 opacity-65">今日已用</dt>
+                <dd className="text-right font-mono">
                   {engineStatus.quota.today.toLocaleString()} /{" "}
                   {(settings?.limits.day ?? 600_000).toLocaleString()}
                 </dd>
