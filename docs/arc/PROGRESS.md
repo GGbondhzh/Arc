@@ -11,6 +11,11 @@
 - 合并后：build / typecheck / test 通过（core 849、studio 311、cli 88），arc:eval 13/13，arc:demo 3 章通过。
 - 未完成：真实模型适配器；接入上游 runner / Studio API；Node 22 / pnpm 正式安装待用户决定。
 
+## 常驻规则：汇报末尾带套餐额度（用户 2026-12-16 21:47 要求）
+每次汇报（阶段完成、检查点、接力交接）末尾都写：五小时窗口剩余百分比和恢复时间、周额度剩余百分比。查不到的明说查不到，不估。Muse 据此调度两个 agent。后续新任务同样执行。
+- Claude 查法（不耗 token）：`claude -p "/usage" --output-format json --no-session-persistence`，输出的是“已用”，剩余 = 100% − 已用。
+- 最近一次（Claude，2026-12-16 21:48）：五小时窗口剩 43%，12-17 02:00 恢复；周额度剩 50%，12-19 22:00 恢复（上海时间）。
+
 ## 阶段 D（Studio API 接 Arc）检查点
 - [x] D1 core：`arc/inspect.ts`（listChapterJobs / previewTruthOpsDiff / checkRevertEligibility / draftWordCount）；`continueAfterAuthorDecision` + `NO_MODEL`（作者决策后无模型推进 job）；STALE / NOT_LATEST 错误补 details
 - [x] D2 studio：`packages/studio/src/api/arc-routes.ts` 端点 + 在 server.ts 注册（`registerArcRoutes`，`createStudioServer` 的 overrides 可注入 `arcModel`）；studio typecheck 通过（需要先 build core，因为 studio 读的是 core/dist）
