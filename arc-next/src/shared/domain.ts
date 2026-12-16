@@ -111,13 +111,39 @@ export type Citation = z.infer<typeof Citation>;
 export const Language = z.enum(["zh", "en-zh"]);
 export type Language = z.infer<typeof Language>;
 /** api is a reserved place: choosing it is refused until it is built. */
-export const BackendName = z.enum(["claude", "agy", "api"]);
+export const BackendName = z.enum(["claude", "agy", "deepseek-flash", "deepseek-v4-pro", "gemini-3.5-flash-lite", "gemini-3.8-flash"]);
 export type BackendName = z.infer<typeof BackendName>;
-export const Effort = z.enum(["low", "medium", "high"]);
+export const Effort = z.enum(["low", "medium", "high", "max"]);
+export type Effort = z.infer<typeof Effort>;
+/** Whose API key a backend needs. */
+export const ApiProvider = z.enum(["deepseek", "gemini"]);
+export type ApiProvider = z.infer<typeof ApiProvider>;
+export interface BackendInfo {
+  label: string;
+  /** plan: the CLI's subscription, counted in tokens. api: the author's own key, counted in yuan. The two are never added up. */
+  billing: "plan" | "api"; provider: ApiProvider | null;
+  /** Only these can be saved. A level the service would silently turn into another one is not offered. */
+  efforts: readonly [Effort, ...Effort[]];
+  /** Must be visible wherever the backend can be chosen. */
+  note: string | null;
+}
+const GEMINI_NOTE = "按免费层记 0 元。免费层会把你发送的内容用于改进 Google 的产品；如果你的 key 开通了付费，实际费用以 Google 后台为准。";
+const planEfforts = ["low", "medium", "high"] as const, deepseekEfforts = ["low", "high", "max"] as const;
+export const BACKENDS: Record<BackendName, BackendInfo> = {
+  claude: { label: "Claude（套餐）", billing: "plan", provider: null, efforts: planEfforts, note: null },
+  agy: { label: "agy（套餐）", billing: "plan", provider: null, efforts: planEfforts, note: null },
+  "deepseek-flash": { label: "DeepSeek Flash（API）", billing: "api", provider: "deepseek", efforts: deepseekEfforts, note: null },
+  "deepseek-v4-pro": { label: "DeepSeek V4 Pro（API）", billing: "api", provider: "deepseek", efforts: deepseekEfforts, note: null },
+  "gemini-3.5-flash-lite": { label: "Gemini 3.5 Flash-Lite（API）", billing: "api", provider: "gemini", efforts: planEfforts, note: GEMINI_NOTE },
+  "gemini-3.8-flash": { label: "Gemini 3.8 Flash（API）", billing: "api", provider: "gemini", efforts: planEfforts, note: GEMINI_NOTE },
+};
+/** What to select after the author switches backend: the same level if it exists there, otherwise the lowest. Never silently a dearer one. */
+export const effortFor = (backend: BackendName, effort: Effort): Effort => BACKENDS[backend].efforts.includes(effort) ? effort : BACKENDS[backend].efforts[0];
 /** Every stage that calls a model. review covers the four parallel reviewers; localize turns changed settings into English for en-zh. */
 export const STAGES = ["foundation.frame", "foundation.cast", "localize", "plan", "draft", "extract", "revise", "review"] as const;
 export type Stage = (typeof STAGES)[number];
-const StageChoice = z.strictObject({ backend: BackendName, effort: Effort });
+const StageChoice = z.strictObject({ backend: BackendName, effort: Effort })
+  .refine((c) => BACKENDS[c.backend].efforts.includes(c.effort), { error: "这个后端没有这个思考档位", path: ["effort"] });
 export type StageChoice = z.infer<typeof StageChoice>;
 
 export const Settings = z.strictObject({
@@ -128,9 +154,11 @@ export const Settings = z.strictObject({
     "foundation.frame": StageChoice, "foundation.cast": StageChoice, localize: StageChoice, plan: StageChoice,
     draft: StageChoice, extract: StageChoice, revise: StageChoice, review: StageChoice,
   }),
-  /** Worst-case tokens checked before every call; a call that does not fit is not sent. */
+  /** Plan backends only. Worst-case tokens checked before every call; a call that does not fit is not sent. */
   limits: z.strictObject({ call: z.int().min(5_000).max(400_000), job: z.int().min(10_000).max(1_000_000), day: z.int().min(10_000).max(2_000_000) }),
   contextTokens: z.int().min(2_000).max(60_000),
+  /** API backends only, in yuan. The worst-case price is checked before every call. job covers one chapter (or one foundation). 0 allows only calls that cost nothing. */
+  api: z.strictObject({ jobCny: z.number().min(0).max(1_000), dayCny: z.number().min(0).max(10_000), cnyPerUsd: z.number().min(1).max(20) }),
 });
 export type Settings = z.infer<typeof Settings>;
 const medium: StageChoice = { backend: "claude", effort: "medium" }, low: StageChoice = { backend: "claude", effort: "low" };
@@ -139,4 +167,5 @@ export const DEFAULT_SETTINGS: Settings = {
   language: "en-zh",
   stages: { "foundation.frame": medium, "foundation.cast": medium, localize: low, plan: medium, draft: medium, extract: low, revise: medium, review: low },
   limits: { call: 150_000, job: 350_000, day: 600_000 }, contextTokens: 14_000,
+  api: { jobCny: 5, dayCny: 20, cnyPerUsd: 7.2 },
 };

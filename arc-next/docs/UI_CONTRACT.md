@@ -90,7 +90,7 @@ R3 的验收要求全部在 App 内操作，所以建书、写章、继续/放�
 | `revise` | 修订 | claude / medium |
 | `review` | 四路核验 | claude / low |
 
-- 后端 `api` 显示为禁用项“API（未接入）”。引擎也会拒绝保存它。**界面不要出现密钥输入框**，等真正接入时再加。
+- （已作废：API 后端现已接入，见文末“API 后端界面”。）
 - **写作语言**：两个单选。`en-zh`“英文设定，直接写中文（默认）”，`zh`“全程中文”。说明文字：“只影响规划、写正文和修订。故事事实始终用中文保存，方便你审阅。改动从下一个任务起生效。”
 - 给一个“恢复默认”按钮，用 `DEFAULT_SETTINGS`。
 
@@ -104,3 +104,36 @@ R3 的验收要求全部在 App 内操作，所以建书、写章、继续/放�
 
 ## 4. 进度
 多了步骤 `localize` 和并行的四个 `review.*`。并行步骤可能同时处于 `running`，不要只看最后一步。`calls` 多了 `effort`。英文模式下 `plan` 的内容是英文，人名和章名是中文。
+
+# API 后端界面（agy）
+
+契约先行，引擎随后跟上。后端清单、显示名、可选档位和必须显示的说明都在 `src/shared/domain.ts` 的 `BACKENDS`，**不要在界面里另写一份**。默认分工没有变，“恢复默认”仍然全部回到 claude。
+
+## 1. 分阶段表
+- 后端下拉用 `Object.entries(BACKENDS)`，按 `billing` 分两组：“套餐”“API（按量付费）”。原来的禁用项 `api` 已删除。
+- 档位下拉用 `BACKENDS[backend].efforts`。DeepSeek 只有 low / high / max（它会把 medium 悄悄当成 high，所以不提供），Gemini 和套餐是 low / medium / high。切换后端时用 `effortFor(backend, effort)` 选新档位，它不会自动选更贵的。
+- `note` 不为空时，选中该后端的行下面直接显示（Gemini 免费层会把内容用于改进产品），不能只放在悬停提示里。
+- 选了 API 后端而 `keys.status` 里对应的 `provider` 是 false：该行提示“还没有填写 DeepSeek / Gemini 的 API key”。仍允许保存，但开始或继续任务会被引擎拒绝：`INVALID`，`details.missingKeys` 是缺的服务商，`message` 可直接显示。**不会自动改用套餐。**
+
+## 2. API key
+- DeepSeek、Gemini 各一行：状态“已保存在本机 / 未填写”，`<input type="password" autocomplete="off">`，“保存”“删除”。
+- `keys.set { provider, key }`、`keys.remove { provider }`、`keys.status {}` 都只返回 `{ deepseek: boolean, gemini: boolean }`。**没有读回 key 的接口**，界面也不要显示掩码或末四位。
+- 请求返回后立刻清空输入框（成功失败都清）。key 不进 localStorage、日志、错误提示，也不放进会保留的全局状态。
+- 说明文字：“用 macOS 钥匙串加密后存在这台电脑上，只在调用模型时取用。”macOS 可能弹窗询问是否允许访问钥匙串，这是正常的。
+- 保存失败返回 `KEY_STORE`，`message` 可直接显示。key 变化会广播 `{ topic: "keys" }`。
+- 保存只检查格式，不联网验证。key 无效时，第一次调用会报 `UNAVAILABLE`。
+
+## 3. 金额预算与用量
+- `Settings` 新增 `api: { jobCny, dayCny, cnyPerUsd }`：单章（或单次建书）上限、当天上限、汇率，默认 5 / 20 / 7.2。0 表示只允许不花钱的调用。**`settings.set` 必须带上 `api`**，否则 `INVALID`。
+- `limits` 只管套餐 token，`api` 只管 API 金额。界面上分两块，不要相加或互相折算。
+- `engine.status.apiSpend`：`todayCny`（对照 `api.dayCny`）、`totalCny`、`peak`（DeepSeek 现在是否按高峰价）。
+- 任务：`job.tokens` 现在只含套餐 token，API 花费看 `job.apiCny`。
+- `jobs.get.calls[]` 新增 `thinking`（思考 token，**已包含在 `output` 里**，不要再加一次）和 `costCny`（null = 套餐调用）。`cacheRead` 是缓存命中。状态为 `unknown` 时 `costCny` 是按最坏情况记的，标“按上限估计”。
+- 金额很小，请显示 4 位小数（如 ¥0.0312）。0 元的 Gemini 调用显示“¥0（免费层）”。
+- 金额超限的错误码也是 `BUDGET`，`message` 里写明了金额和上限。价格按调用时的汇率记账，之后改汇率不影响旧账。
+- 说明文字：“金额按官网定价估算，以服务商账单为准。”法定节假日 DeepSeek 按非高峰计价，Arc 不认识节假日，会按高峰价多估。
+
+## 4. 对 `UI_REQUESTS.md`（API 后端一节）的答复
+- 删除用 `keys.remove`，不是 `keys.clear`。三个方法都返回最新状态。`topic: "keys"` 已加。
+- 没填 key 时把选项设为禁用可以，但**已经选中的不能被清掉或自动换掉**，要保留并提示。
+- `settings.set` **不因缺 key 而拒绝**：否则作者删掉 key 之后，连改语言或上限都保存不了。缺 key 在开始/继续任务时拦截，此时还没有花任何额度。

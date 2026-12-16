@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { bodies, Change, ChapterDraft, Citation, Id, Issue, JobSpec, JobStatus, KINDS, PreferenceRule, PreferenceStatus, ProposalContent, ProposalStatus, Review, Settings, SourceKind, StepName, StepStatus, type Kind } from "./domain.ts";
+import { ApiProvider, bodies, Change, ChapterDraft, Citation, Id, Issue, JobSpec, JobStatus, KINDS, PreferenceRule, PreferenceStatus, ProposalContent, ProposalStatus, Review, Settings, SourceKind, StepName, StepStatus, type Kind } from "./domain.ts";
 
 /**
  * UI ↔ engine contract. Both directions are validated.
- * level: read | reversible (drafts, candidates, author's own text) | external (spends model quota) | critical (changes trusted facts or limits).
+ * level: read | reversible (drafts, candidates, author's own text) | external (spends model quota or money) | critical (changes trusted facts or limits).
  * A model step may read and draft a proposal; everything else needs the author.
  */
 const Kinds = z.enum(KINDS as [Kind, ...Kind[]]);
@@ -35,8 +35,15 @@ const Job = z.strictObject({
   /** True: a sent call has no known result. jobs.resume needs acknowledgeUnknown, because it may be billed twice. */
   outcomeUnknown: z.boolean(),
   proposalId: z.string().nullable(), proposalStatus: ProposalStatus.nullable(),
-  tokens: z.int(), createdAt: z.string(), updatedAt: z.string(),
+  /** Plan tokens only. */
+  tokens: z.int(),
+  /** API spending in yuan. Separate from tokens; never convert one into the other. */
+  apiCny: z.number(),
+  createdAt: z.string(), updatedAt: z.string(),
 });
+/** Whether a key is saved on this Mac. There is no way to read a key back, not even partly. */
+const KeyStatus = z.strictObject({ deepseek: z.boolean(), gemini: z.boolean() });
+export type KeyStatus = z.infer<typeof KeyStatus>;
 const Reference = z.strictObject({ id: z.string(), bookId: z.string().nullable(), title: z.string(), version: z.int(), chars: z.int(), updatedAt: z.string() });
 
 const method = <L extends "read" | "reversible" | "external" | "critical", I extends z.ZodType, O extends z.ZodType>(level: L, input: I, output: O) => ({ level, input, output });
@@ -47,7 +54,10 @@ export const requests = {
     schemaVersion: z.int(), sqlite: z.string(), node: z.string(), skills: z.int(), guardsActive: z.boolean(),
     /** Empty when the startup consistency check passed. */
     problems: z.array(z.string()),
+    /** Plan tokens. */
     quota: z.strictObject({ used: z.number(), cap: z.number(), today: z.number() }),
+    /** API money in yuan, from its own ledger. peak: DeepSeek's peak price applies right now. */
+    apiSpend: z.strictObject({ todayCny: z.number(), totalCny: z.number(), peak: z.boolean() }),
     /** True when answers come from the built-in script instead of a real model. Show this clearly. */
     scripted: z.boolean(),
   })),
@@ -100,6 +110,10 @@ export const requests = {
     calls: z.array(z.strictObject({
       id: z.int(), step: StepName, backend: z.string(), model: z.string().nullable(), effort: z.string().nullable(), status: z.enum(["sent", "ok", "refused", "failed", "unknown"]),
       estimate: z.int(), charged: z.int(), input: z.int().nullable(), output: z.int().nullable(), cacheRead: z.int().nullable(), cacheWrite: z.int().nullable(),
+      /** Part of output, not on top of it. null = the backend does not say. */
+      thinking: z.int().nullable(),
+      /** null = a plan backend. While "sent" or "unknown" it is the worst case; after "ok" the price of the reported usage. */
+      costCny: z.number().nullable(),
       durationMs: z.int().nullable(), error: z.string().nullable(), startedAt: z.string(),
     })),
     plan: z.unknown().nullable(),
@@ -127,6 +141,11 @@ export const requests = {
   "settings.get": method("read", z.strictObject({}), Settings),
   "settings.set": method("critical", Settings, Settings),
 
+  /** Answered by the main process. Keys are encrypted with the macOS keychain and never reach the database or the window again. */
+  "keys.status": method("read", z.strictObject({}), KeyStatus),
+  "keys.set": method("critical", z.strictObject({ provider: ApiProvider, key: z.string().trim().regex(/^[\x21-\x7e]{16,512}$/, "key 格式不对：应是一整串没有空格的英文字符") }), KeyStatus),
+  "keys.remove": method("critical", z.strictObject({ provider: ApiProvider }), KeyStatus),
+
   "preferences.list": method("read", z.strictObject({}), z.array(Preference)),
   /** The author states a rule: confirmed at once, replacing a confirmed rule about the same thing. */
   "preferences.add": method("critical", z.strictObject({ rule: PreferenceRule }), Preference),
@@ -150,6 +169,7 @@ export const ERROR_CODES = [
   "HUMAN_EDITED",     // undo blocked; details = { committed, current } chapter texts
   "NOT_LATEST",       // only the latest un-reverted commit can be undone (details.revision)
   "ENGINE_RESTARTED", // the engine stopped mid-request; reload. confirm and undo are safe to repeat
+  "KEY_STORE",        // the keychain refused to save or open a key; nothing was saved
   "INTERNAL",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -157,11 +177,13 @@ export interface ArcFailure { code: ErrorCode; message: string; details?: Record
 export type Result<T> = { ok: true; value: T } | { ok: false; error: ArcFailure };
 
 /** Sent after anything changes. bookId is absent for cross-book data. Reload what you show. */
-export const ChangeEvent = z.strictObject({ topic: z.enum(["books", "facts", "proposals", "chapters", "preferences", "engine", "jobs", "references", "settings"]), bookId: z.string().optional() });
+export const ChangeEvent = z.strictObject({ topic: z.enum(["books", "facts", "proposals", "chapters", "preferences", "engine", "jobs", "references", "settings", "keys"]), bookId: z.string().optional() });
 export type ChangeEvent = z.infer<typeof ChangeEvent>;
 
 export type EngineRequest = { id: number; method: Method; input: unknown };
-export type EngineMessage = { ready: true } | { event: ChangeEvent } | ({ id: number } & Result<unknown>);
+/** Main → engine. The engine is told which keys exist, and gets a key only as the answer to its own request, one call at a time. */
+export type KeyMessage = { keys: KeyStatus } | { keyReply: number; key: string | null; error?: string };
+export type EngineMessage = { ready: true } | { event: ChangeEvent } | { keyRequest: number; provider: ApiProvider } | ({ id: number } & Result<unknown>);
 
 /** window.arc: never throws for expected failures, so error codes survive the context bridge. */
 export interface ArcApi {
