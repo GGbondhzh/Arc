@@ -81,3 +81,8 @@
 - [x] Q3 图标 `apps/desktop/assets/icon.svg` → `icon.icns`（用 ArcLogo 几何做的占位图标，不是 Electron 默认图标，等 agy 素材再替换）；`scripts/package.mjs`：打包服务 + sharp darwin 预编译依赖 + @electron/packager（arm64，不用 asar）+ codesign ad-hoc + hdiutil 生成 dmg。产物：`release/Arc-darwin-arm64/Arc.app` 302M、`release/Arc-0.1.0-arm64.dmg` 144M，Signature=adhoc
 - [x] Q4 实机验收（见 `docs/arc/PACKAGING.md`）：用 open 启动后服务只监听 127.0.0.1，生成了演示书真数据，model/status 显示 claude CLI 可达；退出后剩余进程 0；截图 `docs/arc/screenshots/arc-app.png`；桌面副本可以运行；回归测试：core 151 / 872，studio 56 / 361，cli 24 / 88
 - 重新打包：合并 agy 横幅修复 b51856eb / 图标素材 bca20877（merge `1569d5c0`），横幅实测不再误报，退出后剩余进程 0；测试：core 872，studio 362，cli 88
+
+## 重写计划（只有文档，没有新代码）
+- [x] `docs/arc/REWRITE_PLAN.md`：保留 21 个内置 Skill 原文，只重写长篇核心，AGPL 不变；分 R0–R5
+- 原有的洁净室方案（agy，`e6618e49`）原文未改，改名为 `REWRITE_PLAN_CLEANROOM.md` 作备选
+- 等用户确认：许可证路线、伏笔截止语义、首版只做长篇。确认后从 R0 开始（可由 agy 接力）

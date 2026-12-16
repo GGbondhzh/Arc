@@ -1,134 +1,287 @@
-# Arc 独立重写计划（Clean-Room Rewrite Plan）
+# Arc 重写计划：保留内置 Skill，按原逻辑链重做长篇核心
 
-> **日期**：2026-12-16 ｜ **配套盘点**：`docs/arc/REWRITE_INVENTORY.md` ｜ **架构基线**：`docs/arc/ARCHITECTURE_MAPPING.md`
-> **定位**：评估并规划将 Arc 从「InkOS（AGPL-3.0）魔改分支」演进为「自主轻量、聚焦长篇叙事的独立重写版 Arc」。
+> 日期：2026-12-16。只是计划，没有写任何新代码。
+> 盘点基线：上游 InkOS `9a46f831`，Arc `arc/core@e6618e49`。事实来自读源码，附文件位置；标 **（估算）** 的是估计，标 **（待验证）** 的还没试过。
+> 路径默认相对 `packages/core/src/`。
+> 另有一份方案 `REWRITE_PLAN_CLEANROOM.md`（agy，洁净室、换许可证、改写 Skill）。两者的取舍见 §6.3。
 
----
+## 1. 结论
 
-## 1. 结论先行（可行性 + 推荐范围）
+**可行。推荐只重写长篇核心，不做全量重写。**
 
-### 1.1 可行性结论：**高度可行，投入产出比极高**
-- **核心已天然解耦**：现有 `packages/core/src/arc/`（约 15 个文件、~3,000 行）几乎零依赖上游 320+ 个 InkOS 文件；真正依赖上游的仅是 `llm/provider.ts` 传输层和 `studio` 壳子。
-- **大幅瘦身**：独立重写可砍掉上游 ~85% 的无关代码（短篇/剧本/分镜/互动影游/PlayDB/翻译/榜单雷达/Daemon），前端构建产物预计从 **2.65 MB 降至 < 400 KB**，单测与启动速度提升一个量级。
-- **产权与许可清晰**：在严格遵循洁净室（Clean-Room）原则、不拷贝 InkOS 上游源码与 Skill 原文的前提下，独立重写版可采用 MIT / Apache-2.0 自主开源，彻底消除 AGPL-3.0 传染顾虑（详见 §6）。
-
-### 1.2 推荐范围（MVP 严控边界）
-- **只做一件事**：**面向长篇连载的作者决策工作台**（真相文件拥有事实 · Agent 拥有推理 · 作者拥有最终决策）。
-- **MVP 必含**：
-  1. 结构化 `StoryTruth` 唯一事实源 + 跨书 `AuthorMemory` 偏好分离；
-  2. 双状态机（`ChapterJob` 8 态 × `Proposal` 7 态）+ 原子快照 + `ARC_HUMAN_EDITED` 人工编辑保护；
-  3. 确定性四维审计（人设/伏笔/时间线/文风 + 过期设定引用）+ 可选语义 Judge；
-  4. `ChapterTracer` + 单章 Token 预算硬熔断与显式续跑；
-  5. 13+ 用例一致性评测 + 回归集 + RSI 7 字段白名单晋级门；
-  6. 统一 `ArcCompleter` 模型端口（Direct API：OpenAI / Anthropic / Ollama + 套餐无头 CLI：`claude-cli` / `agy` + `ScriptedArcModel`）；
-  7. 最小 6 页 Liquid Glass Studio（含 SSE 实时推送 + 5s 断线轮询回退）+ Mac `.app` 启动器。
-- **坚决不进 MVP**：互动影游、开放世界 PlayDB、生图/封面、剧本/分镜、多语言翻译、市场雷达、无人值守 Daemon、通用自由聊天（后置 Phase 2）。
-
----
-
-## 2. 端到端逻辑链规格
-
-| 阶段 | 输入 | 输出 | 持久化状态变更 | 失败 / 中断恢复语义 | 当前原型对应文件 |
-|---|---|---|---|---|---|
-| **0. 初始化书目** | 书名、题材、初始设定/角色种子 | `book.json` + `story_truth.json` (`revision=0`) | 原子创建书目目录；拒绝覆盖已有真相（`ARC_TRUTH_EXISTS`） | 失败回滚/重试幂等 | `arc/truth.ts` (`initTruth`) |
-| **1. 大纲 (`outline`)** | `StoryTruth` + `AuthorMemory` + `searchSettings` 引用 + `promptSuffix` | `outline` 文本 + `TokenUsage` | `ChapterJob.stage="draft"`, `outline` 落盘，`ChapterTracer` 累加 token | 超预算置 `status="halted"` (`ARC_BUDGET_EXCEEDED`)；中断后从 `outline` 重跑 | `arc/chapter-job.ts`, `arc/citation.ts` |
-| **2. 草稿与抽取 (`draft`)** | `outline` + `StoryTruth` + 引用 | `ChapterProposal` (`status="draft"`, `baseRevision=truth.revision`, `text`, `ops`, `claims`, `citations`) | 写入 `proposals/<id>.json`；**绝不写章节与真相文件** | 两步法（正文+低温度抽取，抽取失败重试 1 次，仍失败标 `extractionError` 交审计阻断）；重入不重做 `outline` | `arc/llm-adapter.ts`, `arc/proposal.ts` |
-| **3. 四维审计 (`audit`)** | `ChapterProposal` + `StoryTruth` + `StyleRules` + `AuditConfig` + 可选 `SemanticReviewer` | `AuditReport` (`verdict`, `issues[]`, `evidence[]`) | 提案迁至 `audited` 并附报告；`ChapterTracer` 记审计次数 | 已有 `proposal.audit` 时续跑幂等跳过；`SemanticReviewer` 失败降级为 `minor`，不阻断确定性层 | `arc/audit.ts` |
-| **4. 自动修订 (`revise`)** | 上一版 `ChapterProposal` + 阻断 `AuditIssue[]` | 新草稿覆盖提案内容，`revisions + 1` | 提案退回 `draft`，清旧审计，重新进入 `audit`（默认最多 2 轮） | 超过 `maxRevisions` 仍有冲突则自动挂起转 `await_author` | `arc/chapter-job.ts`, `arc/proposal.ts` |
-| **5. 作者确认关卡 (`await_author`)** | `Proposal` + `AuditReport` + `truthDiffPreview` + 作者决策（确认/豁免/拒绝） | `confirmed`（含 `authorOverrides`）或 `rejected` | 仅 `actor="author"` 允许迁移；有阻断冲突且未豁免抛 `422 ARC_UNRESOLVED_CONFLICTS` | 进程重启后永久停驻 `await_author`，绝不自动落盘 | `arc/proposal.ts` (`authorDecide`) |
-| **6. 原子落盘 (`persist` → `done`)** | `confirmed` 提案 + 当前 `story_truth.json` | 落盘前快照 `snapshots/<id>.json` + `chapters/XXXX.md` + 新 `story_truth.json` (`revision+1`) | `persistTruth()` 从磁盘重读校验 `confirmed` + `baseRevision`；提案迁至 `committed`（记 `chapterHash`），Job 迁至 `done` | 崩溃恢复：若快照已存且真相已递增 1，幂等补写章节文件并完成记账；版本过期抛 `409 ARC_PROPOSAL_STALE` | `arc/proposal.ts` (`commit`), `arc/truth.ts` (`persistTruth`) |
-| **7. 撤销回滚 (`revert`)** | `committed` 提案 + 作者撤销请求 | 恢复快照中的 `story_truth.json` 与上一版章节文本 | 提案迁至 `reverted`，再次运行该章自动开启新一轮 `outline` | 磁盘章节 SHA-256 与 `chapterHash` 不一致 → **阻断撤销**（`409 ARC_HUMAN_EDITED`）；非最新提交抛 `409 ARC_REVERT_NOT_LATEST` | `arc/proposal.ts` (`revert`), `arc/inspect.ts` |
-
----
-
-## 3. 保留 / 重写 / 丢弃清单
-
-### 3.1 内置 Skill（22 个逐项决策，详见 `REWRITE_INVENTORY.md`）
-- **洁净重写保留（MVP，4 个）**：
-  - `arc-long-writing`（替代 `inkos-long-writing`：长篇场景构造、人物因果、信息释放与连载节奏）
-  - `arc-story-review`（替代 `inkos-story-review`：按题材/读者标准的证据型审稿）
-  - `arc-story-deslop`（替代 `inkos-story-deslop`：语义去 AI 味、保留作者声音）
-  - `arc` 总入口 Skill（替代根 `skills/SKILL.md`）
-- **后置至 Phase 2（6 个）**：`story-import`、`continuation-writing`、`fanfic-writing`、`spinoff-writing`、`imitation-writing`、`long-story-analysis`。
-- **永久丢弃（12 个）**：`long-market-research`、`short-writing`、`short-story-analysis`、`short-market-research`、`sales-package-review`、`script-writing`、`storyboard`、`interactive-film`、`play-world`、`play-illustration`、`story-cover`、`translation`。
-
-### 3.2 数据格式与存储
-- **保留并标准化（纯文件 JSON + Markdown，零数据库依赖）**：
-  - `<bookDir>/arc/truth/story_truth.json`（含 `schemaVersion: 1`、`revision`、5 类带版本号实体）
-  - `<bookDir>/arc/truth/snapshots/<proposalId>.json`
-  - `<bookDir>/arc/proposals/<proposalId>.json`
-  - `<bookDir>/arc/chapters/0001.md`
-  - `<bookDir>/arc/jobs/chapter-0001.json` & `traces/chapter-0001.json`
-  - `<projectRoot>/arc-author/preferences.json`（与单书事实物理隔离）
-  - `<projectRoot>/.arc-eval/{regression.json,runs/,rsi-state.json}`
-- **丢弃**：旧 InkOS 的 Markdown 双向投影（`current_state.md`/`pending_hooks.md` 正则回写）、SQLite `PlayDB`、互动影游图谱 JSON、会话历史文件（Phase 2 如需对话再设计）。
-
-### 3.3 Arc 治理层
-- **全量保留**：`truth.ts`、`author-memory.ts`、`citation.ts`、`tools.ts`、`proposal.ts`、`chapter-job.ts`、`audit.ts`、`trace.ts`、`inspect.ts`、`eval/{cases,consistency,rsi,store,llm-judge}.ts`、`llm-adapter.ts`、`cli-adapter.ts`（全部为自研 Arc 资产，无 InkOS 上游耦合）。
-
----
-
-## 4. 新架构设计
-
-### 4.1 Monorepo 模块划分
-```text
-arc/
-├── packages/
-│   ├── core/          # 零 UI 依赖的纯 TypeScript 领域引擎（truth/proposal/job/audit/trace/eval/rsi/models）
-│   ├── server/        # 轻量 Hono HTTP + SSE 服务（仅挂载 /api/v1/arc/* 与项目/书目 CRUD）
-│   ├── web/           # Vite + React 19 + Tailwind v4（Liquid Glass 功能层 + 最小 6 页）
-│   └── cli/           # `arc` CLI（arc init / demo / chapter / decide / eval / studio）
-└── apps/
-    └── mac-launcher/  # 轻量 macOS .app 外壳（内嵌 arc.icns，拉起本地 server + 打开窗口/浏览器）
-```
-
-### 4.2 统一模型后端抽象（`ArcCompleter`）
-不再依赖庞大的 `@mariozechner/pi-ai` + 30 家预设大杂烩，改为极简 `ArcCompleter` 端口（单函数 `(messages, opts) => Promise<ArcCompletionResult>`）：
-1. **Direct API Adapter**：标准 OpenAI Chat Completions + Anthropic Messages + 本地 Ollama（原生 `fetch`，支持自定义 `baseUrl`、`apiKey` 从 `.arc/secrets.json` 或环境变量读取，脱敏守卫强制过滤日志/错误体）。
-2. **Subscription CLI Adapter**：统一子进程封装 `claude-cli`（主）与 `agy` CLI（备选，见 `SUBSCRIPTION_BACKEND_NOTES.md`），均解析 JSON 输出并回填精确 `TokenUsage`，无 API Key 开箱可用。
-3. **Scripted Adapter**：`ScriptedArcModel`，用于 `arc demo`、CI 单元测试与离线演示。
-
-### 4.3 Studio 最小 6 页（砍掉 19 个无关页面）
-1. **作者工作台（`#/`）**：真相（5 类）、6 阶段管线（含熔断续跑）、审计结果（4 态空态）、确认提案（diff + 确认/豁免/拒绝/撤销 + `409 ARC_HUMAN_EDITED` 保护）、SSE 实时同步 + 5s 断线回退轮询、套餐模型就绪状态条。
-2. **章节阅读与人工编辑（`#/books/:id/chapters/:n`）**：正文精读与直接手改（保存后自动改变磁盘哈希，触发 `ARC_HUMAN_EDITED` 保护）。
-3. **结构化真相检视（`#/books/:id/truth`）**：按角色/设定/秘密/伏笔/时间线检视版本号与引用关系（只读或通过提案变更）。
-4. **评测与 RSI 晋级门（`#/arc-eval`）**：跑评测、历史记录、回归集、白名单调优试跑与作者确认应用、Judge 状态显式标注。
-5. **模型配置（`#/models`）**：在 Direct API（OpenAI/Anthropic/Ollama）与本地套餐 CLI（`claude-cli` / `agy`）间一键切换与连通性探测。
-6. **项目与作者偏好（`#/settings`）**：语言（中/英）、默认单章预算上限、跨书作者文风偏好（`AuthorMemory` 候选/确认/拒绝）。
-
-### 4.4 打包与分发
-- **开发 / CLI**：`pnpm build` 产出纯净 ESM（`node >= 22`），无原生 C++ 依赖（去掉 `sharp`、`sqlite`、`canvas` 等，安装耗时 < 5s）。
-- **macOS App**：沿用已验收的 `docs/arc/app-icon/arc.icns`（16px–1024px 全套），优先用轻量 `.app` 启动壳（或 Phase 2 评估 Tauri 2.0 封装），零 Electron 200MB 体积负担。
-
----
-
-## 5. 分阶段实施计划（含 Oracle 对照、估算与风险回滚）
-
-> **重要标注**：下表中的「代码量」与「额度消耗」均为**粗略工程估算值（Estimate）**，实际取决于模型响应长度与联调轮次；每阶段均拆分为可独立提交的检查点，支持跨模型额度接力。
-
-| 阶段 | 核心产出 | 验收标准 | Oracle 对照用法 | 代码量 / 额度粗估（估算） | 风险与回滚 |
-|---|---|---|---|---|---|
-| **Phase 0：脚手架与洁净室边界** | 新仓库 monorepo、TS/Vitest/Vite 配置、MIT/Apache-2.0 LICENSE、CI | `pnpm typecheck && pnpm test` 空跑绿灯 | 核对无任何 InkOS 上游文件拷贝 | ~400 行 / 低（~1 轮会话） | 风险极低；原 `~/Arc` 仓库完全不动作为基线 |
-| **Phase 1：Core 领域引擎迁移与洁净实现** | `packages/core`：truth/proposal/job/audit/trace/eval/rsi + 3 个重写版 Arc Skill + `ScriptedArcModel` | 全套核心单测通过、`arc demo` 3 章闭环通过、`arc eval` 13/13 通过 | **以现有 `~/Arc` 的 `arc-*.test.ts` 与 13 条一致性用例 + `demo-evidence-sample.jsonl` 为行为 Oracle**，断言新引擎在相同输入下产生完全一致的审计码、状态迁移与错误码 | ~3,500 行 / 中（估算 2–3 轮会话） | 风险：细微边界误差；缓解：逐模块跑 Oracle 回归对比 |
-| **Phase 2：双通道模型适配器** | `DirectApiCompleter`（OpenAI/Anthropic/Ollama）+ `ClaudeCliCompleter` + `AgyCliCompleter` + 脱敏守卫 | Mock 单测 100% 通过；无密钥稳返 `503`；脱敏断言通过；用户本地可选真实冒烟 | 对照现有 `arc-llm-adapter.test.ts` 与 `arc-judge-store.test.ts` 行为 | ~1,200 行 / 低–中（估算 1–2 轮会话） | 风险：不同服务商 JSON 稳定性；缓解：保留「正文+低温度抽取+1 次修复」两步法 |
-| **Phase 3：Hono Server + 最小 6 页 Liquid Glass Web** | `packages/server`（`/api/v1/arc/*` + SSE）+ `packages/web`（平移复用 `index.css`/`ArcLogo`/`Dashboard`/`ArcEvalPage`/`arc-*.ts`） | 前端打包 < 400 KB；全部 API + 前端单测通过；宽窄屏深浅色截图验收 | **以 `STUDIO_API_CONTRACT.md` 与 `arc-api.test.ts` / `arc-write-gate.flow.test.ts` 为契约 Oracle** | ~3,000 行（多为复用）/ 中（估算 2–3 轮会话） | 风险：UI 回归；缓解：保留现有 `arc-*.test.ts` 79 个单测直接迁移验证 |
-| **Phase 4：CLI 与 macOS `.app` 打包** | `arc` CLI 全命令 + `Arc.app`（内嵌 `arc.icns`）+ 端到端冒烟文档 | 双击 `Arc.app` 自动拉起服务并打开工作台，无密钥状态清晰不报错 | 对照现有 `cli/src/commands/arc.ts` 验收项 | ~600 行 / 低（估算 1 轮会话） | 风险：macOS Gatekeeper / PATH 环境；缓解：打包脚本显式探测 Node 与 CLI 路径 |
-
-**总估算**：核心有效代码约 **8,000–9,000 行**（相比当前 InkOS+Arc 混合仓库缩减约 **85%**），总周期可由单人 + AI 在 3–5 天内稳步交付；全程原 `~/Arc` 魔改仓库保持只读冻结，随时可回退使用，零业务中断风险。
-
----
-
-## 6. AGPL 合规边界与简历 / 面试讲法
-
-### 6.1 两种路线的 AGPL-3.0 合规红线
-| 路线 | 许可要求 | 操作红线 |
+| 方案 | 判断 | 理由 |
 |---|---|---|
-| **路线 1：继续当前 `~/Arc` 魔改分支** | **必须遵守 AGPL-3.0-only** | 保留根目录 `LICENSE`、上游 `Narcooo/inkos` 版权与仓库署名、UI 页脚与关于弹窗署名；任何公开发布或网络服务部署均须同步开放完整源码 |
-| **路线 2：Clean-Room 独立重写版 Arc** | 可选 **MIT / Apache-2.0** 自主开源 | **绝不拷贝** InkOS 上游任何 `.ts/.tsx/.css` 源码与 `packages/core/skills/inkos-*` 原文；仅复现公开的方法论规格与自己原创编写的 `arc/` 核心、UI 样式与契约；文档中可致谢 InkOS 提供的灵感启发 |
+| **A. 长篇核心重写（推荐）** | 做 | 上游长篇链路约 8,600 行（agents 约 3,900 + runner/state 约 4,700），边界清楚；Arc 已有约 2,700 行治理层可以直接当新核心 |
+| B. 全量重写 | 不做 | 上游 core + cli + studio 合计约 9 万行，大部分是短篇、影游、互动世界、翻译，和“作者确认的长篇写作”无关 |
+| C. 继续在魔改版上补 | 作为对照保留 | 两套真相文件并存的问题（§2.3）越补越重 |
 
-### 6.2 简历与面试诚实讲法
-- **当前阶段（魔改分支）**：
-  - 简历表述：「基于开源项目 InkOS（AGPL-3.0）二次开发 **Arc 长篇叙事 Agent 工作台**，独立设计并落地结构化真相唯一源、HITL 提案状态机与人工编辑撤销保护、四维确定性审计、单章 Token 预算硬熔断、13 例一致性评测与 RSI 零回归晋级门，以及遵循 Apple HIG Liquid Glass 的作者工作台 UI。」
-  - 面试追问贡献边界时：直接打开 `docs/arc/ARCHITECTURE_MAPPING.md` 与 `REWRITE_INVENTORY.md`，清晰区分「上游 InkOS 提供了多服务商 LLM 传输与 Studio 脚手架」与「我独立完成的核心治理层、评测/RSI 与工作台重塑」。
-- **若推进至独立重写版**：
-  - 简历表述：「主导 **Arc** 独立轻量版架构重写，将长篇叙事治理引擎与 6 页 Liquid Glass 工作台从多品类原型中完全解耦（代码量缩减 ~85%，前端包体 < 400 KB），统一抽象 API + 本地订阅 CLI 双模型后端，并以原分支 13 例一致性评测与核心流测试作为行为 Oracle 验证零退化。」
+推荐范围：**21 个 Skill 原文全部保留，首版启用 3 个，第二批启用 6 个，其余 12 个归档不加载。** 同仓新建包，沿用 AGPL-3.0-only，旧版保持可运行。
+
+**开工前需要你定三件事：**
+1. 许可证路线：本计划保留 Skill 原文，所以必须是 AGPL。想换成 MIT，就不能保留 Skill 原文。
+2. 伏笔截止章的含义：截止章当章没回收算不算问题？逾期后才回收要不要提示？（真实 Judge 5/13 的主要分歧就在这里。）建议：当章提示不阻断，过了截止章才阻断，逾期回收提示不阻断。
+3. 是否接受首版只支持长篇；短篇、剧本等继续用旧版。
+
+## 2. 盘点中最影响方案的四个事实
+
+### 2.1 上游的写章链里没有“审计不过就修订”
+`pipeline/runner.ts` 的 `_executeNextChapterLocked` 实际顺序是：规划 → 组装上下文 → 草稿 → **状态结算** → 审稿（只记录观察）→ 校验状态 → **直接落盘**。
+- 审稿意见不会触发改稿，也不拦落盘；审稿调用失败时记为 `review-unavailable`，照样落盘。
+- 写章中唯一的自动改稿是字数不达标。按意见修订是另一个独立操作 `reviseDraft`。
+
+所以“草稿→审计→修订→确认→落盘”是 **Arc 的链**，不是上游原样。重写时取上游的规划、上下文、结算，取 Arc 的审计、修订、确认。
+
+### 2.2 当前 Arc 管线完全没有用到内置 Skill
+`arc/` 目录没有引用任何 Skill 代码。而且 `arc/llm-adapter.ts` 的提示词只有真相摘要、设定引用和文风规则，**没有上一章正文，也没有章节摘要**。阶段 P 的真实冒烟只证明流程能跑通，不能说明长篇连贯性。这是重写最值得补的地方。
+
+### 2.3 现在有两套互不相通的真相
+| | 上游 | Arc |
+|---|---|---|
+| 位置 | `story/state/*.json` + Markdown 投影 | `arc/truth/story_truth.json` |
+| 内容 | 带有效期的事实三元组、伏笔（5 种状态、自由文本回收预期）、章节摘要 | 角色、设定、秘密、伏笔（有截止章）、时间线，逐实体版本号 |
+| 缺什么 | 谁知道什么秘密、持有什么物品、明确截止章 | 章节摘要、事实有效期、伏笔推进/延期/作废 |
+
+另外 `initTruth` 在生产代码里只有演示脚本调用：**目前没有办法给自己的新书初始化 Arc 真相**。
+
+### 2.4 上游 agent 依赖多轮工具调用，套餐 CLI 后端现在跑不了
+上游每一步都通过 Pi 的工具循环提交结果（`agents/base.ts` 的 `submitStructured`），结算最多 24 轮，审稿最多 16 轮。`arc/cli-adapter.ts` 调用 `claude` 时禁用了工具。因此：
+- 重写版要把多轮提交改成“一次提交完整 JSON + 宿主校验 + 最多修复 1 次”。
+- 套餐额度无法直接驱动上游原管线，**想用真实模型对比“上游 vs 重写版”，需要 API Key**；没有的话只能和当前 Arc 对比。
+
+## 3. 逻辑链规格
+
+### 3.1 上游现状（重写的行为参照）
+
+| 步骤 | 输入 | 输出 / 状态 | 失败与恢复 | 上游文件 |
+|---|---|---|---|---|
+| 0 建书 | 书名、题材、目标章数、创作简报 | `story_frame.md`、`volume_map.md`、`roles/`、`book_rules.md`、初始伏笔、第 0 章快照 | 先写临时目录再整体提交；大纲先存草稿；失败保留半成品，用 `reviseFoundation` 续建 | `agents/architect.ts`、`runner.ts`（建书与 `reviseFoundation`） |
+| 1 规划 | 用户指令、`current_focus`、`author_intent`、简报、选出的上下文、上一章正文 | 章节备忘 `{goal, body, threadRefs}`；存 `runtime/chapter-N.plan.json` | 没有新指令时复用已存计划，不再调用模型 | `agents/planner.ts`、`pipeline/persisted-governed-plan.ts` |
+| 2 组装上下文 | 备忘、真相、大纲、角色卡、摘要、伏笔、参考资料 | `ContextPackage`，每条含来源、理由、摘录、是否受保护；另存选择记录 | 放得下就全放，不调模型；放不下先语义选择，再压缩可压缩部分；受保护内容超预算直接报错 | `agents/composer.ts`、`utils/memory-retrieval.ts` |
+| 3 草稿 | 备忘、上下文、书规、文风、字数 | 标题 + 正文 | 正文先存候选稿，重试从候选稿继续；字数不符自动修一次 | `agents/writer.ts`、`pipeline/chapter-revision-candidate.ts` |
+| 4 状态结算 | 正文、结算前的状态快照 | 增量：事实增/失效、伏笔增/提及/解决/延期、章节摘要 | 纯函数归约；未知伏笔、章号倒退、跳章都报错 | `agents/writer.ts` 的 `settle`、`state/state-reducer.ts` |
+| 5 审稿 | 正文、上下文、上一章正文 | 带原文行号的观察 | 失败降级为一条观察，不阻断 | `agents/continuity.ts`、`pipeline/chapter-review.ts` |
+| 6 校验状态 | 新旧状态、正文 | 一致 / 需对账 | 重新结算 1 次；仍不一致则正文照存，标记 `pendingStateProjection`，**下一章被 `STATE_PROJECTION_GAP` 拦住** | `pipeline/chapter-truth-validation.ts`、`chapter-state-recovery.ts` |
+| 7 落盘 | 正文、状态、索引 | 章节、状态、投影、快照、索引一次提交 | 多文件事务日志，崩溃后可恢复 | `agents/writer.ts` 的 `saveChapter`、`utils/atomic-file-set.ts` |
+| 8 记忆回写 | 章节摘要、伏笔 | 检索索引按结构化状态重建 | 索引可随时删掉重建 | `utils/memory-retrieval.ts` |
+| 另：修订 | 指定章、意见 | 新正文，并重放后续状态 | 同样有候选稿 | `runner.ts` 的 `reviseDraft`、`pipeline/chapter-projection-replay.ts` |
+
+两个不必照搬的细节：
+- `volume_summaries.md` 会被读取和检索，但这次检索没有找到写入它的代码，“跨卷压缩记忆”很可能没有实际数据。
+- `inkos-long-writing` 写明结算时加载 `state-projection.md`，但结算调用关闭了 Skill 注入，这份参考反而在写作等步骤被整份带上。
+
+### 3.2 新链路（目标）
+
+`规划 → 上下文 → 草稿 → 字数检查 → 抽取（合并上游结算与 Arc 声明）→ 审计 ⇄ 修订（≤2）→ 等作者 → 落盘 → 完成`
+
+| 阶段 | 落盘的检查点 | 恢复规则 |
+|---|---|---|
+| plan | 章节备忘 | 指令和真相版本没变就复用 |
+| context | 上下文包 + 哈希 | 真相版本变了就重建 |
+| draft | 候选正文 | 先存再做后续步骤，重试不重写 |
+| extract | ops + 声明 + 摘要 | 失败只重做抽取，不重写正文 |
+| audit / revise | 报告、修订次数 | 已审过的不重复审；到上限转作者 |
+| await_author | 提案 | 一直停在这里，重启也不自动落盘 |
+| persist | 快照 + 事务日志 | 重入时补完或整体回退 |
+
+与上游的**有意差异**（写进 `DIVERGENCES.md`，不算回归）：未经确认不落盘；状态对不上时提案停住，而不是先存正文再标降级；审计阻断问题会触发修订。
+
+建书同样走提案：`简报 → 框架与分卷 → 角色/设定/秘密 → 书规与初始伏笔 → 作者确认 → 写入 r0`。
+
+## 4. 保留 / 重写 / 丢弃
+
+### 4.1 内置 Skill：全部原文保留
+
+共 21 个目录、41 个 Markdown，约 89 KB，另有根目录一个对外入口 `skills/SKILL.md`。做法：原样复制，记录来源提交和每个文件的 SHA-256，测试校验没被改动。要调整就写 Arc 自己的补充 Skill，不改原文。
+
+| Skill | 上游如何激活 | 依赖 | 安排 |
+|---|---|---|---|
+| `inkos-long-writing` | 长篇必需 | 4 个参考文件 | **首版**，规划/草稿/修订/建书 |
+| `inkos-story-review` | 长篇推荐，审稿与修订时加载 | 1 个参考文件 | **首版**，语义审稿 |
+| `inkos-story-deslop` | 代码里没有自动激活，靠对话点名 | 1 个参考文件 | **首版**，作者主动“去 AI 味”时用 |
+| `inkos-story-import` | 导入流程 | 提到 `import_chapters`、`ingest_material`、`manage_book_reference` | 第二批，需实现对应能力 |
+| `inkos-continuation-writing` | 续写类作品 | 导入产物 | 第二批 |
+| `inkos-fanfic-writing` | 同人类作品 | 外部正典 | 第二批 |
+| `inkos-spinoff-writing` | 番外类作品 | 母本真相（只读） | 第二批 |
+| `inkos-imitation-writing` | 仿写类作品、文风分析 | 写入作者偏好候选 | 第二批 |
+| `inkos-long-story-analysis` | 文风分析 | `ingest_material`、`manage_book_reference` | 第二批 |
+| `inkos-long-market-research` | 市场雷达 | 联网搜索 | 归档 |
+| `inkos-short-writing`、`inkos-sales-package-review` | 短篇流程 | 短篇管线 | 归档 |
+| `inkos-short-market-research`、`inkos-short-story-analysis` | 靠对话点名 | 搜索 / 素材 | 归档 |
+| `inkos-script-writing`、`inkos-storyboard` | 剧本 / 分镜必需 | 各自管线 | 归档 |
+| `inkos-interactive-film` | 影游必需 | 剧情图引擎 | 归档 |
+| `inkos-play-world`、`inkos-play-illustration` | 互动世界 / 插画 | SQLite、生图 | 归档 |
+| `inkos-story-cover` | 封面 | 生图服务 | 归档 |
+| `inkos-translation` | 翻译必需 | 翻译管线 | 归档 |
+
+归档 = 文件在、许可证在、不出现在可用列表里。没有对应能力却让模型看到它，只会诱导它调用不存在的工具。
+
+**加载器必须守住的契约**（`skills/external-loader.ts`、`agent/skill-tool.ts`）：
+- frontmatter 必须有 `name`（≤64 字符）和 `description`（≤1024 字符）；清单 ≤2 MB，单个参考 ≤512 KB；拒绝符号链接和越界路径。
+- 正文里写明的 `references/…`、`examples/…` 整份加载；没写明的按任务文本检索片段。
+- 同名时后加载的覆盖先加载的，用户和项目 Skill 可以替换内置。
+- 注入时保留那句边界说明：Skill 只是方法，不是作者意图、不是正典、不改变输出格式、不授予写权限。
+
+**唯一有意的改动**：参考文件按步骤分配，而不是每步全带。例如 `foundation-design` 只给建书，`state-projection` 给抽取，`reader-contract` 给规划、草稿和审稿。不改原文，同时省 token。
+
+**上下文格式依赖**：长篇 Skill 会提到“章节备忘”“活跃伏笔”“受治理的上下文”。新版保留 `ContextPackage` 的字段和 `goal / body / threadRefs`，Skill 原文就不用改。
+
+### 4.2 数据格式
+
+| 数据 | 处理 |
+|---|---|
+| Arc `story_truth.json`（v1） | 升级到 v2，自动迁移，保留原文件备份 |
+| Arc 提案、快照、trace、评测、偏好 | 沿用 |
+| 上游 `state/*.json` | 提供一次性导入，**生成待确认提案**。事实、摘要、伏笔可机械转换；“谁知道哪个秘密”“物品归属”“截止章”原数据里没有，由模型建议、作者确认 |
+| 上游 Markdown 真相 | 只作为导入来源；新版 Markdown 是只读投影，不反向解析 |
+| 上游作品清单、会话记录、`memory.db` | 不兼容；检索索引重建 |
+
+导入只读源目录，写到新目录，不原地改写旧书。
+
+### 4.3 Arc 治理层成为新核心
+
+| 模块 | 处理 |
+|---|---|
+| `truth` `proposal` `tools` `author-memory` `trace` `inspect` `eval/*` | 迁移，基本不动 |
+| `truth.ts` | 升 v2：加章节摘要、事实有效期、伏笔状态 |
+| `chapter-job.ts` | 改写：增加 plan / context / extract |
+| `llm-adapter.ts` | 拆成提示词、抽取、传输三块 |
+| `audit.ts` | 保留确定性检查，接入语义审稿；修正伏笔截止语义 |
+| 落盘 | 改用多文件事务，替代现在逐个文件写入再补账 |
+| 对上游的依赖 | 现有 4 个文件引用上游（传输、配置、作品清单、风险类型），隔离到一个适配层 |
+
+### 4.4 长尾功能
+
+| 功能 | 建议 |
+|---|---|
+| 对话页 | 首版不做；写作指令用工作台输入框 |
+| 章节导入 | 第二批 |
+| 导出 | 首版只做 Markdown / TXT，EPUB 第二批 |
+| 短篇、剧本、分镜、影游、互动世界、翻译、封面、市场雷达 | 不重写，需要时用旧版 |
+| TUI、守护进程定时写作、通知 | 不做；无人值守写作与“作者确认”冲突 |
+| AIGC 外部检测 | 不做，依赖第三方服务 |
+
+## 5. 新架构与阶段
+
+### 5.1 模块
+
+```text
+packages/
+  core/ studio/ cli/     旧版，冻结，作为对照
+  arc-engine/
+    domain/      truth v2、ops 归约、提案、审计（纯函数，不碰文件和模型）
+    store/       多文件事务、快照、迁移、上游导入
+    context/     候选收集、预算、选择、压缩
+    skills/      加载器、按步骤分配、来源清单
+    steps/       plan / draft / extract / review / revise / foundation
+    model/       StructuredCompleter：claude-cli、api、scripted
+    jobs/        章节与建书状态机、trace、预算
+    eval/        评测、Judge、RSI
+  arc-server/    Hono + SSE，沿用现有契约
+  arc-web/       最小工作台
+apps/desktop/    沿用 Electron，切换到新服务
+vendor/inkos-skills/   21 个 Skill 原文 + 哈希清单 + LICENSE
+```
+规则：`arc-engine` 不得引用旧 `core`；API Key 传输层首版可以包一层旧实现，限定在一个文件里，后续再替换。
+
+### 5.2 数据模型 v2 与状态机
+- **真相**：`revision`、`characters`、`settings`、`secrets`、`facts`（主语/谓语/宾语/生效章/失效章）、`hooks`（`open / progressing / deferred / resolved / superseded` + 可空 `dueByChapter`）、`timeline`、`summaries`。
+- **提案**：沿用 `draft → audited → awaiting_author → confirmed → committed → reverted / rejected`，增加上下文包哈希、使用的 Skill 及哈希、模型与后端，便于追溯。
+- **章节任务**：§3.2 的阶段；状态 `running / awaiting_author / halted / done / rejected`。
+
+### 5.3 模型后端
+统一接口：`submit(messages, schema) → { value, usage }`。
+
+| 后端 | 结构化输出 | 状态 |
+|---|---|---|
+| claude-cli（默认） | 本机 CLI 有 `--json-schema` 参数，**（待验证）**；不行就用现有的文本 JSON + 修复 1 次 | 现有方式已实跑 1 章 |
+| API Key | 单次工具调用或 JSON | 传输可复用，未用真实密钥测过 |
+| scripted | 脚本回放 | 已有 |
+
+长正文不放进 JSON：草稿走纯文本，抽取单独一次调用。agy CLI 后端等首版稳定后再评估。
+
+### 5.4 Studio 最小页面与打包
+1. **工作台**：管线、提案差异、确认/豁免/拒绝/撤销
+2. **新建书**：简报 → 看框架 → 确认（目前缺失）
+3. **章节**：阅读、手改、看审计证据
+4. **真相**：五类实体 + 摘要，修改走提案
+5. **评测与 RSI**
+6. **设置**：模型后端、预算、作者偏好
+
+打包沿用现有 Electron 流程。体积主要来自 Electron 本身，重写不会明显变小。新版先用独立的 App 名和数据目录，与旧版并存。
+
+### 5.5 阶段计划
+
+工时按本仓库实测校准：两段集中开发（01:06–02:29、10:38–11:30，共约 2 小时 15 分，两个 agent 并行）新增约 1.25 万行代码与测试（含锁文件）。下表全部是 **（估算）**，指 agent 实际工作时间，不含你的审阅和等额度恢复。
+
+| 阶段 | 产出 | 验收 | 新增/改写行数 | agent 时间 |
+|---|---|---|---|---|
+| **R0 定规格** | 三项决定、`DIVERGENCES.md`、Skill 入库与哈希、CLI `--json-schema` 试验 | 21 个 Skill 哈希一致；试验有实测结论 | 300–600 | 30–60 分 |
+| **R1 领域与存储** | 真相 v2、归约、事务、迁移、提案 | 移植测试全过；与上游归约器差分一致；每个写入点断电重启后数据完整 | 2,000–3,000 | 1–2 小时 |
+| **R2 Skill 与上下文** | 加载器、按步分配、上下文组装 | 加载器测试全过；固定输入下来源集合符合预期；受保护内容不丢 | 1,500–2,200 | 1–1.5 小时 |
+| **R3 章节链路** | 六个步骤、两个后端、状态机 | 脚本模型跑 3 章；每个阶段中断都能续跑；套餐实跑 3 章 | 2,000–3,000 | 1.5–2.5 小时 |
+| **R4 建书与页面** | 建书提案、服务、6 个页面 | 从空目录建一本**非演示**的书并写到第 3 章；现有 API 契约测试通过 | 2,000–3,000 | 1.5–2.5 小时 |
+| **R5 质量对照与切换** | 10 章对照、导入、打包 | 见 §5.7；App 启动/退出验证 | 500–1,000 | 1–2 小时 + 你审阅 2–4 小时 |
+
+合计约 8,000–13,000 行（含测试），agent 时间约 6.5–11.5 小时。每阶段独立提交，另一个模型可以接手。**在 R3 结束时做一次去留决定**，不满意就停，损失限于新包。
+
+**额度**：实测当前一章 3 次调用、14,128 token。新链路多了规划、Skill、上一章正文和语义审稿，估算每章 5–9 次调用、4–9 万 token。R3 + R5 约 25 章次，即 100–225 万 token。开发本身消耗的额度没有计量过，无法给出可信数字。
+
+### 5.6 上游测试怎么当 oracle
+
+上游 core 现有 151 个测试文件，其中 7 个是 Arc 的。不整体搬，按三类用：
+
+| 用法 | 测试 |
+|---|---|
+| **直接移植**：不涉及模型，改引用即可 | `state-reducer`、`runtime-state-store`、`state-projections`、`state-validator`、`atomic-file-set`、`external-skill-loader`、`skill-registry`、`length-metrics`、`local-search` |
+| **提取场景重写**：绑定上游类，但场景有价值 | `chapter-revision-recovery.flow`、`projection-replay.flow`、`longform-harness.flow`、`context-compaction.flow`、`foundation-revision.flow`、`persisted-governed-plan` |
+| **原样保留**：现有 `arc-*` 与 Studio API 测试 | 新包必须全过；行为改变须先写进 `DIVERGENCES.md` |
+
+再加一层**差分测试**：同一串状态增量同时喂给上游归约器和新归约器，比较事实、伏笔、摘要。不为迁就新实现改预期；确属有意差异的登记原因。
+
+测试只能证明行为一致，**不能证明小说写得更好**，所以 R5 需要真人对照。
+
+### 5.7 质量对照
+同一本书、同一份简报、同一模型，各写 10 章：当前 Arc vs 重写版；有 API Key 时再加上游原版。隐去来源，由你逐章选更好的一版并记录：前后矛盾数、遗忘伏笔数、要手改的段落数。
+切换条件（建议）：矛盾与遗忘不多于旧版，且你在 10 章里至少 6 章选新版。样本小，只用于决定是否切换，不写成指标。
+
+### 5.8 风险与回滚
+
+| 风险 | 应对 |
+|---|---|
+| 一次性提交 JSON 不如多轮工具稳定 | R0 先试；保留修复重试和“抽取失败即阻断” |
+| 抽取漏掉事实，后续越写越偏 | 抽取后与正文对账；作者确认时看真相差异 |
+| 语义审稿误报多，打扰作者 | 先校准 Judge；语义意见默认只提示，确定性检查才阻断 |
+| 上下文变长，套餐限流 | 按步分配参考文件；单章预算熔断 |
+| 重写拖长，旧版也没人管 | 每阶段可停；旧版只修阻断性问题 |
+| 旧书导入丢信息 | 只读导入，生成提案，原目录不动 |
+
+**回滚**：开工时给当前提交打标签，旧包与旧 App 不删。新版使用独立包、独立数据目录，删掉新包即可回到现状。切换后旧版至少保留到新版写完一本书。
+
+## 6. 许可证与贡献边界
+
+> 以下是工程上的保守判断，不是法律意见。若要对外发布闭源或 MIT 版本，请先咨询律师。
+
+### 6.1 按本计划执行
+- Skill 原文来自 InkOS（AGPL-3.0-only）。原文随产品分发，且实现参照了上游源码，**整个新版按 AGPL-3.0-only 发布**。
+- 保留 `LICENSE`、上游署名、来源提交号；标明哪些文件改过。
+- 把 `.app` 发给别人，要同时提供对应源码；作为网络服务开放给他人使用，也要提供源码。只在自己电脑上用，没有这项义务。
+
+### 6.2 简历怎么写
+可以写：
+> 基于开源项目 InkOS（AGPL-3.0）重构长篇写作 Agent 核心：设计带版本的故事真相、作者确认后才落盘的提案状态机、可续跑章节任务和四维确定性审计；保留上游内置 Skill 作为写作方法层，并以上游测试和差分测试验证行为。
+
+- 重写没做完之前，只能写“二次开发”，不能写“重构完成”。
+- Skill 方法论、原始写章链路、多模型传输是上游的；如实说明代码由 AI 编码代理协助完成，自己负责的是目标、取舍和验收。
+- 只报实测：1 章真实模型 85.2 秒 / 14,128 token；真实 Judge 5/13（1 次运行）。不写“质量提升 X%”。
+
+### 6.3 为什么不采用洁净室方案
+`REWRITE_PLAN_CLEANROOM.md` 的 MVP 边界、页面精简思路值得参考，但不适合这次目标：
+- 它要求改写或丢弃全部 Skill，与“保留内置 Skill”相反。
+- 它称可以换成 MIT / Apache-2.0，但执行者（包括两个模型）已经通读并改过上游源码，不满足“读规格的人与写代码的人隔离”的洁净室前提。
+- 它计划沿用的 `Dashboard.tsx`、`index.css` 是在上游文件上改出来的；`arc/` 也不是零耦合，有 4 个文件引用上游。
+- 85% 代码缩减、前端小于 400 KB 都是目标，没有实测。
+
+如果将来确实要换许可证，应另起项目，由没接触过上游源码的人或流程，只依据公开规格实现，并重新写全部 Skill。
+
+## 7. 下一步
+你确认 §1 的三件事后，从 R0 开始。R0 只有规格、Skill 入库和一个 CLI 试验，做完就能知道最大的技术风险（套餐后端的结构化输出）是否成立。
