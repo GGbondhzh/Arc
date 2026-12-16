@@ -1,6 +1,8 @@
 import type {
+  ApiProvider,
   BackendName,
   Dimension,
+  Effort,
   JobStatus,
   Kind,
   Language,
@@ -12,7 +14,7 @@ import type {
   StepName,
   StepStatus,
 } from "../../shared/domain.ts";
-import type { ArcFailure, Entity, ErrorCode, Output } from "../../shared/ipc.ts";
+import type { ArcFailure, Entity, ErrorCode, KeyStatus, Output } from "../../shared/ipc.ts";
 
 export type Book = Output<"books.list">[number];
 export type ProposalSummary = Output<"proposals.list">[number];
@@ -28,7 +30,22 @@ export type JobItem = Output<"jobs.list">[number];
 export type JobDetail = Output<"jobs.get">;
 export type ReferenceItem = Output<"references.list">[number];
 export type ReferenceDetail = Output<"references.get">;
-export type { BackendName, Dimension, Language, Review, Settings, Stage };
+export type { ApiProvider, BackendName, Dimension, Effort, KeyStatus, Language, Review, Settings, Stage };
+
+export const API_PROVIDER_LABEL: Record<ApiProvider, string> = {
+  deepseek: "DeepSeek",
+  gemini: "Gemini",
+};
+
+export function formatCny(
+  cny: number,
+  options?: { backend?: string; unknown?: boolean },
+): string {
+  const isGemini = options?.backend?.startsWith("gemini") ?? false;
+  if (cny === 0 && isGemini) return "¥0（免费层）";
+  const base = `¥${cny.toFixed(4)}`;
+  return options?.unknown ? `${base}（按上限估计）` : base;
+}
 
 export const KIND_LABEL: Record<Kind, string> = {
   character: "角色",
@@ -270,6 +287,8 @@ export function formatArcError(error: ArcFailure): FormattedError {
       return base("未找到对应记录");
     case "FORBIDDEN":
       return base("当前操作仅限作者执行");
+    case "KEY_STORE":
+      return base("macOS 钥匙串未能保存或读取密钥，本次未保存");
     case "INTERNAL":
       return base("引擎内部错误");
   }

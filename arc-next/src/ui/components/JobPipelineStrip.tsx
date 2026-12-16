@@ -5,6 +5,7 @@ import {
   LANGUAGE_LABEL,
   STEP_NAME_LABEL,
   STEP_STATUS_LABEL,
+  formatCny,
   type JobDetail,
   type JobItem,
 } from "../lib/arc-client.ts";
@@ -197,7 +198,9 @@ export function JobPipelineStrip({
                         {JOB_STATUS_LABEL[job.status]}
                       </span>
                       <span className="font-mono text-[10px] opacity-65">
-                        {job.tokens.toLocaleString()} tok
+                        {job.tokens > 0 ? `${job.tokens.toLocaleString()} tok` : ""}
+                        {job.tokens > 0 && job.apiCny > 0 ? " · " : ""}
+                        {job.apiCny > 0 ? formatCny(job.apiCny) : job.tokens === 0 ? "0" : ""}
                       </span>
                     </div>
                     <p className="mt-1.5 font-semibold">
@@ -230,7 +233,8 @@ export function JobPipelineStrip({
                       </span>
                       <span className="font-mono text-[11px] opacity-65">{activeJob.id}</span>
                       <span className="font-mono text-[11px] opacity-65">
-                        累计 {activeJob.tokens.toLocaleString()} token
+                        套餐 {activeJob.tokens.toLocaleString()} token
+                        {activeJob.apiCny > 0 ? ` · API ${formatCny(activeJob.apiCny)}` : ""}
                       </span>
                     </div>
                     {activeJob.error && (
@@ -345,7 +349,7 @@ export function JobPipelineStrip({
                                 <th className="px-3 py-1.5">步骤</th>
                                 <th className="px-3 py-1.5">后端 / 模型</th>
                                 <th className="px-3 py-1.5">状态</th>
-                                <th className="px-3 py-1.5">计费 / 预估</th>
+                                <th className="px-3 py-1.5">套餐 token / API 费用</th>
                                 <th className="px-3 py-1.5">耗时</th>
                               </tr>
                             </thead>
@@ -360,7 +364,25 @@ export function JobPipelineStrip({
                                   </td>
                                   <td className="px-3 py-1.5">{call.status}</td>
                                   <td className="px-3 py-1.5">
-                                    {call.charged.toLocaleString()} / {call.estimate.toLocaleString()} tok
+                                    {call.costCny !== null ? (
+                                      <span>
+                                        {formatCny(call.costCny, {
+                                          backend: call.backend,
+                                          unknown: call.status === "unknown",
+                                        })}
+                                        {call.output !== null && (
+                                          <span className="ml-1.5 opacity-65">
+                                            (出 {call.output.toLocaleString()}
+                                            {call.thinking !== null ? ` 含思考 ${call.thinking.toLocaleString()}` : ""}
+                                            {call.cacheRead ? ` · 缓存 ${call.cacheRead.toLocaleString()}` : ""})
+                                          </span>
+                                        )}
+                                      </span>
+                                    ) : (
+                                      <span>
+                                        {call.charged.toLocaleString()} / {call.estimate.toLocaleString()} tok
+                                      </span>
+                                    )}
                                   </td>
                                   <td className="px-3 py-1.5">
                                     {call.durationMs !== null ? `${(call.durationMs / 1000).toFixed(1)}s` : "—"}

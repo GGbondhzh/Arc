@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   DEFAULT_SETTINGS,
+  type ApiProvider,
   type Kind,
   type Language,
   type PreferenceRule,
@@ -27,7 +28,9 @@ import { ProposalPanel } from "./components/ProposalPanel.tsx";
 import { SettingsPanel } from "./components/SettingsPanel.tsx";
 import { TruthPanel } from "./components/TruthPanel.tsx";
 import {
+  API_PROVIDER_LABEL,
   formatArcError,
+  formatCny,
   type AffectedChapter,
   type Book,
   type ChapterDetail,
@@ -38,6 +41,7 @@ import {
   type FormattedError,
   type JobDetail,
   type JobItem,
+  type KeyStatus,
   type PreferenceItem,
   type ProposalDetail,
   type ProposalSummary,
@@ -94,6 +98,7 @@ function App() {
 
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [keyStatus, setKeyStatus] = useState<KeyStatus>({ deepseek: false, gemini: false });
   const [books, setBooks] = useState<Book[]>([]);
   const [activeBookId, setActiveBookId] = useState<string>("");
   const [newBookTitle, setNewBookTitle] = useState("");
@@ -163,6 +168,11 @@ function App() {
   const loadSettings = useCallback(async () => {
     const s = await callEngine("settings.get", {});
     if (s) setSettings(s);
+  }, [callEngine]);
+
+  const loadKeyStatus = useCallback(async () => {
+    const k = await callEngine("keys.status", {});
+    if (k) setKeyStatus(k);
   }, [callEngine]);
 
   const loadBooks = useCallback(async () => {
@@ -344,9 +354,10 @@ function App() {
   useEffect(() => {
     void loadEngineStatus();
     void loadSettings();
+    void loadKeyStatus();
     void loadBooks();
     void loadPreferences();
-  }, [loadEngineStatus, loadSettings, loadBooks, loadPreferences]);
+  }, [loadEngineStatus, loadSettings, loadKeyStatus, loadBooks, loadPreferences]);
 
   // Reload per-book views when active book changes
   useEffect(() => {
@@ -399,6 +410,7 @@ function App() {
     return bridge.onChange((event) => {
       if (event.topic === "engine") void loadEngineStatus();
       if (event.topic === "settings") void loadSettings();
+      if (event.topic === "keys") void loadKeyStatus();
       if (event.topic === "books") void loadBooks();
       if (event.topic === "preferences") void loadPreferences();
       if (activeBookId && (!event.bookId || event.bookId === activeBookId)) {
@@ -428,6 +440,7 @@ function App() {
     selectedChapterNum,
     loadEngineStatus,
     loadSettings,
+    loadKeyStatus,
     loadBooks,
     loadPreferences,
     loadFacts,
@@ -742,7 +755,31 @@ function App() {
     setFeedback({
       tone: "success",
       title: "运行设置已保存",
-      detail: `语言：${saved.language === "en-zh" ? "英文设定直出中文" : "中文直写"}；正文 ${saved.stages.draft.backend}/${saved.stages.draft.effort}，核验 ${saved.stages.review.backend}/${saved.stages.review.effort}。`,
+      detail: `语言：${saved.language === "en-zh" ? "英文设定直出中文" : "中文直写"}；正文 ${saved.stages.draft.backend}/${saved.stages.draft.effort}，核验 ${saved.stages.review.backend}/${saved.stages.review.effort}；API 上限 ¥${saved.api.jobCny}/章 · ¥${saved.api.dayCny}/天。`,
+    });
+    return true;
+  }
+
+  async function handleSaveKey(provider: ApiProvider, key: string): Promise<boolean> {
+    const status = await callEngine("keys.set", { provider, key });
+    if (!status) return false;
+    setKeyStatus(status);
+    setFeedback({
+      tone: "success",
+      title: `已保存 ${API_PROVIDER_LABEL[provider]} API Key`,
+      detail: "已通过 macOS 钥匙串加密保存在本机，界面不回显明文。",
+    });
+    return true;
+  }
+
+  async function handleRemoveKey(provider: ApiProvider): Promise<boolean> {
+    const status = await callEngine("keys.remove", { provider });
+    if (!status) return false;
+    setKeyStatus(status);
+    setFeedback({
+      tone: "success",
+      title: `已删除 ${API_PROVIDER_LABEL[provider]} API Key`,
+      detail: "已从本机钥匙串移除；已选该后端的阶段不会自动切回套餐。",
     });
     return true;
   }
@@ -963,6 +1000,12 @@ function App() {
                 <dd className="text-right font-mono">
                   {engineStatus.quota.today.toLocaleString()} /{" "}
                   {(settings?.limits.day ?? 600_000).toLocaleString()}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="shrink-0 opacity-65">API 今日</dt>
+                <dd className="text-right font-mono">
+                  {formatCny(engineStatus.apiSpend.todayCny)} / ¥{(settings?.api.dayCny ?? 20).toFixed(2)}
                 </dd>
               </div>
             </dl>
@@ -1229,8 +1272,11 @@ function App() {
               <SettingsPanel
                 engineStatus={engineStatus}
                 settings={settings}
+                keyStatus={keyStatus}
                 preferences={preferences}
                 onSaveSettings={handleSaveSettings}
+                onSaveKey={handleSaveKey}
+                onRemoveKey={handleRemoveKey}
                 onDecidePreference={handleDecidePreference}
                 onAddPreference={handleAddPreference}
               />

@@ -81,3 +81,21 @@
 - `Settings` 增加人民币金额上限（单章/单任务上限、当日上限，字段名与单位以 `src/shared/domain.ts` 为准）。
 - `engine.status` 与 `jobs.get.calls` / `jobs.list` 返回 API 费用（人民币）及独立 API 用量统计，与套餐 token 用量分开展示，绝不把套餐 token 折算成钱。
 - 金额超限拦截时通过 `job.error` 返回明确错误码与中文提示；假 Key / 鉴权失败返回脱敏后的中文错误提示（不含 Key 明文）。
+
+
+---
+
+# R4 评测与 RSI 界面侧契约对齐清单（agy → Claude）
+
+> 对应 `REWRITE_PLAN.md` v2 §2.8 与 R4 范围（五组用例、Judge 0/1/2 校准、一轮真实 RSI、补丁批准与回滚、评测与 Trace 页）。
+> 待 API 后端收尾进入 R4 时，以下契约落地到 `src/shared/ipc.ts` 后界面侧立即接入（零 mock 零占位）。
+
+## 1. 评测运行与五组用例（`eval.*`）
+- `eval.suites({})` / `eval.runs({ limit? })` / `eval.run({ suite, useJudge? })`：
+  - 五组用例：`regression`（回归集）、`todo`（待修集）、`safety`（安全集，要求连续 3 次全过）、`judge_calibration`（Judge 校准集）、`holdout`（留出集）；
+  - Judge 标注：未校准达标前显式标「仅作参考」，并标明 Judge 使用的独立模型（写作用 claude 时 Judge 用 agy / flash，避免自评）；Judge 出错不冒充通过。
+
+## 2. 受限自改进 RSI（`rsi.*`）
+- `rsi.list({})`：候选补丁列表（改动面、diff、对应失败用例、回归集/安全集/留出集评测结果、锁定面校验结果）；
+- `rsi.approve({ patchId })` / `rsi.reject({ patchId, reason })` / `rsi.rollback({ version })`：仅作者可批准生效与回滚配置版本指针。
+- `ChangeEvent.topic` 建议新增 `"eval" | "rsi"`。

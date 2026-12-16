@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, STAGES } from "../src/shared/domain.ts";
+import { BACKENDS, DEFAULT_SETTINGS, STAGES, effortFor } from "../src/shared/domain.ts";
 import { ERROR_CODES, type Entity } from "../src/shared/ipc.ts";
 import {
   DIMENSION_LABEL,
@@ -12,6 +12,7 @@ import {
   extractStaleCitations,
   formatArcError,
   formatBodyPreview,
+  formatCny,
   formatPreferenceRule,
 } from "../src/ui/lib/arc-client.ts";
 import { quotaPercent } from "../src/ui/components/SettingsPanel.tsx";
@@ -124,5 +125,15 @@ describe("R1 UI Contract Helpers (arc-client)", () => {
     expect(res.title).toContain("放行理由");
     expect(res.blockingIssues?.[0]?.code).toBe("HOOK_OVERDUE");
     expect(res.blockingIssues?.[0]?.fact).toBe("hook/old_map");
+  });
+
+  it("formats API yuan costs (4 decimals, Gemini free tier, unknown cap) and effortFor downgrade", () => {
+    expect(formatCny(0.0312)).toBe("¥0.0312");
+    expect(formatCny(0, { backend: "gemini-3.8-flash" })).toBe("¥0（免费层）");
+    expect(formatCny(0.125, { backend: "deepseek-flash", unknown: true })).toBe("¥0.1250（按上限估计）");
+    expect(effortFor("deepseek-flash", "medium")).toBe("low");
+    expect(effortFor("deepseek-flash", "high")).toBe("high");
+    expect(BACKENDS["deepseek-flash"].billing).toBe("api");
+    expect(BACKENDS["gemini-3.8-flash"].note).toContain("免费层");
   });
 });
