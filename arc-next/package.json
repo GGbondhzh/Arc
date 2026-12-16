@@ -19,6 +19,7 @@
     "dev": "electron-vite dev",
     "smoke": "node scripts/app-smoke.ts",
     "package": "electron-vite build && node scripts/package.mjs",
+    "dmg": "node scripts/dmg.mjs",
     "quota": "node scripts/quota.ts"
   },
   "dependencies": {
