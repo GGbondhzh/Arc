@@ -185,6 +185,12 @@ describe("hard conflicts", () => {
   });
 });
 
+it("keeps who a character is when a chapter updates how they are", async () => {
+  const e = make({ answer: changed("extract", (x: Extraction, r) => { const n = Number(/第 (\d) 章/.exec(r.prompt)![1]); x.ops.push({ op: "character.update", id: "linjin", addTraits: [], now: `第${n}章后左手受伤`, quote: "林烬推开了渡口的门" }); }) });
+  const book = await founded(e, 2), { notes } = e.store.entityMap(book).current.get("character/linjin")!.body as Body<"character">;
+  expect(notes).toBe("想保住父亲留下的渡口，不肯求人。\n【近况】第2章后左手受伤");
+});
+
 describe("stages and language", () => {
   it("sends every stage to its own backend and effort, and records which", async () => {
     const e = make(), seen: string[] = [];

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Id, type Body, type Change, type Kind } from "../../shared/domain.ts";
-import { keyOf, problemsWith, type EntityRow } from "../domain/changes.ts";
+import { keyOf, problemsWith, withNow, type EntityRow } from "../domain/changes.ts";
 
 const quote = z.string().min(4).max(300).describe("从正文逐字摘抄的连续原文，能证明这条变化");
 const s = (max: number) => z.string().trim().min(1).max(max);
@@ -9,7 +9,7 @@ const s = (max: number) => z.string().trim().min(1).max(max);
 export const Extraction = z.strictObject({
   ops: z.array(z.discriminatedUnion("op", [
     z.strictObject({ op: z.literal("character.new"), id: Id, name: s(80), traits: z.array(s(120)).max(8), notes: z.string().max(800), quote }),
-    z.strictObject({ op: z.literal("character.update"), id: Id, addTraits: z.array(s(120)).max(4), notes: s(800).describe("更新后的完整备注：处境、伤势、位置、关系"), quote }),
+    z.strictObject({ op: z.literal("character.update"), id: Id, addTraits: z.array(s(120)).max(4), now: s(600).describe("本章结束时的近况：处境、伤势、位置、关系变化。会整段替换上一次的近况，所以仍然有效的要写上；身世和背景由宿主保留，不用重复"), quote }),
     z.strictObject({ op: z.literal("knowledge.learn"), characterId: Id, secretId: Id, quote }),
     z.strictObject({ op: z.literal("secret.new"), id: Id, description: s(600), knownBy: z.array(Id), quote }),
     z.strictObject({ op: z.literal("item.new"), id: Id, name: s(80), holderId: Id.nullable(), quote }),
@@ -53,7 +53,7 @@ export function toChanges(x: Extraction, chapter: number, text: string, state: {
       case "character.new": if (fresh("character", o.id)) put("character", o.id, { name: o.name, traits: o.traits, notes: o.notes }, o.quote); break;
       case "character.update": {
         const old = get("character", o.id);
-        if (old) put("character", o.id, { ...old, traits: [...new Set([...old.traits, ...o.addTraits])].slice(-30), notes: o.notes }, o.quote); else missing("character", o.id);
+        if (old) put("character", o.id, { ...old, traits: [...new Set([...old.traits, ...o.addTraits])].slice(-30), notes: withNow(old.notes, o.now) }, o.quote); else missing("character", o.id);
         break;
       }
       case "knowledge.learn": learn(o.characterId, o.secretId, o.quote); break;

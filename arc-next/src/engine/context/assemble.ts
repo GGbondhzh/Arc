@@ -3,6 +3,7 @@ import type { Entity } from "../../shared/ipc.ts";
 import { estimateTokens } from "../models/ledger.ts";
 import type { Queries } from "../queries.ts";
 import { sha256 } from "../store.ts";
+import { noteParts } from "../domain/changes.ts";
 import { factText, glossary, lostNames } from "./localize.ts";
 import { fullText, fuse, passages } from "./search.ts";
 
@@ -56,7 +57,7 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
     add(core ? "全书设定" : range ? "当前分卷" : "其他设定", s, `设定「${s.body.title}」`, `「${s.body.title}」${tr(s.body.body)}`, core || !!range);
   }
   for (const c of characters) {
-    add("人物", c, `人物「${c.body.name}」`, `${c.id}「${c.body.name}」${tr(c.body.traits.join("、"))}${c.body.notes ? `${en ? ". " : "。"}${tr(c.body.notes)}` : ""}`, focus.has(c.id));
+    add("人物", c, `人物「${c.body.name}」`, `${c.id}「${c.body.name}」${tr(c.body.traits.join("、"))}${noteParts(c.body.notes).map((part, i) => (part ? `${en ? ". " : "。"}${i ? (en ? "Now: " : "近况：") : ""}${tr(part)}` : "")).join("")}`, focus.has(c.id));
   }
   const knowledge = of("knowledge");
   for (const s of of("secret")) {

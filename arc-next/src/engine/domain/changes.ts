@@ -64,3 +64,11 @@ export function problemsWith(current: ReadonlyMap<string, EntityRow>, versions: 
  */
 export const isOverdue = (hook: Body<"hook"> | undefined, chapter: number): boolean =>
   hook !== undefined && (hook.status === "open" || hook.status === "progressing") && hook.dueByChapter !== null && hook.dueByChapter < chapter;
+
+/**
+ * A character's notes are who they are, then how things stand now. Chapters replace only the second part:
+ * in the R3 trial a model rewriting the whole note erased a character's past twice in three chapters.
+ */
+const NOW = "\n【近况】";
+export const noteParts = (notes: string): [background: string, now: string] => { const at = notes.indexOf(NOW); return at < 0 ? [notes, ""] : [notes.slice(0, at), notes.slice(at + NOW.length)]; };
+export const withNow = (notes: string, now: string): string => `${noteParts(notes)[0]}${NOW}${now}`;

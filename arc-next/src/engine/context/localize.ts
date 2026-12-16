@@ -1,6 +1,7 @@
 import type { Body } from "../../shared/domain.ts";
 import type { Entity } from "../../shared/ipc.ts";
 import type { Queries } from "../queries.ts";
+import { noteParts } from "../domain/changes.ts";
 import { sha256 } from "../store.ts";
 
 /**
@@ -21,7 +22,7 @@ export function glossary(q: Queries, bookId: string): Term[] {
 
 const leaves = (e: Entity): string[] => {
   switch (e.kind) {
-    case "character": return [e.body.traits.join("、"), e.body.notes];
+    case "character": return [e.body.traits.join("、"), ...noteParts(e.body.notes)]; // apart, so an unchanged background is not translated again
     case "setting": return [e.body.body];
     case "secret": return [e.body.description];
     case "hook": return e.body.status === "resolved" || e.body.status === "superseded" ? [] : [e.body.description, e.body.note];
