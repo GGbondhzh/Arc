@@ -57,7 +57,9 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
     add(core ? "全书设定" : range ? "当前分卷" : "其他设定", s, `设定「${s.body.title}」`, `「${s.body.title}」${tr(s.body.body)}`, core || !!range);
   }
   for (const c of characters) {
-    add("人物", c, `人物「${c.body.name}」`, `${c.id}「${c.body.name}」${tr(c.body.traits.join("、"))}${noteParts(c.body.notes).map((part, i) => (part ? `${en ? ". " : "。"}${i ? (en ? "Now: " : "近况：") : ""}${tr(part)}` : "")).join("")}`, focus.has(c.id));
+    // Someone this chapter does not name is one line. Once the plan brings them in, the draft gets the whole entry.
+    const parts = focus.has(c.id) ? noteParts(c.body.notes) : [];
+    add("人物", c, `人物「${c.body.name}」${focus.has(c.id) ? "" : "（简况）"}`, `${c.id}「${c.body.name}」${tr(c.body.traits.join("、"))}${parts.map((part, i) => (part ? `${en ? ". " : "。"}${i ? (en ? "Now: " : "近况：") : ""}${tr(part)}` : "")).join("")}`, focus.has(c.id));
   }
   const knowledge = of("knowledge");
   for (const s of of("secret")) {
@@ -124,7 +126,8 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
     const largest = [...chosen].sort((a, b) => cost(b) - cost(a)).slice(0, 3).map((c) => `${c.label} ${cost(c)}`).join("，");
     throw new ContextError(`必须给模型看的内容约 ${tokens} token，超过上下文上限 ${r.budget}。请精简设定或调高上限。最大的几项：${largest}`);
   }
-  for (const c of ranked) {
+  // Facts before passages: a passage is long, and what it establishes is usually recorded as facts already.
+  for (const c of [...ranked.filter((c) => !c.searchedOnly), ...ranked.filter((c) => c.searchedOnly)]) {
     if (tokens + cost(c) <= r.budget) { chosen.push(c); tokens += cost(c); } else omitted.push(c.label);
   }
 
