@@ -1,4 +1,4 @@
-// node trials/run-claude.ts <schema|text|full|seq|par> <count>     Real calls: spends subscription quota.
+// node trials/run-claude.ts <schema|text|full|seq|par|repair> <count>     Real calls: spends subscription quota.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { createClaudeCli, type ModelCall } from "../src/engine/models/claude-cli.ts";
@@ -9,7 +9,7 @@ import { checkExtraction, checkReview, DIMENSIONS, EXTRACT_SYSTEM, Extraction, F
 
 const [arm = "", countText = "0"] = process.argv.slice(2);
 const count = Number(countText);
-if (!["schema", "text", "full", "seq", "par"].includes(arm) || !(count > 0)) throw new Error("usage: run-claude.ts <schema|text|full|seq|par> <count>");
+if (!["schema", "text", "full", "seq", "par", "repair"].includes(arm) || !(count > 0)) throw new Error("usage: run-claude.ts <schema|text|full|seq|par|repair> <count>");
 const ledger = new Ledger();
 const out = new URL("./results/claude.jsonl", import.meta.url);
 const cli = execFileSync("claude", ["--version"], { encoding: "utf8" }).trim();
@@ -37,11 +37,15 @@ async function task(name: string, body: () => Promise<object>) {
     if (STOP_ALL.has(code as never) || code === "INTERNAL") stop = code;
   }
 }
+/** A host rule the prompt never mentions, so the first answer fails and the repair path runs for real. */
+const withHiddenRule = (base: (v: Extraction) => string[]) => (v: Extraction) => [
+  ...base(v), ...(v.summary.events.startsWith("【第4章】") ? [] : ["summary.events 必须以“【第4章】”开头"]),
+];
 const extract = (i: number) => {
   const text = arm === "full" ? FULL : SCENE, name = `${arm}-${i}`;
   return task(name, async () => {
     const r = await submitJson(metered(name), { purpose: `r0-${arm}`, system: EXTRACT_SYSTEM, prompt: `第 4 章正文：\n${text}`, maxOutputTokens: 12_000 },
-      { schema: Extraction, mode: arm === "text" ? "text" : "schema", check: checkExtraction(text) });
+      { schema: Extraction, mode: arm === "text" ? "text" : "schema", check: arm === "repair" ? withHiddenRule(checkExtraction(text)) : checkExtraction(text) });
     return { attempts: r.attempts, tokens: r.tokens, problems: r.problems, ops: r.value.ops.length, uses: r.value.itemUses.length, reveals: r.value.reveals.length, ...(arm === "full" ? {} : { recall: sceneRecall(r.value) }) };
   });
 };
