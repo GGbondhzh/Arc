@@ -132,3 +132,9 @@
 - [x] agy：评测页、Judge 打分、Trace 页 `567a9990`
 - [ ] 作者给至少 10 个样本打分，Judge 才能校准
 - 报告 `docs/arc/R4_REPORT.md`。套餐账本 1,282,918 / 2,000,000 未动，API 已结算 ¥1.46
+
+## 重写 R5（打包与文档完成，10 章耐久测试待钥匙串授权 · 检查点见 `docs/arc/R5_CHECKPOINT.md`）
+- [x] dmg 打包与验收（`b491c94f`）：`~/Desktop/AI Agent 学习/Arc-Next-0.0.1-arm64.dmg`（135 MB，ad-hoc 签名），挂载启动 0 监听端口、干净退出 0 残留进程
+- [x] 演示脚本与三篇新版文档写入 `docs/arc/` 并同步至 `~/Desktop/AI Agent 学习/`（`*_新版.md`，不覆盖旧版）
+- [x] 双 Node 全量回归各 202/202、`typecheck`、`build` 通过
+- [ ] 连续 10 章耐久测试（`arc-next/trials/r5-endurance.ts` 已就绪，阻塞于 macOS `SecurityAgent` 钥匙串授权弹窗；点「始终允许」后可一键重跑并回填数据）
