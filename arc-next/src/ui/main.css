@@ -1,0 +1,3 @@
+@import "tailwindcss";
+:root { color-scheme: light dark; }
+body { margin: 0; background: light-dark(#faf9f6, #0b0d10); color: light-dark(#1b1b1a, #eceae4); font-family: -apple-system, "PingFang SC", sans-serif; }

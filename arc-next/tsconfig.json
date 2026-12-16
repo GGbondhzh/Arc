@@ -7,5 +7,5 @@
     "allowImportingTsExtensions": true, "noEmit": true, "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src", "tests", "scripts", "*.config.ts"]
+  "include": ["src", "tests", "scripts", "trials", "*.config.ts"]
 }
