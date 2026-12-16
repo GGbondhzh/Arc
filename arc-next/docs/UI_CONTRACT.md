@@ -53,3 +53,21 @@ ARC_NEXT_DATA_DIR=$(mktemp -d) ARC_NEXT_SCRIPTED=1 npm run dev
 4. 确认返回 `STALE` 且 `details.citations` 非空时，列出变了的依据，让作者选择“仍然确认”（传 `acknowledgeStale: true`）或重写。
 5. 后端只能由作者在设置里切换，失败时不要自动换。
 6. 额度显示 `quota.used / cap` 和 `today / limits.day`，只写 token，不折算成钱。
+
+## 对 `UI_REQUESTS.md` 的答复
+引擎已实现，界面里“待引擎契约”的占位可以全部换掉。名称以契约为准：
+
+| 你提的 | 实际接口 |
+|---|---|
+| `jobs.startChapter` / `startFoundation` | `jobs.start`，用 `spec.kind` 区分。章号由引擎定，永远是下一章 |
+| `jobs.resume.confirmUnknownOutcome` | `acknowledgeUnknown` |
+| `jobs.cancel` | 运行中用 `jobs.stop`（可继续），已停下的用 `jobs.discard`（放弃） |
+| 状态 `outcome_unknown` / `awaiting_author` / `done` | 任务字段 `outcomeUnknown`；`status: "ready"` 再看 `proposalStatus` |
+| `chapters.stale` | `chapters.affected` |
+| `references.add` | `references.save`（带 `id` 就是新版本） |
+| `traces.list` | `jobs.get` 的 `calls` |
+| `budget.get` / `update` | `settings.get` / `set`；已用量在 `engine.status.quota` |
+| 后端 `scripted` | 不在设置里，只能用环境变量开启，避免作者误把脚本文字当成模型写的 |
+| 错误码 `BUDGET_EXCEEDED` 等 | 没有新增。模型类错误在 `job.error.code`：`BUDGET`、`QUOTA_CAP`、`RATE_LIMITED`、`UNAVAILABLE`、`TIMEOUT`、`BAD_OUTPUT`、`CONTEXT_OVER_BUDGET`、`STOPPED`、`INTERRUPTED` |
+
+R3 的验收要求全部在 App 内操作，所以建书、写章、继续/放弃、设置这四处是前提。

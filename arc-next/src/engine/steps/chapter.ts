@@ -12,7 +12,7 @@ export const ChapterPlan = z.strictObject({
   scenes: z.array(z.strictObject({ place: s(60, "地点和时间"), characterIds: z.array(Id).min(1).describe("资料里已有的角色 id"), objective: s(200, "视角人物此刻要什么"), obstacle: s(200, "什么在阻拦"), turn: s(300, "场景里发生的转折和留下的后果") })).min(1).max(5),
   hooks: z.array(z.strictObject({ id: Id, action: z.enum(["advance", "resolve", "mention"]), how: s(200, "用什么具体事件") })).max(8),
   endState: s(300, "章末与章初相比，不可逆的变化"),
-  needs: z.array(s(20, "名称")).max(8).describe("写这一章必须查证、但资料里可能没有的名称；没有就留空"),
+  needs: z.array(s(12, "2–8 字的专有名称，如人名、地名、器物名；不要写成句子或问题")).max(8).describe("本章要当作既定事实来写、但资料里没有交代的人、地、物；没有就留空"),
   avoid: z.array(s(120, "本章不能发生或不能泄露的事")).max(6),
 });
 export type ChapterPlan = z.infer<typeof ChapterPlan>;
@@ -33,13 +33,16 @@ export async function runChapter(ctx: StepContext, spec: Extract<JobSpec, { kind
   // plan
   const before = assembleContext(q, { bookId, chapter: number, budget, query: spec.instruction });
   const known = q.entityMap(bookId).current;
+  // The plan decides the length: too many scenes cannot be written short, and revision alone will not fix it.
+  const maxScenes = Math.min(5, Math.max(2, Math.round(spec.targetChars / 900)));
   const plan = await ctx.submit("plan", 0, {
     system: `${AUTHOR}现在只做本章规划，不写正文。\n\n${skills.plan.text}`, skillHash: skills.plan.hash, maxOutputTokens: 5000, schema: ChapterPlan,
     check: (p) => [
+      ...(p.scenes.length > maxScenes ? [`${spec.targetChars} 字最多写 ${maxScenes} 个场景，现在是 ${p.scenes.length} 个；合并或留到下一章`] : []),
       ...[...new Set(p.scenes.flatMap((x) => x.characterIds))].filter((id) => !known.has(`character/${id}`)).map((id) => `角色 ${id} 不在资料里；新人物写进场景描述，不要放进 characterIds`),
       ...p.hooks.filter((h) => !known.has(`hook/${h.id}`)).map((h) => `伏笔 ${h.id} 不在资料里`),
     ],
-    prompt: `${head}\n\n${DATA}\n【资料】\n${before.text}\n\n请规划第 ${number} 章。\n- 场景数量要撑得起目标字数，每个场景都要有真实的转折。\n- 逾期或本章到期的伏笔优先处理；hooks 只能用资料里的 id。\n- 和上一章结尾自然相接。`,
+    prompt: `${head}\n\n${DATA}\n【资料】\n${before.text}\n\n请规划第 ${number} 章。\n- 最多 ${maxScenes} 个场景，合计只有 ${spec.targetChars} 字。内容宁少勿挤，写不下的留给下一章；每个场景都要有真实的转折。\n- 逾期或本章到期的伏笔优先处理；hooks 只能用资料里的 id。\n- 和上一章结尾自然相接。`,
   });
 
   // context: rebuilt around the plan, and stored so the author can see exactly what the draft was based on
@@ -60,7 +63,7 @@ export async function runChapter(ctx: StepContext, spec: Extract<JobSpec, { kind
   let text = await ctx.write("draft", 0, {
     system: `${AUTHOR}现在写正文。只输出正文，不写标题、说明或字数。\n\n${skills.draft.text}`, skillHash: skills.draft.hash,
     maxOutputTokens: Math.ceil(spec.targetChars * 2.2) + 3000, clean: cleanProse,
-    prompt: `${head}${preferences}${gaps}\n\n${DATA}\n【资料】\n${pack.text}\n\n【本章规划】\n${planText}\n\n请写第 ${number} 章正文，约 ${spec.targetChars} 字（允许 ${Math.round(spec.targetChars * 0.85)}–${Math.round(spec.targetChars * 1.2)}）。\n- 按规划的场景顺序写，用行动、对话和可感知的细节推进，不要写成梗概。\n- 角色只能知道他应该知道的事。\n- 不要提到“规划”“伏笔”“资料”这些词。`,
+    prompt: `${head}${preferences}${gaps}\n\n${DATA}\n【资料】\n${pack.text}\n\n【本章规划】\n${planText}\n\n请写第 ${number} 章正文，约 ${spec.targetChars} 字（允许 ${Math.round(spec.targetChars * 0.85)}–${Math.round(spec.targetChars * 1.2)}）。\n- 共 ${plan.scenes.length} 个场景，平均每个约 ${Math.round(spec.targetChars / plan.scenes.length)} 字；接近上限时收住，不要超。\n- 按规划的场景顺序写，用行动、对话和可感知的细节推进，不要写成梗概。\n- 角色只能知道他应该知道的事。\n- 不要提到“规划”“伏笔”“资料”这些词。`,
   });
 
   const rules = q.preferences().filter((p) => p.status === "confirmed").map((p) => p.rule);

@@ -69,11 +69,11 @@ export async function runFoundation(ctx: StepContext, spec: Extract<JobSpec, { k
   const pack = ctx.skills.foundation, system = `${ROLE}\n\n${pack.text}`;
   const author = `【作者的要求】\n${spec.premise}\n\n【篇幅】全书约 ${spec.chapters} 章`;
   const frame = await ctx.submit("foundation.frame", 0, {
-    system, skillHash: pack.hash, maxOutputTokens: 8000, schema: Frame, check: (v) => frameProblems(v, spec.chapters),
-    prompt: `${author}\n\n请设计全书框架、分卷和书规。\n- 作者没说明的地方由你提议，但不能与作者的要求矛盾。\n- 书规写能判断对错的硬约束（能力代价、世界限制、叙述视角等），不写“文笔要好”这类空话。\n- 分卷从第 1 章开始，首尾相接，最后一卷到第 ${spec.chapters} 章。`,
+    system, skillHash: pack.hash, maxOutputTokens: 14_000, schema: Frame, check: (v) => frameProblems(v, spec.chapters),
+    prompt: `${author}\n\n请设计全书框架、分卷和书规。\n- 作者没说明的地方由你提议，但不能与作者的要求矛盾。\n- settings 只写地点、组织、规则和物件；人物放到下一步，不要写成设定。\n- 书规写能判断对错的硬约束（能力代价、世界限制、叙述视角等），不写“文笔要好”这类空话。\n- 分卷从第 1 章开始，首尾相接，最后一卷到第 ${spec.chapters} 章。`,
   });
   const cast = await ctx.submit("foundation.cast", 0, {
-    system, skillHash: pack.hash, maxOutputTokens: 8000, schema: Cast, check: (v) => castProblems(v, spec.chapters),
+    system, skillHash: pack.hash, maxOutputTokens: 11_000, schema: Cast, check: (v) => castProblems(v, spec.chapters),
     prompt: `${author}\n\n【已定的框架】\n${JSON.stringify(frame)}\n\n请设计开篇需要的角色、秘密、关键物品和伏笔。\n- 每个角色都要有自己的动机和让步的底线，说话做事能彼此区分。\n- 秘密要写清谁已经知道；没列出的人就是不知道。\n- 伏笔只留少数几条撑得起全书的，并给出合理的回收期限。`,
   });
   const { versions } = ctx.q.entityMap(ctx.job.book_id);

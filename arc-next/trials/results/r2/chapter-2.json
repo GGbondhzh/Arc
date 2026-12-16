@@ -1,0 +1,1101 @@
+{
+ "job": {
+  "id": "j-cbac3797-c6ca-444c-9a31-c36d42ec30a4",
+  "bookId": "b-5239e8bc-568f-4fc3-a3a2-002330043427",
+  "kind": "chapter",
+  "chapter": 2,
+  "spec": {
+   "kind": "chapter",
+   "instruction": "",
+   "targetChars": 2500
+  },
+  "status": "ready",
+  "step": "propose",
+  "error": null,
+  "outcomeUnknown": false,
+  "proposalId": "p-a517b5b1-6f5a-4fc0-8f43-b1794b672a85",
+  "proposalStatus": "awaiting_author",
+  "tokens": 58244,
+  "createdAt": "2026-12-16T09:15:06.890Z",
+  "updatedAt": "2026-12-16T09:17:54.476Z"
+ },
+ "steps": [
+  {
+   "id": 13,
+   "name": "plan",
+   "round": 0,
+   "status": "failed",
+   "error": "BUDGET: 今天已用 602291，这次最多 92576，超过当天上限 600000，没有发出",
+   "startedAt": "2026-12-16T09:15:06.902Z",
+   "endedAt": "2026-12-16T09:15:06.916Z"
+  },
+  {
+   "id": 14,
+   "name": "plan",
+   "round": 0,
+   "status": "done",
+   "error": null,
+   "startedAt": "2026-12-16T09:15:15.422Z",
+   "endedAt": "2026-12-16T09:15:56.991Z"
+  },
+  {
+   "id": 15,
+   "name": "context",
+   "round": 0,
+   "status": "done",
+   "error": null,
+   "startedAt": "2026-12-16T09:15:56.996Z",
+   "endedAt": "2026-12-16T09:15:57.010Z"
+  },
+  {
+   "id": 16,
+   "name": "draft",
+   "round": 0,
+   "status": "done",
+   "error": null,
+   "startedAt": "2026-12-16T09:15:57.015Z",
+   "endedAt": "2026-12-16T09:17:08.943Z"
+  },
+  {
+   "id": 17,
+   "name": "extract",
+   "round": 0,
+   "status": "done",
+   "error": null,
+   "startedAt": "2026-12-16T09:17:08.950Z",
+   "endedAt": "2026-12-16T09:17:54.456Z"
+  },
+  {
+   "id": 18,
+   "name": "verify",
+   "round": 0,
+   "status": "done",
+   "error": null,
+   "startedAt": "2026-12-16T09:17:54.460Z",
+   "endedAt": "2026-12-16T09:17:54.464Z"
+  },
+  {
+   "id": 19,
+   "name": "propose",
+   "round": 0,
+   "status": "done",
+   "error": null,
+   "startedAt": "2026-12-16T09:17:54.476Z",
+   "endedAt": "2026-12-16T09:17:54.476Z"
+  }
+ ],
+ "calls": [
+  {
+   "id": 8,
+   "step": "plan",
+   "backend": "claude",
+   "model": null,
+   "status": "refused",
+   "estimate": 92576,
+   "charged": 0,
+   "input": null,
+   "output": null,
+   "cacheRead": null,
+   "cacheWrite": null,
+   "durationMs": null,
+   "error": "BUDGET: 今天已用 602291，这次最多 92576，超过当天上限 600000，没有发出",
+   "startedAt": "2026-12-16T09:15:06.907Z"
+  },
+  {
+   "id": 9,
+   "step": "plan",
+   "backend": "claude",
+   "model": "claude-opus-5-5",
+   "status": "ok",
+   "estimate": 92576,
+   "charged": 18767,
+   "input": 2,
+   "output": 3693,
+   "cacheRead": 0,
+   "cacheWrite": 15072,
+   "durationMs": 41041,
+   "error": null,
+   "startedAt": "2026-12-16T09:15:15.426Z"
+  },
+  {
+   "id": 10,
+   "step": "draft",
+   "backend": "claude",
+   "model": "claude-opus-5-5",
+   "status": "ok",
+   "estimate": 111408,
+   "charged": 21799,
+   "input": 2,
+   "output": 6226,
+   "cacheRead": 1636,
+   "cacheWrite": 13935,
+   "durationMs": 71346,
+   "error": null,
+   "startedAt": "2026-12-16T09:15:57.020Z"
+  },
+  {
+   "id": 11,
+   "step": "extract",
+   "backend": "claude",
+   "model": "claude-opus-5-5",
+   "status": "ok",
+   "estimate": 84868,
+   "charged": 17678,
+   "input": 2,
+   "output": 4993,
+   "cacheRead": 4490,
+   "cacheWrite": 8193,
+   "durationMs": 44869,
+   "error": null,
+   "startedAt": "2026-12-16T09:17:08.956Z"
+  }
+ ],
+ "plan": {
+  "title": "缺口的圆",
+  "goal": "阿迟要弄清师父为什么怕那两道绳痕，又为什么追问她合没合眼。读者在等两件事：罗婆到底瞒着什么；阿迟睡过一觉，还记不记得东栅的钟。本章给出一个实在的答案：钟不是头一回丢，师父暗中记了十五处。随之露出更难面对的一问：这些钟阿迟自己也不记得。",
+  "scenes": [
+   {
+    "place": "罗婆家中，当日午后到黄昏",
+    "characterIds": [
+     "achi",
+     "luopo"
+    ],
+    "objective": "阿迟想撑着不睡，守住东栅的钟这件事，等师父装不下去再问。",
+    "obstacle": "她已熬了一天一夜，手抖、听错话，滤药时打翻了半碗。隔壁婶子来传话，原定今夜请她守病人的主家另找了人，说怕她眼花。罗婆只骂她糟蹋药钱，不接钟的话。",
+    "turn": "阿迟怕睡过去就同旁人一样，先用指甲在灯座上刻下一道横梁、两笔斜线，随即撑不住伏在桌边睡着。黄昏惊醒，她先看灯座和更簿，再想那口钟的声音，仍是闷的，尾巴长。她没有忘，却说不出旁人为什么忘了。后果是今夜没有工钱，药也少了半碗。"
+   }
+  ],
+  "hooks": [
+   {
+    "id": "luopo-yuanye",
+    "action": "advance",
+    "how": "阿迟撞见罗婆夜里用左手摸出旧更簿，想补画一个缺口的圆；她翻到十五个这样的圆，每个都在月圆那日，旁注地名。罗婆不解释，只要她下月十五去睡。"
+   },
+   {
+    "id": "wangdiao-shenme",
+    "action": "advance",
+    "how": "阿迟照旧簿找到石灰桥的旧架，物证说明那里挂过钟，她却毫无印象，由此知道自己也在忘了的人里头。"
+   },
+   {
+    "id": "shei-quzhong",
+    "action": "advance",
+    "how": "石灰桥架上有发灰的旧绳痕，斜勒的走向与东栅的新痕一样，可见是同一种吊法，而且不止做过一回。取钟的人仍不知是谁。"
+   },
+   {
+    "id": "zuihou-yikou",
+    "action": "mention",
+    "how": "夜里阿迟躺着听各处钟声，凭声音逐口辨认，数到第八口便没有了。她只记下这个数，还不知道往后会一月少一口。"
+   }
+  ],
+  "endState": "阿迟从“只有我记得”变成“我也忘过”。她知道月圆夜丢钟已有十五回，东栅是第十六回，师父一直暗中记着。她在自己的更簿上画下第一个缺口的圆，接过了师父写不动的这本账。罗婆也知道簿子已被她看见，师徒间再不能装作无事。",
+  "needs": [
+   "石灰桥"
+  ],
+  "avoid": [
+   "不得说破沉钟与睡着便忘的规律；阿迟只能觉得师父问合眼、叫她去睡很蹊跷，不能下定论",
+   "不得提到闸潭、开闸、下菱、平安钟是谁敲的，也不得露出钟内壁有名字",
+   "不写旧更簿缺了大水那一年，阿迟只匆匆翻过近两年的几页，留待后文发现",
+   "罗婆不得恢复对东栅钟的记忆；她补画是凭阿迟说的绳痕推断，也不解释自己为何记簿",
+   "旧更簿仍归罗婆收着，阿迟不得带走；十五处地名除石灰桥外不逐一列出",
+   "阿迟不得凭空想起石灰桥的钟，也不得用梦境给线索；熬夜的手抖和听错要延续到章末"
+  ]
+ },
+ "context": {
+  "tokens": 13993,
+  "budget": 14000,
+  "included": [
+   {
+    "label": "设定「故事纲领」",
+    "protected": true
+   },
+   {
+    "label": "设定「书规」",
+    "protected": true
+   },
+   {
+    "label": "设定「第 1 卷 东栅无钟」",
+    "protected": true
+   },
+   {
+    "label": "人物「阿迟」",
+    "protected": true
+   },
+   {
+    "label": "人物「葛老四」",
+    "protected": true
+   },
+   {
+    "label": "人物「罗婆」",
+    "protected": true
+   },
+   {
+    "label": "秘密 achi-laili",
+    "protected": true
+   },
+   {
+    "label": "秘密 chenzhong-yiwang",
+    "protected": true
+   },
+   {
+    "label": "秘密 kaizha",
+    "protected": true
+   },
+   {
+    "label": "秘密 luopo-jibu",
+    "protected": true
+   },
+   {
+    "label": "秘密 pinganzhong-yeqiao",
+    "protected": true
+   },
+   {
+    "label": "秘密 shuisheng-chenzhong",
+    "protected": true
+   },
+   {
+    "label": "秘密 zhongnei-mingzi",
+    "protected": true
+   },
+   {
+    "label": "伏笔 chenzhong-nengfou-huan",
+    "protected": true
+   },
+   {
+    "label": "伏笔 luopo-yuanye",
+    "protected": true
+   },
+   {
+    "label": "伏笔 shei-quzhong",
+    "protected": true
+   },
+   {
+    "label": "伏笔 siqu-de-yinian",
+    "protected": true
+   },
+   {
+    "label": "伏笔 tongling-laili",
+    "protected": true
+   },
+   {
+    "label": "伏笔 wangdiao-shenme",
+    "protected": true
+   },
+   {
+    "label": "伏笔 zuihou-yikou",
+    "protected": true
+   },
+   {
+    "label": "物品「撕下的大水年更簿」",
+    "protected": true
+   },
+   {
+    "label": "物品「红布鞋」",
+    "protected": true
+   },
+   {
+    "label": "物品「罗婆的旧更簿」",
+    "protected": true
+   },
+   {
+    "label": "物品「旧铜铃」",
+    "protected": true
+   },
+   {
+    "label": "物品「阿迟的更簿」",
+    "protected": true
+   },
+   {
+    "label": "事件 ev-dongzha-wusheng",
+    "protected": true
+   },
+   {
+    "label": "事件 ev-kongjia-duizhi",
+    "protected": true
+   },
+   {
+    "label": "事件 ev-wen-luopo",
+    "protected": true
+   },
+   {
+    "label": "第 1 章摘要",
+    "protected": true
+   },
+   {
+    "label": "第 1 章「五更少一声」结尾",
+    "protected": true
+   },
+   {
+    "label": "设定「更簿」",
+    "protected": false
+   },
+   {
+    "label": "事实 fact-gengbu-dongzha",
+    "protected": false
+   },
+   {
+    "label": "设定「阿迟」",
+    "protected": false
+   },
+   {
+    "label": "设定「罗婆」",
+    "protected": false
+   },
+   {
+    "label": "事实 fact-dongzha-jiazi",
+    "protected": false
+   },
+   {
+    "label": "设定「二十四口钟」",
+    "protected": false
+   },
+   {
+    "label": "人物「田氏」",
+    "protected": false
+   },
+   {
+    "label": "设定「顾砚斋」",
+    "protected": false
+   },
+   {
+    "label": "设定「水生」",
+    "protected": false
+   },
+   {
+    "label": "人物「顾砚斋」",
+    "protected": false
+   },
+   {
+    "label": "事实 fact-dongzha-wuzhong",
+    "protected": false
+   },
+   {
+    "label": "人物「孟九」",
+    "protected": false
+   },
+   {
+    "label": "人物「程管事」",
+    "protected": false
+   },
+   {
+    "label": "设定「孟九」",
+    "protected": false
+   },
+   {
+    "label": "人物「水生」",
+    "protected": false
+   },
+   {
+    "label": "人物「许三娘」",
+    "protected": false
+   },
+   {
+    "label": "设定「闸潭与下菱」",
+    "protected": false
+   },
+   {
+    "label": "物品「东栅的钟」",
+    "protected": false
+   },
+   {
+    "label": "第 1 章「五更少一声」片段",
+    "protected": false
+   },
+   {
+    "label": "第 1 章「五更少一声」片段",
+    "protected": false
+   },
+   {
+    "label": "第 1 章「五更少一声」片段",
+    "protected": false
+   },
+   {
+    "label": "第 1 章「五更少一声」片段",
+    "protected": false
+   },
+   {
+    "label": "物品「有反写人名的残泥范」",
+    "protected": false
+   },
+   {
+    "label": "物品「小铜碗」",
+    "protected": false
+   }
+  ],
+  "omitted": [
+   "第 1 章「五更少一声」片段",
+   "设定「菱浦镇」",
+   "物品「闸房钥匙」"
+  ],
+  "gaps": [
+   "石灰桥"
+  ]
+ },
+ "evidence": {
+  "jobId": "j-cbac3797-c6ca-444c-9a31-c36d42ec30a4",
+  "issues": [],
+  "gaps": [
+   "石灰桥"
+  ],
+  "citations": [
+   {
+    "source": "entity",
+    "id": "setting/brief",
+    "version": 1,
+    "hash": "1146257c7e8a71e0d12262aa238c06ea13df5fd7c8c75482f64d8c91b8f822c1",
+    "label": "设定「故事纲领」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "setting/rules",
+    "version": 1,
+    "hash": "d2034c071debbeb42c71217e82e13abcc17cd77707f7bd63c2b3196501698f53",
+    "label": "设定「书规」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "setting/volume-1",
+    "version": 1,
+    "hash": "74f522b6208e862b078994d7c04d8ef2ff564729418b196ef75546488071db4e",
+    "label": "设定「第 1 卷 东栅无钟」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "character/achi",
+    "version": 2,
+    "hash": "d9e3df4dcd0269408bf33085ae154b0faf2b6e0621967c1c94c97faf0481f022",
+    "label": "人物「阿迟」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "character/gelaosi",
+    "version": 2,
+    "hash": "60dcfb6689b166216b15773b38e03b71633a906707ec96c6b63b830deec044ed",
+    "label": "人物「葛老四」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "character/luopo",
+    "version": 2,
+    "hash": "10daf1e2a8718345bed95232ae23c3afac6d06a595f832f8d1501532ebef39c4",
+    "label": "人物「罗婆」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "secret/achi-laili",
+    "version": 1,
+    "hash": "d86849b8de0eddbdbf42c579682b780ce948e2e0f79260542a8bfd48ba248618",
+    "label": "秘密 achi-laili",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "secret/chenzhong-yiwang",
+    "version": 1,
+    "hash": "745dfc2c67c49da0e9eb71865f2862ade7376991be2850499822616d31a69e42",
+    "label": "秘密 chenzhong-yiwang",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "secret/kaizha",
+    "version": 1,
+    "hash": "1e436827e503ef243f8eaa0fc3a01d4aeae5ff29f441bdeef764dcb11d86a8d9",
+    "label": "秘密 kaizha",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "secret/luopo-jibu",
+    "version": 1,
+    "hash": "b6e9217e75780fc4b6b3d2b91f114d5d25ce50a77cd35f4d9b736c3d4c5d213f",
+    "label": "秘密 luopo-jibu",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "secret/pinganzhong-yeqiao",
+    "version": 1,
+    "hash": "8d790979153d7e14861db55255bc7306e8bba67e55c960c12de735a1f7e3ddfb",
+    "label": "秘密 pinganzhong-yeqiao",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "secret/shuisheng-chenzhong",
+    "version": 1,
+    "hash": "fc4f184222a33c727f08857981c8b7c3a3abcd765b36da22ad335b236527713a",
+    "label": "秘密 shuisheng-chenzhong",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "secret/zhongnei-mingzi",
+    "version": 1,
+    "hash": "64d995ec3658e4e7506050f2216126f7a704ee21c6518824b249e033ba7b4f09",
+    "label": "秘密 zhongnei-mingzi",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "hook/chenzhong-nengfou-huan",
+    "version": 1,
+    "hash": "4b79a7d66815843bf9fee4319fc9d4841a785929a8135c3c17755be80dd07b1c",
+    "label": "伏笔 chenzhong-nengfou-huan",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "hook/luopo-yuanye",
+    "version": 2,
+    "hash": "ee2f50d59e7b7f7ec14d2e7c722ff130c2df209c56682f643ae24e4fddbf744d",
+    "label": "伏笔 luopo-yuanye",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "hook/shei-quzhong",
+    "version": 2,
+    "hash": "1f0e240a4601f5a7d625d819a8e8544f1acb6cd765974420894d59bab1ef3e93",
+    "label": "伏笔 shei-quzhong",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "hook/siqu-de-yinian",
+    "version": 1,
+    "hash": "e5a3cf563ec3cda1647e0bcb3a7a31168350daea3b8d7df7fa1782520a250229",
+    "label": "伏笔 siqu-de-yinian",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "hook/tongling-laili",
+    "version": 1,
+    "hash": "63169abea09ef602542391bb470a47a32fcc2dd9680eb99d7680cee71155d6dd",
+    "label": "伏笔 tongling-laili",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "hook/wangdiao-shenme",
+    "version": 2,
+    "hash": "f1a5380fc0eccfba81a88368c4773ba5a5e4736b44b6d410e32dd3fc30057e3d",
+    "label": "伏笔 wangdiao-shenme",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "hook/zuihou-yikou",
+    "version": 1,
+    "hash": "e4d55653b5b96760db18f1b7034f80c0a6f4215373634f2248b730f619505178",
+    "label": "伏笔 zuihou-yikou",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "item/dashui-gengbu",
+    "version": 1,
+    "hash": "863ee71c729b7b59fca31973fe55f3e319b9a72cc8d8c675e49cf59ef6f191fc",
+    "label": "物品「撕下的大水年更簿」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "item/hong-buxie",
+    "version": 1,
+    "hash": "93a6ee4e8c63757633e995eb4a0d3a189e3c7d97ce29abd9a093e99387cf39a1",
+    "label": "物品「红布鞋」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "item/jiu-gengbu",
+    "version": 1,
+    "hash": "449e060c61cb46e856d81c7426b4dd159facf79fe8a3d22f82cd3e44feb69fcf",
+    "label": "物品「罗婆的旧更簿」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "item/tongling",
+    "version": 1,
+    "hash": "3df8f87c3d4eeec75f07b4fd8c0aa414715ff259ccfc409901de861b178aa5d5",
+    "label": "物品「旧铜铃」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "item/xin-gengbu",
+    "version": 1,
+    "hash": "6d660f8caa0a8a082be7662d0c4cbcf4baedbf76ceb76af55e34b8b47a295421",
+    "label": "物品「阿迟的更簿」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "event/ev-dongzha-wusheng",
+    "version": 1,
+    "hash": "16106f2e57cd03a8ad1abe68a085f688372582b50ac847537ccfa970917a72c2",
+    "label": "事件 ev-dongzha-wusheng",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "event/ev-kongjia-duizhi",
+    "version": 1,
+    "hash": "f173509627c57894f08fbbf59a7bef3c0d6c066b91ba7639679c2b36a5a8b376",
+    "label": "事件 ev-kongjia-duizhi",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "event/ev-wen-luopo",
+    "version": 1,
+    "hash": "a553f7be517d38560e426fe94794c2ca83ecb6c7f1d2a7c1b01b2714106e8a5d",
+    "label": "事件 ev-wen-luopo",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "summary/ch-1",
+    "version": 1,
+    "hash": "52401cbd73e59beedb7ba0e41c69268f31e609cc805aa60e48e23e3bb2eeb826",
+    "label": "第 1 章摘要",
+    "stale": false
+   },
+   {
+    "source": "chapter",
+    "id": "1",
+    "version": 1,
+    "hash": "a0ae8a25f9547941f669eacbbe6fd09b0e0b4239454e5ca48c61f703b9cf469e",
+    "label": "第 1 章「五更少一声」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "setting/gengbu",
+    "version": 1,
+    "hash": "932dcd7253f4d321d4422aaaed98203be5583e8c36fbe30d99c41f8b00950732",
+    "label": "设定「更簿」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "fact/fact-gengbu-dongzha",
+    "version": 1,
+    "hash": "ac43f360d7024c514ea4f68b306d180b4cdc1d2939eedb3c30a4525e0e6277c5",
+    "label": "事实 fact-gengbu-dongzha",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "setting/achi",
+    "version": 1,
+    "hash": "f80d603996f9bd3f5ac9e287a3eb086374d3ce0f0271fe89d986f7fede57e78c",
+    "label": "设定「阿迟」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "setting/luopo",
+    "version": 1,
+    "hash": "a8713e9981797228475ee5d50d5209b923f208493d6a7f8b5224b8bd1ddd0cbe",
+    "label": "设定「罗婆」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "fact/fact-dongzha-jiazi",
+    "version": 1,
+    "hash": "3155bb54d49299272dc9064b9f5d7e31e626bc527ed898bff993b55642aab200",
+    "label": "事实 fact-dongzha-jiazi",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "setting/bells",
+    "version": 1,
+    "hash": "7aa83344246f6250397f7b00ee127f46aa19ba4671dbd5cb7f97aa909a175c3d",
+    "label": "设定「二十四口钟」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "character/tianshi",
+    "version": 1,
+    "hash": "064c3cfaf4fb85bdfdb9e36eff2d06ef86dbcaace0ce2b668d5875901faac241",
+    "label": "人物「田氏」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "setting/gu-yanzhai",
+    "version": 1,
+    "hash": "9e4f523745fedd6e1c7047d50f8803ae94cf9f2f3a997b5ce2a6ed631115745a",
+    "label": "设定「顾砚斋」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "setting/shuisheng",
+    "version": 1,
+    "hash": "c7b01ed44ae5639a18f4e499b62a1ac75b0b8e499b61f3502840b4433e564e7d",
+    "label": "设定「水生」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "character/gu-yanzhai",
+    "version": 1,
+    "hash": "e0796bcf5d4297276cdc598af2da2237fbe7e98913d64ce8afec0b90a12498d0",
+    "label": "人物「顾砚斋」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "fact/fact-dongzha-wuzhong",
+    "version": 1,
+    "hash": "f65d56da0b275c17e34c59e8c1eea5a01d7ea1737b38c9966ee4730cd7efd83b",
+    "label": "事实 fact-dongzha-wuzhong",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "character/mengjiu",
+    "version": 1,
+    "hash": "bda3d4dd78a363a69514119c786ace0a21c157df9f079407a2a515b65aafa103",
+    "label": "人物「孟九」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "character/chengguanshi",
+    "version": 1,
+    "hash": "c2b86976d42abf30b4156bf78ada022da7ee6eb3b87869e3441d8ce81864ca3a",
+    "label": "人物「程管事」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "setting/mengjiu",
+    "version": 1,
+    "hash": "1cbb9443395e8710b4a88968fc71282f7d5a46ca6f70892667b8be8e3eba8238",
+    "label": "设定「孟九」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "character/shuisheng",
+    "version": 1,
+    "hash": "94132d154bce25a80907e93ec0971a9ccb1deabe1d6fea0c914c65246b146d96",
+    "label": "人物「水生」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "character/xusanniang",
+    "version": 1,
+    "hash": "ec11bec81428fe23b9cf6a39ac1bbf8fcb6bf42df7bb452c61c8c5627f7e51e9",
+    "label": "人物「许三娘」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "setting/zhatan",
+    "version": 1,
+    "hash": "649add5bff3d8986deefc4bd2a29b250a01fa0c210c476ca8376d4608a61691e",
+    "label": "设定「闸潭与下菱」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "item/dongzha-zhong",
+    "version": 1,
+    "hash": "fb7d42964d2af8c559600d5dee4b55cc20c88b03d1c8f7d5969ad1e368811d77",
+    "label": "物品「东栅的钟」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "item/nifan",
+    "version": 1,
+    "hash": "1bd073a331b25f9a6d21271faf8996fe0062aa366b13e2b8dc6e89ec7d4e4aaf",
+    "label": "物品「有反写人名的残泥范」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "item/xiao-tongwan",
+    "version": 1,
+    "hash": "e89d472c94597bc2c1058608a6ca304d87ceec5a0fff529ac85c6c2789f027b5",
+    "label": "物品「小铜碗」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "setting/lingpu",
+    "version": 1,
+    "hash": "e34c01537fe4c2fc7afa50a8f3d9429a3bf9f9b5176701b2ee196795767fc9b0",
+    "label": "设定「菱浦镇」",
+    "stale": false
+   },
+   {
+    "source": "entity",
+    "id": "item/zhafang-yaoshi",
+    "version": 1,
+    "hash": "56840066bd2baee3f96b392ad4fd583380ec95cf0612e82dfe1528466d13ca6f",
+    "label": "物品「闸房钥匙」",
+    "stale": false
+   }
+  ]
+ },
+ "content": {
+  "title": "第 2 章 缺口的圆",
+  "changes": [
+   {
+    "kind": "character",
+    "id": "gebi-shenzi",
+    "expectVersion": 0,
+    "body": {
+     "name": "隔壁婶子",
+     "traits": [
+      "说为难的话时两手在围裙上反复擦",
+      "热心，常给罗婆师徒端粥"
+     ],
+     "notes": "罗婆家的隔壁邻居，帮着照看罗婆。替东家捎话，告诉阿迟今夜的活另找了人，并答应端粥过来。"
+    },
+    "quote": "隔壁婶子在门外叫她。她出去，婶子站在檐下，两只手在围裙上擦来擦去，擦了好几遍。"
+   },
+   {
+    "kind": "character",
+    "id": "achi",
+    "expectVersion": 2,
+    "body": {
+     "name": "阿迟",
+     "traits": [
+      "话少，答话先想一想，只说看见的",
+      "记性好，凭钟声和脚下石板认夜路",
+      "耐熬，靠数更、掐虎口、含生姜驱困",
+      "识字不多，记簿常用画和记号代字",
+      "不会武功，力气小，熬夜后手抖、听错"
+     ],
+     "notes": "记得东栅有钟，但葛老四、过路人和师父都说没有。丢钟的话已在街上传开，守夜的信誉受疑，原说请她的那家以怕她眼花为由另找了人，当夜没有工钱；灯油钱已并进药钱。熬过月圆夜后，次日下午在桌边睡着，醒来仍记得东栅的钟，不明白葛老四和师父为何会忘。手仍发抖，食指扎过木刺，指甲劈了一小块。看过罗婆旧更簿上十五个缺口的圆和地名，去石灰桥摸到铁环印、铜锈和两道旧绳痕，确认那里挂过钟，自己却毫无印象；十五处一处也不记得。已在自己的更簿上画下东栅的缺口圆和十六道短杠，贴身收着。罗婆要她下月十五天黑就睡、不许接活。现在家中照看罗婆。"
+    },
+    "quote": "十五处，她一处也不记得。"
+   },
+   {
+    "kind": "character",
+    "id": "luopo",
+    "expectVersion": 2,
+    "body": {
+     "name": "罗婆",
+     "traits": [
+      "嘴硬，关心人时专拣难听的说",
+      "吝啬灯油，一根灯芯剪三回",
+      "守夜四十年，听脚步能辨是谁",
+      "中风后右手废，说话含混，要紧处便闭口",
+      "认命，怕被阿迟恨甚于怕死"
+     ],
+     "notes": "病倒在家中床上，右手蜷着不能用，半边脸不能动，说话含糊，由阿迟和隔壁婶子照看。不记得东栅有钟，却在夜里用左手往旧更簿二月十五底下画圆，只画成一道弯，被阿迟撞见。阿迟已看到簿上十五个缺口的圆，她不肯解释，只比划了绳痕。她要阿迟下月十五天黑就睡、不许接活、不许醒着，被问为什么时面墙无声地哭。阿迟拿石灰桥的铜锈给她看，她没有否认，移开了眼睛，又叮嘱阿迟把簿子收好，别叫人看见。旧更簿仍压在她身下的席子底下。"
+    },
+    "quote": "罗婆把簿子塞回席子底下，整个人压上去，脸朝着墙。这一回她没有装睡，肩膀一抽一抽的，没有声音。"
+   },
+   {
+    "kind": "item",
+    "id": "ke-hen-dengzhan",
+    "expectVersion": 0,
+    "body": {
+     "name": "底座刻有记号的陶灯盏（一道横、两笔斜）",
+     "holderId": "achi"
+    },
+    "quote": "她在底边刻了一道横的，又在横的上头刻了两笔斜的。"
+   },
+   {
+    "kind": "hook",
+    "id": "luopo-yuanye",
+    "expectVersion": 2,
+    "body": {
+     "description": "罗婆从不许阿迟在月圆夜出门，自己的旧簿却画着十五个缺口的圆。她早知道什么，为什么不说？追到底，是大水之夜谁敲了平安钟。",
+     "status": "progressing",
+     "plantedChapter": 0,
+     "dueByChapter": 37,
+     "note": "第 2 章：阿迟撞见罗婆夜里往旧更簿上补画圆，看到每月十五一个缺口的圆、旁注地名，共十五处。罗婆不肯解释，只命她下月十五天黑就睡、不许醒着，说完面墙而哭。"
+    },
+    "quote": "“睡。”罗婆一个字一个字地咬，“天黑……就睡。不许接活，不许……醒着。”"
+   },
+   {
+    "kind": "hook",
+    "id": "wangdiao-shenme",
+    "expectVersion": 2,
+    "body": {
+     "description": "镇人忘掉的不只是钟。葛老四认不得屋里的红布鞋，许三娘说不清箱底的旧衫是谁的。每口钟带走的究竟是什么？答案在钟的内壁和孟九的泥范上。",
+     "status": "progressing",
+     "plantedChapter": 0,
+     "dueByChapter": 24,
+     "note": "第 2 章：被忘掉的不止东栅一口钟。石灰桥也挂过多年的钟，镇人只当是晾咸菜的架子；阿迟发现自己同样忘了，簿上十五处一处也不记得。"
+    },
+    "quote": "这里挂过钟，挂了好些年。师父带她走夜路，她必定听过，说不定也曾凭那一声数过脚下的石板。"
+   },
+   {
+    "kind": "hook",
+    "id": "shei-quzhong",
+    "expectVersion": 2,
+    "body": {
+     "description": "东栅的钟架还在，绳痕是新的，钟却没了。是谁在月圆夜取走了钟，运去哪里？线索从绳痕、潭泥和水生肩上的淤青，一步步指向阿迟身边的人和顾家。",
+     "status": "progressing",
+     "plantedChapter": 0,
+     "dueByChapter": 24,
+     "note": "第 2 章：石灰桥的梁角也有两道斜勒的旧绳痕，走向与东栅的一样，说明两处的钟是用同样的绳、同样的吊法取走的，取钟不是头一回。"
+    },
+    "quote": "也是这样的绳，也是这样的吊法。"
+   },
+   {
+    "kind": "hook",
+    "id": "achi-weihe-weiwang",
+    "expectVersion": 0,
+    "body": {
+     "description": "阿迟熬过月圆夜，次日睡了一觉仍记得东栅的钟，葛老四和罗婆隔了一夜却忘了。为什么有人忘、有人不忘，阿迟还想不出道理。",
+     "status": "open",
+     "plantedChapter": 2,
+     "dueByChapter": null,
+     "note": ""
+    },
+    "quote": "睡了一觉，她没有忘。那葛伯怎么就忘了？师父怎么就忘了？她想不出来。"
+   },
+   {
+    "kind": "event",
+    "id": "d1-huo-bei-ci",
+    "expectVersion": 0,
+    "body": {
+     "day": 1,
+     "chapter": 2,
+     "description": "午后，隔壁婶子捎话：今夜原说请阿迟守夜的那家另找了人，怕她熬了一宿眼花。",
+     "flashback": false
+    },
+    "quote": "今夜原说请你的那家，另找了人。"
+   },
+   {
+    "kind": "event",
+    "id": "d1-achi-shuixing",
+    "expectVersion": 0,
+    "body": {
+     "day": 1,
+     "chapter": 2,
+     "description": "阿迟撑不住，在灯座上刻下东栅钟架的记号后睡着。黄昏惊醒，核对刻痕和更簿，发现自己仍记得东栅的钟。",
+     "flashback": false
+    },
+    "quote": "她是惊醒的。屋里昏黄，脸颊底下压着一摊口水。"
+   },
+   {
+    "kind": "event",
+    "id": "d1-ye-jiu-gengbu",
+    "expectVersion": 0,
+    "body": {
+     "day": 1,
+     "chapter": 2,
+     "description": "夜里阿迟数更钟，只有八口。后来撞见罗婆用左手在旧更簿上画圆，翻看后数出十五个缺口的圆。罗婆令她下月十五天黑就睡。",
+     "flashback": false
+    },
+    "quote": "她怕数错，掉过头又数一遍，还是十五个。"
+   },
+   {
+    "kind": "event",
+    "id": "d2-shihuiqiao",
+    "expectVersion": 0,
+    "body": {
+     "day": 2,
+     "chapter": 2,
+     "description": "天刚亮，阿迟去石灰桥查看木架，在梁上找到铁环压痕、铜锈和两道旧绳痕，从垫脚的石头上跌下，有人在桥上笑她寻钟。",
+     "flashback": false
+    },
+    "quote": "天刚亮，阿迟去了石灰桥。"
+   },
+   {
+    "kind": "event",
+    "id": "d2-achi-jibu",
+    "expectVersion": 0,
+    "body": {
+     "day": 2,
+     "chapter": 2,
+     "description": "阿迟回家告诉罗婆石灰桥也有旧绳痕，随后在自己的更簿上画下东栅的缺口圆，旁边记十六道短杠。罗婆叮嘱她收好，别叫人看见。",
+     "flashback": false
+    },
+    "quote": "又在旁边画了十六道短杠，五道一束，末了单出来一道。"
+   },
+   {
+    "kind": "fact",
+    "id": "gengzhong-shengyu",
+    "expectVersion": 0,
+    "body": {
+     "subject": "镇上的更钟",
+     "predicate": "现存口数",
+     "object": "八口，阿迟在东栅钟失踪次夜躺着数得；其中有码头、庙檐下、慈姑桥三口",
+     "fromChapter": 2,
+     "untilChapter": null
+    },
+    "quote": "数到第八口，没有了。"
+   },
+   {
+    "kind": "fact",
+    "id": "shihuiqiao-zhongjia",
+    "expectVersion": 0,
+    "body": {
+     "subject": "石灰桥的木架",
+     "predicate": "现状与旧痕",
+     "object": "两根柱子一道梁，比东栅的矮，如今晾着咸菜；梁当中有铁环压出的凹印，沾着铜锈，梁角有两道发灰积尘的旧绳痕",
+     "fromChapter": 2,
+     "untilChapter": null
+    },
+    "quote": "梁当中有一圈凹下去的印子，磨得溜光，是铁环压的，没有几年工夫压不出来。"
+   },
+   {
+    "kind": "fact",
+    "id": "jiu-gengbu-yuanhao",
+    "expectVersion": 0,
+    "body": {
+     "subject": "罗婆的旧更簿",
+     "predicate": "所记圆号",
+     "object": "前年冬天到今年正月，每月十五一个缺口的圆，旁注镇上地名，共十五处，其中一处是石灰桥；二月十五底下只有一道未画完的弯，没有合成圆",
+     "fromChapter": 2,
+     "untilChapter": null
+    },
+    "quote": "冬月，十月，九月，每月别的日子都只记寻常事，到了十五，就有一个缺口的圆。"
+   },
+   {
+    "kind": "fact",
+    "id": "xin-gengbu-jihao",
+    "expectVersion": 0,
+    "body": {
+     "subject": "阿迟的更簿",
+     "predicate": "新添记号",
+     "object": "画着空架子的那一页添了一个缺口朝下的圆，旁写“东栅”（“栅”字少一笔），并画十六道短杠",
+     "fromChapter": 2,
+     "untilChapter": null
+    },
+    "quote": "缺口朝下，同师父的一样。"
+   },
+   {
+    "kind": "summary",
+    "id": "ch-2",
+    "expectVersion": 0,
+    "body": {
+     "chapter": 2,
+     "events": "月圆夜次日，阿迟守着装睡的罗婆，困得手抖，打翻半碗药。她再提绳痕，罗婆岔开不答。隔壁婶子捎话，今夜请她的那家另找了人。阿迟怕睡着后忘事，在灯座上刻下一横两斜，随后睡去，黄昏惊醒，发现自己仍记得东栅的钟。夜里她数更钟，只有八口。后来撞见罗婆用左手在旧更簿的二月十五底下画圆，没有画成。阿迟翻看旧簿，见每月十五都有一个缺口的圆并注地名，共十五处，其中有石灰桥。罗婆不肯解释，只命她下月十五天黑就睡，不许接活，不许醒着，说完面墙而哭。第二天天刚亮，阿迟去石灰桥，在晾咸菜的木架上找到铁环印、铜锈和两道旧绳痕，确认那里挂过钟，自己却毫无印象。她跌下石头，被人取笑。回家后她把发现告诉罗婆，罗婆没有否认。阿迟在自己的更簿上画下东栅的缺口圆和十六道短杠，罗婆叮嘱她收好，别叫人看见。",
+     "changes": "阿迟从只知道东栅丢了一口钟，变为知道旧簿上另记着十五处，并发现自己也忘了这些钟。她看到了旧簿的圆号，但罗婆没有说明来由，也没有说起自己曾在月圆夜醒着或撕去大水年的簿子。阿迟确认石灰桥与东栅的绳痕是同样的吊法。她睡过一觉仍没有忘记东栅的钟，原因不明。当夜的活被辞，没有工钱，灯油钱并进了药钱。罗婆不再否认，开始叮嘱阿迟藏好记录，并要她下月十五早睡。阿迟的更簿接着记下了第十六处。"
+    }
+   }
+  ],
+  "chapter": {
+   "number": 2,
+   "title": "缺口的圆",
+   "text": "药晾到正好入口，罗婆还在装睡。\n\n阿迟搬了矮凳坐在床边等。师父能装一时，装不了一日，人总要喝水，要翻身，要骂人。等她开口骂人了，再问。\n\n她拿拇指掐住虎口，掐到发麻，换一只手。窗纸上的日头从左边一格挪到右边一格。眼皮沉下来，她便站起来走几步，从灶台走到门口，七步，再走回来，数成了八步。\n\n昨日黄昏，葛老四还站在钟底下仰着脸，今早就不认得了，中间不过隔了一夜。她说不出这里头的道理，只是不敢睡。\n\n午后她把药渣添水又煎了一道。滤药时手腕一跳，罐嘴磕在碗沿上，碗翻了，半碗药汁顺着桌缝往下淌。她拿手去拢，只拢了一掌心的渣。\n\n“糟蹋……”床上的人说，“药钱。”\n\n罗婆的眼睛睁开了，正瞪着她的手。\n\n阿迟把剩下的半碗端过去，一勺一勺喂。勺子碰着罗婆的牙，咯咯地响。喂到一半，她说：“师父，那两道绳痕——”\n\n“烫。”\n\n“晾过的，不烫。”\n\n“……苦。”罗婆把嘴闭上，药从坠着的那边嘴角流下来。阿迟替她擦了，不再问。\n\n隔壁婶子在门外叫她。她出去，婶子站在檐下，两只手在围裙上擦来擦去，擦了好几遍。\n\n“阿迟，东家叫我捎个话……”\n\n“东栅怎么了？”\n\n婶子一愣。“什么东栅，我说东家。今夜原说请你的那家，另找了人。”她往屋里瞟了瞟，声音放低了，“人家没说别的，就说你熬了一宿，怕你眼花。你也趁便歇歇。”\n\n阿迟想了想，说：“我没有眼花。”\n\n“哎，哎。”婶子应着，脚已经往后退了，“我晓得的。灶上有粥，我回头给你们端一碗来。”\n\n阿迟回到屋里。灶台上的两堆铜钱还在，她把灯油那堆并进药钱里，数了数，又数一遍，两回的数不一样。她不数了。\n\n凳子好像比先前软。她含了一片姜，嚼碎了，辣气冲到鼻子里，眼睛却还是要合。她在桌边坐下，忽然觉得方才那一下是黑的，不知道有多长。\n\n要睡过去了。\n\n她把灯盏拖到跟前。灯座是陶的，外头裹着一层经年的油泥，指甲刮上去，能刮出底下的白来。她在底边刻了一道横的，又在横的上头刻了两笔斜的。手抖，第二笔刻歪了，她又描了一遍，描到指甲劈了一小块。\n\n“刻……什么？”罗婆在床上问。\n\n“怕忘了。”\n\n罗婆没有骂她弄坏东西。阿迟想抬头看看师父的脸色，头却沉到胳膊上去了。\n\n---\n\n她是惊醒的。屋里昏黄，脸颊底下压着一摊口水。\n\n她没有先去想。她摸到灯座，凑到窗口，一道横，两笔斜。再翻更簿，五更，东栅无声，两根柱子，一道梁，梁底下空着。都是她的手笔。\n\n这时她才敢去想那口钟。闷的，尾巴长，往水面上拖，像有人把一只空瓮慢慢放倒。\n\n还在。\n\n她靠着窗框站了一会儿，腿是软的。睡了一觉，她没有忘。那葛伯怎么就忘了？师父怎么就忘了？她想不出来。桌上多了一碗粥，已经结了皮，旁边是那半碗药的渍子，干成褐色的一圈。今夜没有工钱了。\n\n罗婆在床上看着她。\n\n“还记得？”罗婆问。\n\n阿迟转过身去。“记得什么？”\n\n罗婆的嘴动了动。“……吃粥。”\n\n---\n\n夜里她在师父床脚搭了铺。灯吹了，月亮照样从窗纸上透进来，比昨夜的略扁一些。\n\n更钟敲起来的时候，她躺着没动，伸出手指头数。先是码头那口，宽，散。再是庙檐下的，薄而脆。慈姑桥的隔着半个镇子，声音软软地过来，她从小听见这一声就要犯困，忙去掐虎口。往后应当是东栅。那里空了一截，只有水声。接着又是旁的几口，近的远的，各是各的声气。数到第八口，没有了。\n\n她怕自己又听岔，把八根手指重新弯过一遍，等着。再没有了。\n\n她记下这个数，翻了个身。\n\n不知过了多久，床上有响动。很轻，是草席底下窸窸窣窣的声音，停一停，又窸窣一阵。阿迟以为师父要起夜，正要开口，听见了纸响。\n\n她没有开口，慢慢撑起身子。\n\n罗婆歪在床沿，半个身子快要掉下来了。她的左手从席子底下拖出一沓旧簿子，用下巴压住，再去够桌上的笔。笔是阿迟搁的，砚里还剩一点残墨。月光底下，那只左手攥笔像攥一根柴，在纸上一点一点地拖，拖出一道弯，弯到一半，笔杆从指缝里滑出去，滚到了地上。\n\n阿迟把笔拾起来。\n\n罗婆僵住了。她把簿子往怀里扒，左手使不上巧劲，簿子反倒散开，滑下床沿。阿迟一只手扶住师父的肩膀，一只手接住了簿子。\n\n是旧更簿。时辰，天气，主家，师父的字又瘦又硬，她认得一小半。摊开的这一页是本月的，二月十五底下画着那道弯，墨还湿着，像个没画成的圆。\n\n她往前翻了一页。正月十五，一个圆，底下缺着一个口子。旁边注着两个字，是地名。\n\n再翻。腊月十五，也是一个圆，也缺着口子，又是一个地名。\n\n阿迟把簿子挪到窗边最亮的地方。她的手抖得纸哗哗响，只好把簿子按在窗台上翻。冬月，十月，九月，每月别的日子都只记寻常事，到了十五，就有一个缺口的圆。她一个一个往前数，一直翻到前年冬天，再往前便没有了。十五个。她怕数错，掉过头又数一遍，还是十五个。\n\n“这是什么？”\n\n罗婆喘着气，不说话。\n\n“东栅的，你还没有画完。”阿迟指着那道湿墨，“你说东栅没有钟。”\n\n“没有。”罗婆说，“我……不记得有。”\n\n“那你画什么？”\n\n罗婆看着她，过了很久，左手抬起来，在半空里斜斜地划了两下。\n\n是绳痕。\n\n阿迟觉得喉咙发干。她低头去看那些地名，十五处，都是镇上的地方，她闭着眼也走得到。有一处字最浅，她认得全：石灰桥。\n\n“石灰桥也有过钟？”\n\n罗婆闭上了嘴。\n\n“师父，我没听过石灰桥的钟。”阿迟说，“你教我认路，也没有教过这一处。”\n\n罗婆的眼睛忽然湿了，那半边好脸皱起来，又硬生生绷住。她伸手来够簿子，阿迟递回去，她抓住了，连簿子带阿迟的手腕一起抓住。\n\n“下月……十五，”罗婆说，“你去睡。”\n\n“什么？”阿迟疑心自己听错了，“去谁家？”\n\n“睡。”罗婆一个字一个字地咬，“天黑……就睡。不许接活，不许……醒着。”\n\n“我昨夜没睡，你怕成那样。为什么？”\n\n那只手松开了。罗婆把簿子塞回席子底下，整个人压上去，脸朝着墙。这一回她没有装睡，肩膀一抽一抽的，没有声音。\n\n阿迟站了一会儿，把滑下来的被子拉上去，盖住了她的肩。\n\n---\n\n天刚亮，阿迟去了石灰桥。\n\n这地方她走惯了。桥边那个木架子她也见惯了，两根柱子，一道梁，上头晾着谁家的两把咸菜。她从前打这里过，当是修桥剩下的料，没人搬走，从来没有多看过一眼。\n\n如今她站在底下看，跟东栅的架子一个样子，只是矮些。\n\n一个挑水的汉子在埠头舀水，她问：“大哥，这架子上早先挂什么的？”\n\n“挂咸菜。”汉子说。\n\n“再早呢？”\n\n“再早？”汉子笑了，“再早也是挂咸菜。”\n\n她等他挑着水走远，搬了块石头垫脚，把咸菜往旁边拨开。梁当中有一圈凹下去的印子，磨得溜光，是铁环压的，没有几年工夫压不出来。印子边上沾着一抹绿，她用指甲抠下一点，捻开，是铜锈。咸菜压不出这样的印子，也生不出铜锈。\n\n她踮起脚，顺着梁往边上摸。摸到梁角，手指陷进一道沟里，旁边还有一道。\n\n两道，斜着勒过梁角，从里往外，一道深，一道浅。木茬早已发灰，沟里积了尘。她把昨日扎过刺的那根食指放进去，顺着走了一遍。东栅的也是这样走的。\n\n也是这样的绳，也是这样的吊法。\n\n这里挂过钟，挂了好些年。师父带她走夜路，她必定听过，说不定也曾凭那一声数过脚下的石板。阿迟攀着梁，闭上眼，使劲地想。是厚的还是薄的，尾巴是长是短。\n\n什么也没有。想到的只有咸菜的气味。\n\n昨日她站在东栅，听葛老四笑着说“东栅几时有过钟”，心里想的是，这样大的一口钟，怎么能忘得这样干净。她方才从街上走过来，若有人拦住她问石灰桥的钟，她也要笑的。\n\n十五处，她一处也不记得。\n\n脚下的石头晃了一下，她手上没有抓牢，跌坐在地上。有人在桥上喊：“阿迟，又寻钟哪？”旁边的人跟着笑。也许喊的不是这一句，她耳朵里嗡嗡的，听不真。她爬起来，把咸菜照原样拨回去，走了。\n\n---\n\n罗婆醒着，眼睛盯着门。\n\n阿迟进来，先去灶下添了火，又洗了手。指甲缝里那点绿洗不掉。她把手伸到罗婆眼前。\n\n“石灰桥的。”她说，“梁上也有两道，旧的。”\n\n罗婆看着那点绿，没有说没有。\n\n“我不记得。”阿迟说，“师父，我也不记得。”\n\n罗婆的嘴唇抖了一阵，把眼睛挪开了。\n\n阿迟坐到窗下，翻开自己的更簿，翻到画着空架子的那一页。她磨了墨，左手按住右腕，从底下起笔，往上绕。手抖，线便一路地颤，绕过顶，再往下来，快要合拢的时候她停住，提起了笔。\n\n缺口朝下，同师父的一样。\n\n“东栅”两个字，“东”她会写，“栅”写少了一笔。她看了看，没有改，又在旁边画了十六道短杠，五道一束，末了单出来一道。\n\n床上的人含糊地说了句什么。\n\n“烧水？”阿迟回过头，“水在烧了。”\n\n“……收好。”罗婆又说了一遍，左手按着身下的席子，“别……叫人看见。”\n\n阿迟把簿子合上，塞进怀里，贴着肉。墨还没有干透，她觉出胸口上凉凉的一小块。",
+   "baseRev": 0
+  }
+ }
+}

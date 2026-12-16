@@ -13,8 +13,8 @@ export function basicChecks(text: string, o: { targetChars: number; rules: reado
   const issues: Issue[] = [];
   const add = (level: Issue["level"], code: string, message: string, quote: string | null = null) => issues.push({ level, code, message, quote });
   const chars = countChars(text), low = Math.round(o.targetChars * 0.75), high = Math.round(o.targetChars * 1.35);
-  if (chars < low) add("should_fix", "TOO_SHORT", `正文 ${chars} 字，低于下限 ${low} 字。补足缺少的行动、后果或反应，不要注水`);
-  if (chars > high) add("should_fix", "TOO_LONG", `正文 ${chars} 字，超过上限 ${high} 字。压缩重复的交代和心理描写`);
+  if (chars < low) add("should_fix", "TOO_SHORT", `正文 ${chars} 字，低于下限 ${low} 字，需要增加约 ${o.targetChars - chars} 字。补足缺少的行动、后果或反应，不要注水`);
+  if (chars > high) add("should_fix", "TOO_LONG", `正文 ${chars} 字，超过上限 ${high} 字，需要删掉约 ${chars - o.targetChars} 字。删去重复的交代、心理描写和不影响情节的细节，必要时合并段落；改完的正文应在 ${o.targetChars} 字左右`);
   for (const rule of o.rules) {
     if (rule.type === "avoid_word") {
       const at = text.indexOf(rule.word);
