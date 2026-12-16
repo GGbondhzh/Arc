@@ -263,6 +263,60 @@ export interface ArcWriteNextResponse {
   readonly proposal?: ArcProposalSummary;
 }
 
+export interface ArcModelStatus {
+  readonly backend: "claude-cli" | "api" | string;
+  readonly model: string | null;
+  readonly effort: string | null;
+  readonly ready: boolean;
+  readonly cli?: {
+    readonly found: boolean;
+    readonly version?: string;
+    readonly command?: string;
+  };
+  readonly note?: string;
+}
+
+export type ModelBannerState =
+  | { readonly kind: "hidden" }
+  | {
+      readonly kind: "subscription_ready";
+      readonly backend: string;
+      readonly model: string | null;
+      readonly effort: string | null;
+      readonly version?: string;
+    }
+  | { readonly kind: "unconfigured"; readonly note?: string };
+
+/**
+ * Resolve the workbench top model banner state.
+ *  - When a subscription CLI backend (e.g. `claude-cli`) reports `ready: true`,
+ *    show a compact "subscription_ready" status instead of the missing-API banner.
+ *  - When an API model service is connected or `backend: "api"` is ready, hide the banner.
+ *  - Only show the "unconfigured" warning when neither API nor CLI backend is ready.
+ */
+export function resolveModelBannerState(params: {
+  readonly hasServices: boolean;
+  readonly arcModelStatus: ArcModelStatus | null;
+}): ModelBannerState {
+  const { hasServices, arcModelStatus } = params;
+  if (arcModelStatus?.ready && arcModelStatus.backend !== "api") {
+    return {
+      kind: "subscription_ready",
+      backend: arcModelStatus.backend,
+      model: arcModelStatus.model,
+      effort: arcModelStatus.effort,
+      version: arcModelStatus.cli?.version,
+    };
+  }
+  if (hasServices || (arcModelStatus?.ready && arcModelStatus.backend === "api")) {
+    return { kind: "hidden" };
+  }
+  return {
+    kind: "unconfigured",
+    ...(arcModelStatus?.note ? { note: arcModelStatus.note } : {}),
+  };
+}
+
 // ── Structured Error Handling ──
 
 export class ArcApiError extends Error {
@@ -550,6 +604,15 @@ export function writeNextArcChapter(
     },
     deps,
   );
+}
+
+/** Probe `/api/v1/arc/model/status`; returns null gracefully when endpoint is absent (404). */
+export async function fetchArcModelStatus(deps?: ArcFetchDeps): Promise<ArcModelStatus | null> {
+  try {
+    return await arcRequest<ArcModelStatus>("/arc/model/status", {}, deps);
+  } catch {
+    return null;
+  }
 }
 
 export interface ArcWorkbenchBundle {
