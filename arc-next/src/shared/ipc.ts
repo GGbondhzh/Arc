@@ -7,7 +7,12 @@ import { bodies, Change, ChapterDraft, Id, KINDS, PreferenceRule, PreferenceStat
  */
 const Kinds = z.enum(KINDS as [Kind, ...Kind[]]);
 const Book = z.strictObject({ id: z.string(), title: z.string(), createdAt: z.string(), revision: z.int(), chapters: z.int(), openProposals: z.int() });
-const Entity = z.strictObject({ kind: Kinds, id: Id, version: z.int(), revision: z.int(), body: z.union(KINDS.map((k) => bodies[k]) as [z.ZodType, z.ZodType]) });
+const entity = <K extends Kind>(kind: K) => z.strictObject({ kind: z.literal(kind), id: Id, version: z.int(), revision: z.int(), body: bodies[kind] });
+export const Entity = z.discriminatedUnion("kind", [
+  entity("character"), entity("setting"), entity("secret"), entity("knowledge"), entity("item"),
+  entity("hook"), entity("event"), entity("fact"), entity("summary"),
+]);
+export type Entity = z.infer<typeof Entity>;
 const ProposalSummary = z.strictObject({
   id: z.string(), bookId: z.string(), kind: z.enum(["change", "undo"]), source: z.enum(["author", "model"]), status: ProposalStatus,
   title: z.string(), baseRevision: z.int(), changes: z.int(), chapter: z.int().nullable(), createdAt: z.string(), decidedAt: z.string().nullable(), reason: z.string().nullable(),
