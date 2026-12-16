@@ -1,0 +1,40 @@
+{
+  "name": "arc-next",
+  "productName": "Arc Next",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Arc Next: local-first long-form writing agent for macOS. Writing Skills from InkOS (Narcooo), AGPL-3.0-only",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "main": "out/main/index.js",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "postdeps": "node node_modules/electron/install.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:electron": "ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/Electron.app/Contents/MacOS/Electron node_modules/vitest/vitest.mjs run",
+    "build": "electron-vite build",
+    "dev": "electron-vite dev",
+    "smoke": "node scripts/app-smoke.ts",
+    "quota": "node scripts/quota.ts"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "electron": "45.5.0",
+    "electron-vite": "6.0.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
+  }
+}
