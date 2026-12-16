@@ -24,6 +24,7 @@ interface JobPipelineStripProps {
   onStopJob: (jobId: string) => Promise<void>;
   onDiscardJob: (jobId: string) => Promise<void>;
   onOpenProposal: (proposalId: string) => void;
+  onOpenTrace: (jobId: string) => void;
 }
 
 function jobTone(status: JobItem["status"]): string {
@@ -54,6 +55,7 @@ export function JobPipelineStrip({
   onStopJob,
   onDiscardJob,
   onOpenProposal,
+  onOpenTrace,
 }: JobPipelineStripProps) {
   const [instruction, setInstruction] = useState("");
   const [targetChars, setTargetChars] = useState("2000");
@@ -290,6 +292,13 @@ export function JobPipelineStrip({
                         查看对应提案
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => onOpenTrace(activeJob.id)}
+                      className="rounded-full border border-[var(--arc-border-strong)] px-3 py-1 text-xs font-medium hover:bg-[var(--arc-accent-soft)]"
+                    >
+                      查看 Trace
+                    </button>
                   </div>
                 </div>
 

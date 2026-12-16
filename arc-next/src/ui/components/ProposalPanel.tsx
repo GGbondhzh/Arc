@@ -37,6 +37,7 @@ interface ProposalPanelProps {
   onResumeJob: (jobId: string, acknowledgeUnknown?: boolean) => Promise<void>;
   onStopJob: (jobId: string) => Promise<void>;
   onDiscardJob: (jobId: string) => Promise<void>;
+  onOpenTrace: (jobId: string) => void;
   onSelectProposal: (id: string) => void;
   onCreateProposal: (content: ProposalContent) => Promise<boolean>;
   onConfirm: (proposalId: string, contentHash: string, acknowledgeStale?: boolean) => Promise<void>;
@@ -84,6 +85,7 @@ export function ProposalPanel({
   onResumeJob,
   onStopJob,
   onDiscardJob,
+  onOpenTrace,
   onSelectProposal,
   onCreateProposal,
   onConfirm,
@@ -265,6 +267,7 @@ export function ProposalPanel({
         onStopJob={onStopJob}
         onDiscardJob={onDiscardJob}
         onOpenProposal={onSelectProposal}
+        onOpenTrace={onOpenTrace}
       />
       <div className="arc-surface-card p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">

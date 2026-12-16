@@ -111,3 +111,31 @@ export function PlusIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function EvalIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M4 15.5V9.5M8.5 15.5V5.5M13 15.5V8M16.5 15.5V4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function JudgeIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M10 3v14M4 6.5h12" strokeLinecap="round" />
+      <path d="m4.5 6.5-1.8 4.5h3.6L4.5 6.5ZM15.5 6.5l-1.8 4.5h3.6l-1.8-4.5Z" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function TraceIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <circle cx="5" cy="5.5" r="1.8" />
+      <circle cx="15" cy="10" r="1.8" />
+      <circle cx="5" cy="14.5" r="1.8" />
+      <path d="M6.8 6.2 13.2 9.3M13.2 10.7 6.8 13.8" strokeLinecap="round" />
+    </svg>
+  );
+}

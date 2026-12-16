@@ -3,16 +3,21 @@ import { createRoot } from "react-dom/client";
 import {
   DEFAULT_SETTINGS,
   type ApiProvider,
+  type EvalGroup,
   type Kind,
   type Language,
   type PreferenceRule,
   type ProposalContent,
+  type Score,
   type Settings,
+  type StageChoice,
 } from "../shared/domain.ts";
 import type { ArcApi, Entity, Input, Method, Output } from "../shared/ipc.ts";
 import {
   ArcLogo,
   ChapterIcon,
+  EvalIcon,
+  JudgeIcon,
   MenuIcon,
   MoonIcon,
   PlusIcon,
@@ -20,12 +25,16 @@ import {
   ProposalIcon,
   ShieldIcon,
   SunIcon,
+  TraceIcon,
   TruthIcon,
 } from "./components/ArcIcons.tsx";
 import { ChaptersPanel } from "./components/ChaptersPanel.tsx";
+import { EvalPanel } from "./components/EvalPanel.tsx";
+import { JudgePanel } from "./components/JudgePanel.tsx";
 import { NewBookPanel } from "./components/NewBookPanel.tsx";
 import { ProposalPanel } from "./components/ProposalPanel.tsx";
 import { SettingsPanel } from "./components/SettingsPanel.tsx";
+import { TracePanel } from "./components/TracePanel.tsx";
 import { TruthPanel } from "./components/TruthPanel.tsx";
 import {
   API_PROVIDER_LABEL,
@@ -37,16 +46,22 @@ import {
   type ChapterListItem,
   type CommitItem,
   type EngineStatus,
+  type EvalCasesResponse,
+  type EvalDetail,
+  type EvalRun,
   type FactHistoryItem,
   type FormattedError,
   type JobDetail,
   type JobItem,
+  type JudgeSample,
+  type JudgeSamplesResponse,
   type KeyStatus,
   type PreferenceItem,
   type ProposalDetail,
   type ProposalSummary,
   type ReferenceDetail,
   type ReferenceItem,
+  type TuningVersion,
 } from "./lib/arc-client.ts";
 import "./main.css";
 
@@ -56,7 +71,7 @@ declare global {
   }
 }
 
-type ActiveView = "proposals" | "new-book" | "chapters" | "truth" | "settings";
+type ActiveView = "proposals" | "new-book" | "chapters" | "truth" | "trace" | "eval" | "judge" | "settings";
 
 interface SuccessBanner {
   tone: "success";
@@ -81,6 +96,9 @@ function getInitialView(): ActiveView {
     tab === "truth" ||
     tab === "chapters" ||
     tab === "new-book" ||
+    tab === "trace" ||
+    tab === "eval" ||
+    tab === "judge" ||
     tab === "settings" ||
     tab === "proposals"
   ) {
@@ -128,6 +146,15 @@ function App() {
   const [loadingChapterDetail, setLoadingChapterDetail] = useState(false);
 
   const [preferences, setPreferences] = useState<PreferenceItem[]>([]);
+
+  // R4: Eval, Tuning (RSI), and Judge Calibration state
+  const [evalCases, setEvalCases] = useState<EvalCasesResponse | null>(null);
+  const [evalRuns, setEvalRuns] = useState<EvalRun[]>([]);
+  const [selectedEvalRunId, setSelectedEvalRunId] = useState<number | null>(null);
+  const [selectedEvalDetail, setSelectedEvalDetail] = useState<EvalDetail | null>(null);
+  const [loadingEvalDetail, setLoadingEvalDetail] = useState(false);
+  const [tuningVersions, setTuningVersions] = useState<TuningVersion[]>([]);
+  const [judgeData, setJudgeData] = useState<JudgeSamplesResponse | null>(null);
 
   const bridge = typeof window !== "undefined" ? (window as { arc?: ArcApi }).arc : undefined;
   const activeBook = books.find((b) => b.id === activeBookId) ?? null;
@@ -186,6 +213,44 @@ function App() {
     const list = await callEngine("preferences.list", {});
     if (list) setPreferences(list);
   }, [callEngine]);
+
+  const loadEvalCases = useCallback(async () => {
+    const res = await callEngine("evals.cases", {});
+    if (res) setEvalCases(res);
+  }, [callEngine]);
+
+  const loadEvalAndTuning = useCallback(async () => {
+    const [runsList, tunings, judge] = await Promise.all([
+      callEngine("evals.list", {}),
+      callEngine("tuning.list", {}),
+      callEngine("judge.samples", {}),
+    ]);
+    if (runsList) {
+      setEvalRuns(runsList);
+      setSelectedEvalRunId((prev) =>
+        prev !== null && runsList.some((r) => r.id === prev) ? prev : (runsList[0]?.id ?? null),
+      );
+    }
+    if (tunings) setTuningVersions(tunings);
+    if (judge) setJudgeData(judge);
+  }, [callEngine]);
+
+  const loadEvalDetail = useCallback(
+    async (id: number | null) => {
+      if (id === null) {
+        setSelectedEvalDetail(null);
+        return;
+      }
+      setLoadingEvalDetail(true);
+      try {
+        const detail = await callEngine("evals.get", { id });
+        if (detail) setSelectedEvalDetail(detail);
+      } finally {
+        setLoadingEvalDetail(false);
+      }
+    },
+    [callEngine],
+  );
 
   const loadFacts = useCallback(
     async (bookId: string, revision?: number) => {
@@ -357,7 +422,14 @@ function App() {
     void loadKeyStatus();
     void loadBooks();
     void loadPreferences();
-  }, [loadEngineStatus, loadSettings, loadKeyStatus, loadBooks, loadPreferences]);
+    void loadEvalCases();
+    void loadEvalAndTuning();
+  }, [loadEngineStatus, loadSettings, loadKeyStatus, loadBooks, loadPreferences, loadEvalCases, loadEvalAndTuning]);
+
+  // Load selected eval run detail
+  useEffect(() => {
+    void loadEvalDetail(selectedEvalRunId);
+  }, [selectedEvalRunId, loadEvalDetail]);
 
   // Reload per-book views when active book changes
   useEffect(() => {
@@ -413,6 +485,11 @@ function App() {
       if (event.topic === "keys") void loadKeyStatus();
       if (event.topic === "books") void loadBooks();
       if (event.topic === "preferences") void loadPreferences();
+      if (event.topic === "evals") {
+        void loadEvalAndTuning();
+        void loadEngineStatus();
+        if (selectedEvalRunId !== null) void loadEvalDetail(selectedEvalRunId);
+      }
       if (activeBookId && (!event.bookId || event.bookId === activeBookId)) {
         if (event.topic === "facts" && !revisionPinned) void loadFacts(activeBookId);
         if (event.topic === "references") void loadReferences(activeBookId);
@@ -438,11 +515,14 @@ function App() {
     selectedJobId,
     selectedProposalId,
     selectedChapterNum,
+    selectedEvalRunId,
     loadEngineStatus,
     loadSettings,
     loadKeyStatus,
     loadBooks,
     loadPreferences,
+    loadEvalAndTuning,
+    loadEvalDetail,
     loadFacts,
     loadReferences,
     loadJobs,
@@ -853,6 +933,149 @@ function App() {
     return true;
   }
 
+  // R4: Eval / RSI / Replay / Judge handlers
+  async function handleStartEval(groups: EvalGroup[], rounds: number, choice: StageChoice) {
+    const run = await callEngine("evals.run", { groups, rounds, choice });
+    if (run) {
+      await loadEvalAndTuning();
+      setSelectedEvalRunId(run.id);
+      setFeedback({
+        tone: "success",
+        title: `已启动评测 #${run.id}`,
+        detail: `${choice.backend}/${choice.effort}，共 ${groups.length} 组 × ${rounds} 轮。`,
+      });
+    }
+  }
+
+  async function handleStopEval() {
+    const res = await callEngine("evals.stop", {});
+    if (res) {
+      await loadEvalAndTuning();
+      setFeedback({
+        tone: "success",
+        title: "已请求停止评测",
+        detail: "当前步骤结束后将停止。",
+      });
+    }
+  }
+
+  async function handleStartImprove(baselineRunId: number) {
+    const run = await callEngine("evals.improve", { baselineRunId });
+    if (run) {
+      await loadEvalAndTuning();
+      setSelectedEvalRunId(run.id);
+      setFeedback({
+        tone: "success",
+        title: `已启动自改进（RSI）任务 #${run.id}`,
+        detail: `基于基线 #${baselineRunId} 提一处补丁并重跑四组验证。`,
+      });
+    }
+  }
+
+  async function handleReplayChapter(chapterNumber: number) {
+    if (!activeBookId) return;
+    const run = await callEngine("evals.replay", {
+      bookId: activeBookId,
+      chapter: chapterNumber,
+      choice: { backend: "deepseek-flash", effort: "low" },
+    });
+    if (run) {
+      await loadEvalAndTuning();
+      setSelectedEvalRunId(run.id);
+      setActiveView("eval");
+      setFeedback({
+        tone: "success",
+        title: `已启动第 ${chapterNumber} 章抽取复测 #${run.id}`,
+        detail: "使用 deepseek-flash/low 重新登记事实，不改动原书。",
+      });
+    }
+  }
+
+  async function handleDecideTuning(id: number, decision: "approve" | "reject") {
+    const updated = await callEngine("tuning.decide", { id, decision });
+    if (updated) {
+      await loadEvalAndTuning();
+      setFeedback({
+        tone: "success",
+        title: decision === "approve" ? `调教版本 v${id} 已批准生效` : `已驳回调教版本 v${id}`,
+        detail: decision === "approve" ? "新启动或续跑的任务将使用此版本。" : "当前生效版本保持不变。",
+      });
+    }
+  }
+
+  async function handleRollbackTuning(id: number) {
+    const updated = await callEngine("tuning.rollback", { id });
+    if (updated) {
+      await loadEvalAndTuning();
+      setFeedback({
+        tone: "success",
+        title: `已回滚至调教版本 v${id}`,
+        detail: "后续任务将恢复使用该历史调教配置。",
+      });
+    }
+  }
+
+  const handleLoadJudgeText = useCallback(
+    async (id: number): Promise<string | null> => {
+      const res = await callEngine("judge.text", { id });
+      return res?.text ?? null;
+    },
+    [callEngine],
+  );
+
+  const handleLoadChapterForSample = useCallback(
+    async (chapterNum: number): Promise<ChapterDetail | null> => {
+      if (!activeBookId) return null;
+      return callEngine("chapters.get", { bookId: activeBookId, number: chapterNum });
+    },
+    [activeBookId, callEngine],
+  );
+
+  async function handleAddJudgeSample(input: {
+    title: string;
+    text: string;
+    writer: JudgeSample["writer"];
+  }): Promise<boolean> {
+    const added = await callEngine("judge.add", input);
+    if (!added) return false;
+    await loadEvalAndTuning();
+    setFeedback({
+      tone: "success",
+      title: `已添加校准样本「${added.title}」`,
+      detail: "请先阅读正文并给出你的 0 / 1 / 2 分。",
+    });
+    return true;
+  }
+
+  async function handleLabelJudgeSample(id: number, score: Score) {
+    const updated = await callEngine("judge.label", { id, score });
+    if (updated) {
+      await loadEvalAndTuning();
+      setFeedback({
+        tone: "success",
+        title: `已记录你的评分：${score} 分`,
+        detail: updated.judged ? "现已解锁 Judge 总分与问题清单对比。" : "已保存作者标注。",
+      });
+    }
+  }
+
+  async function handleRunJudge(choice: StageChoice) {
+    const run = await callEngine("judge.run", { choice });
+    if (run) {
+      await loadEvalAndTuning();
+      setFeedback({
+        tone: "success",
+        title: `已启动 Judge 校准评分 #${run.id}`,
+        detail: `使用 ${choice.backend}/${choice.effort} 为非同家已标注样本打分。`,
+      });
+    }
+  }
+
+  function handleOpenTrace(jobId: string) {
+    setSelectedJobId(jobId);
+    setActiveView("trace");
+  }
+
   function handleSelectRevision(rev: number) {
     if (!activeBookId || !activeBook) return;
     setRevisionPinned(rev !== activeBook.revision);
@@ -872,6 +1095,9 @@ function App() {
     { id: "new-book", label: "新建书", icon: PlusIcon },
     { id: "chapters", label: "章节", badge: chapters.length, icon: ChapterIcon },
     { id: "truth", label: "真相", badge: entities.length, icon: TruthIcon },
+    { id: "trace", label: "Trace", badge: jobs.length, icon: TraceIcon },
+    { id: "eval", label: "评测", badge: evalRuns.length, icon: EvalIcon },
+    { id: "judge", label: "Judge", badge: judgeData?.samples.length ?? 0, icon: JudgeIcon },
     { id: "settings", label: "设置", badge: candidatePreferences, icon: PreferenceIcon },
   ];
 
@@ -883,7 +1109,7 @@ function App() {
           <div className="flex items-center gap-1.5">
             <h1 className="truncate text-base font-semibold tracking-tight">Arc Next</h1>
             <span className="rounded-full border border-[var(--arc-border-strong)] px-1.5 py-0.2 text-[10px] font-medium opacity-75">
-              R3
+              R4
             </span>
           </div>
           <p className="truncate text-xs opacity-65">
@@ -1268,6 +1494,32 @@ function App() {
                 onStartFoundationBook={handleStartFoundationBook}
                 onCreateBookWithFoundation={handleCreateBookWithFoundation}
               />
+            ) : activeView === "eval" ? (
+              <EvalPanel
+                casesInfo={evalCases}
+                runs={evalRuns}
+                selectedRunId={selectedEvalRunId}
+                selectedRunDetail={selectedEvalDetail}
+                loadingRunDetail={loadingEvalDetail}
+                tuningVersions={tuningVersions}
+                keyStatus={keyStatus}
+                onSelectRun={setSelectedEvalRunId}
+                onStartEval={handleStartEval}
+                onStopEval={handleStopEval}
+                onStartImprove={handleStartImprove}
+                onDecideTuning={handleDecideTuning}
+                onRollbackTuning={handleRollbackTuning}
+              />
+            ) : activeView === "judge" ? (
+              <JudgePanel
+                data={judgeData}
+                chapters={chapters}
+                loadSampleText={handleLoadJudgeText}
+                loadChapterForSample={handleLoadChapterForSample}
+                onAddSample={handleAddJudgeSample}
+                onLabelSample={handleLabelJudgeSample}
+                onRunJudge={handleRunJudge}
+              />
             ) : activeView === "settings" ? (
               <SettingsPanel
                 engineStatus={engineStatus}
@@ -1319,6 +1571,7 @@ function App() {
                     onResumeJob={handleResumeJob}
                     onStopJob={handleStopJob}
                     onDiscardJob={handleDiscardJob}
+                    onOpenTrace={handleOpenTrace}
                     onSelectProposal={setSelectedProposalId}
                     onCreateProposal={handleCreateProposal}
                     onConfirm={handleConfirmProposal}
@@ -1351,6 +1604,17 @@ function App() {
                     loading={loadingChapterDetail}
                     onSelectChapter={setSelectedChapterNum}
                     onSaveEdit={handleSaveChapterEdit}
+                    onReplayChapter={handleReplayChapter}
+                  />
+                )}
+                {activeView === "trace" && (
+                  <TracePanel
+                    bookTitle={activeBook.title}
+                    jobs={jobs}
+                    selectedJobId={selectedJobId}
+                    selectedJobDetail={selectedJobDetail}
+                    loading={loadingJobDetail}
+                    onSelectJob={setSelectedJobId}
                   />
                 )}
               </>

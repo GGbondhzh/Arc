@@ -3,18 +3,23 @@ import type {
   BackendName,
   Dimension,
   Effort,
+  EvalGroup,
+  EvalStage,
   JobStatus,
   Kind,
   Language,
+  Patch,
   PreferenceRule,
   ProposalStatus,
   Review,
+  Score,
   Settings,
   Stage,
+  StageChoice,
   StepName,
   StepStatus,
 } from "../../shared/domain.ts";
-import type { ArcFailure, Entity, ErrorCode, KeyStatus, Output } from "../../shared/ipc.ts";
+import type { ArcFailure, Entity, ErrorCode, EvalRun, KeyStatus, Output } from "../../shared/ipc.ts";
 
 export type Book = Output<"books.list">[number];
 export type ProposalSummary = Output<"proposals.list">[number];
@@ -30,7 +35,109 @@ export type JobItem = Output<"jobs.list">[number];
 export type JobDetail = Output<"jobs.get">;
 export type ReferenceItem = Output<"references.list">[number];
 export type ReferenceDetail = Output<"references.get">;
-export type { ApiProvider, BackendName, Dimension, Effort, KeyStatus, Language, Review, Settings, Stage };
+export type EvalCasesResponse = Output<"evals.cases">;
+export type EvalDetail = Output<"evals.get">;
+export type EvalResultItem = EvalDetail["results"][number];
+export type TuningVersion = Output<"tuning.list">[number];
+export type JudgeSamplesResponse = Output<"judge.samples">;
+export type JudgeSample = JudgeSamplesResponse["samples"][number];
+export type JudgeIssue = NonNullable<JudgeSample["judged"]>["issues"][number];
+export type {
+  ApiProvider,
+  BackendName,
+  Dimension,
+  Effort,
+  EvalGroup,
+  EvalRun,
+  EvalStage,
+  KeyStatus,
+  Language,
+  Patch,
+  Review,
+  Score,
+  Settings,
+  Stage,
+  StageChoice,
+};
+
+export const EVAL_GROUP_LABEL: Record<EvalGroup, string> = {
+  regression: "回归集",
+  backlog: "待修集",
+  safety: "安全集",
+  holdout: "留出集",
+};
+
+export const EVAL_STAGE_LABEL: Record<EvalStage, string> = {
+  host: "宿主规则",
+  extract: "事实抽取",
+  review: "四路核验",
+};
+
+export const EVAL_KIND_LABEL: Record<EvalRun["kind"], string> = {
+  cases: "用例评测",
+  improve: "自改进（RSI）",
+  judge: "Judge 校准",
+  replay: "抽取复测",
+};
+
+export const EVAL_STATUS_LABEL: Record<EvalRun["status"], string> = {
+  running: "运行中",
+  done: "已完成",
+  failed: "失败",
+  stopped: "已停止",
+};
+
+export const TUNING_STATUS_LABEL: Record<TuningVersion["status"], string> = {
+  candidate: "待批准候选",
+  active: "生效中",
+  rejected: "已驳回",
+  inactive: "历史版本",
+};
+
+export const JUDGE_ASPECT_LABEL: Record<JudgeIssue["aspect"], string> = {
+  plot: "情节",
+  character: "人物",
+  dialogue: "对白",
+  prose: "文笔",
+  pace: "节奏",
+};
+
+export const JUDGE_SCORE_LABEL: Record<Score, string> = {
+  0: "0 分 · 不可用",
+  1: "1 分 · 需修改",
+  2: "2 分 · 可直接用",
+};
+
+export const WRITER_LABEL: Record<JudgeSample["writer"], string> = {
+  claude: "Claude",
+  agy: "agy",
+  deepseek: "DeepSeek",
+  gemini: "Gemini",
+  author: "作者手写",
+  unknown: "未知",
+};
+
+export function formatPatchSummary(patch: Patch | null): string {
+  if (!patch) return "内置初始配置";
+  switch (patch.target) {
+    case "note":
+      return patch.text
+        ? `${patch.stage} 附加说明：「${patch.text}」`
+        : `清空 ${patch.stage} 附加说明`;
+    case "skills":
+      return `${patch.stage} Skill 列表 → ${patch.files.join("、")}`;
+    case "recall":
+      return `召回片段上限 → ${patch.maxPassages}`;
+  }
+}
+
+export function locateQuoteRange(text: string, quote: string): { start: number; end: number } | null {
+  const q = quote.trim();
+  if (!q) return null;
+  const idx = text.indexOf(q);
+  if (idx === -1) return null;
+  return { start: idx, end: idx + q.length };
+}
 
 export const API_PROVIDER_LABEL: Record<ApiProvider, string> = {
   deepseek: "DeepSeek",

@@ -3,6 +3,8 @@ import { BACKENDS, DEFAULT_SETTINGS, STAGES, effortFor } from "../src/shared/dom
 import { ERROR_CODES, type Entity } from "../src/shared/ipc.ts";
 import {
   DIMENSION_LABEL,
+  EVAL_GROUP_LABEL,
+  JUDGE_ASPECT_LABEL,
   KIND_LABEL,
   LANGUAGE_LABEL,
   STAGE_LABEL,
@@ -13,7 +15,9 @@ import {
   formatArcError,
   formatBodyPreview,
   formatCny,
+  formatPatchSummary,
   formatPreferenceRule,
+  locateQuoteRange,
 } from "../src/ui/lib/arc-client.ts";
 import { quotaPercent } from "../src/ui/components/SettingsPanel.tsx";
 
@@ -135,5 +139,15 @@ describe("R1 UI Contract Helpers (arc-client)", () => {
     expect(effortFor("deepseek-flash", "high")).toBe("high");
     expect(BACKENDS["deepseek-flash"].billing).toBe("api");
     expect(BACKENDS["gemini-3.8-flash"].note).toContain("免费层");
+  });
+
+  it("formats R4 patches, locates judge quotes, and covers eval groups & judge aspects", () => {
+    expect(formatPatchSummary(null)).toContain("内置");
+    expect(formatPatchSummary({ target: "note", stage: "extract", text: "保留原背景" })).toContain("保留原背景");
+    expect(formatPatchSummary({ target: "recall", maxPassages: 12 })).toContain("12");
+    expect(locateQuoteRange("旧港夜雾低垂，沉钟三鸣。", "沉钟三鸣")).toEqual({ start: 7, end: 11 });
+    expect(locateQuoteRange("旧港夜雾低垂", "不存在")).toBeNull();
+    expect(Object.keys(EVAL_GROUP_LABEL)).toEqual(["regression", "backlog", "safety", "holdout"]);
+    expect(Object.keys(JUDGE_ASPECT_LABEL)).toEqual(["plot", "character", "dialogue", "prose", "pace"]);
   });
 });

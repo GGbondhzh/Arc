@@ -14,6 +14,7 @@ interface ChaptersPanelProps {
   loading: boolean;
   onSelectChapter: (number: number) => void;
   onSaveEdit: (number: number, baseRev: number, title: string, text: string) => Promise<boolean>;
+  onReplayChapter: (number: number) => Promise<void>;
 }
 
 const ORIGIN_LABEL: Record<ChapterListItem["origin"], string> = {
@@ -30,6 +31,7 @@ export function ChaptersPanel({
   loading,
   onSelectChapter,
   onSaveEdit,
+  onReplayChapter,
 }: ChaptersPanelProps) {
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
@@ -175,15 +177,24 @@ export function ChaptersPanel({
                     {selectedChapter.current.title}
                   </h3>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {!editing ? (
-                    <button
-                      type="button"
-                      onClick={() => setEditing(true)}
-                      className="arc-glass-pill-active rounded-full px-4 py-1.5 text-xs font-semibold transition hover:opacity-90"
-                    >
-                      编辑正文
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void onReplayChapter(selectedChapter.current.number)}
+                        className="rounded-full border border-[var(--arc-border-strong)] px-3.5 py-1.5 text-xs font-medium transition hover:bg-[var(--arc-accent-soft)]"
+                      >
+                        重新登记试试（不改动书）
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditing(true)}
+                        className="arc-glass-pill-active rounded-full px-4 py-1.5 text-xs font-semibold transition hover:opacity-90"
+                      >
+                        编辑正文
+                      </button>
+                    </>
                   ) : (
                     <>
                       <button
