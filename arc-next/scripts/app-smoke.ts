@@ -4,7 +4,9 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { _electron } from "@playwright/test";
+import { _electron, type Page } from "@playwright/test";
+import type { Change } from "../src/shared/domain.ts";
+import type { Input, Method, Output, Result } from "../src/shared/ipc.ts";
 
 const root = new URL("..", import.meta.url).pathname;
 const packaged = process.argv[2];
@@ -16,13 +18,74 @@ const descendants = (pid: number): number[] => {
 };
 const alive = (pids: number[]) => pids.filter((p) => { try { process.kill(p, 0); return true; } catch { return false; } });
 const env = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && k !== "ELECTRON_RUN_AS_NODE")) as Record<string, string>;
+const ask = <M extends Method>(page: Page, method: M, input: Input<M>): Promise<Result<Output<M>>> =>
+  page.evaluate(([m, i]) => window.arc.request(m as never, i as never), [method, input] as const) as Promise<Result<Output<M>>>;
+const must = async <M extends Method>(page: Page, method: M, input: Input<M>): Promise<Output<M>> => {
+  const r = await ask(page, method, input);
+  if (!r.ok) throw new Error(`${method}: ${r.error.code} ${r.error.message}`);
+  return r.value;
+};
+const enginePid = (pids: number[]) => {
+  const rows = execFileSync("ps", ["-o", "pid=,command=", "-p", pids.join(",")], { encoding: "utf8" }).split("\n");
+  const found = rows.filter((r) => r.includes("--utility-sub-type=node.mojom.NodeService"));
+  assert.equal(found.length, 1, "expected exactly one engine process");
+  return Number(found[0]!.trim().split(/\s+/)[0]);
+};
+const secret = (id: string): Change => ({ kind: "secret", id, expectVersion: 0, body: { description: id } });
+
+/** Through the real window, preload, main process and engine. The engine is SIGKILLed while a confirmation is in flight. */
+async function closedLoop(page: Page, appPid: number) {
+  const book = (await must(page, "books.create", { title: "冒烟" })).id;
+  const propose = async (n: number) => {
+    const { id } = await must(page, "proposals.create", { bookId: book, content: { title: `第${n}章`, changes: Array.from({ length: 200 }, (_, i) => secret(`s${n}-${i}`)), chapter: { number: n, title: `第${n}章`, text: "正文。".repeat(3000), baseRev: 0 } } });
+    const { contentHash } = await must(page, "proposals.get", { proposalId: id });
+    return { proposalId: id, contentHash };
+  };
+  assert.equal((await must(page, "facts.list", { bookId: book })).entities.length, 0);
+  const first = await propose(1);
+  assert.equal((await must(page, "facts.list", { bookId: book })).entities.length, 0, "a proposal alone must not change facts");
+  const wrong = await ask(page, "proposals.confirm", { ...first, contentHash: "0".repeat(64) });
+  assert.equal(!wrong.ok && wrong.error.code, "HASH_MISMATCH");
+  assert.deepEqual(await must(page, "proposals.confirm", first), { revision: 1, repeated: false });
+
+  const kills: { delayMs: number; answer: string; savedAfterRecovery: boolean }[] = [];
+  for (const [i, delayMs] of [0, 4, 12].entries()) { // the app itself gives up after three crashes a minute
+    const n = i + 2, proposal = await propose(n), pid = enginePid(descendants(appPid));
+    const answer = ask(page, "proposals.confirm", proposal);
+    await new Promise((r) => setTimeout(r, delayMs));
+    process.kill(pid, "SIGKILL");
+    const reply = await answer;
+    for (let t = 0; ; t++) { if ((await ask(page, "engine.status", {})).ok) break; assert.ok(t < 100, "engine did not come back"); await new Promise((r) => setTimeout(r, 100)); }
+    assert.notEqual(enginePid(descendants(appPid)), pid);
+    assert.deepEqual((await must(page, "engine.status", {})).problems, []);
+    const { revision, entities } = await must(page, "facts.list", { bookId: book });
+    assert.ok(revision === n - 1 || revision === n);
+    assert.equal(entities.length, revision * 200, "facts must match the revision exactly");
+    assert.equal((await must(page, "chapters.list", { bookId: book })).length, revision);
+    if (reply.ok) assert.equal(revision, n, "an answered confirmation must be saved");
+    assert.deepEqual(await must(page, "proposals.confirm", proposal), { revision: n, repeated: revision === n });
+    kills.push({ delayMs, answer: reply.ok ? "ok" : reply.error.code, savedAfterRecovery: revision === n });
+  }
+  return kills;
+}
+async function afterRestart(page: Page) {
+  const book = (await must(page, "books.list", {}))[0]!;
+  assert.equal(book.revision, 4);
+  assert.deepEqual(await must(page, "commits.undo", { bookId: book.id, revision: 4 }), { revision: 5, repeated: false });
+  assert.equal((await must(page, "facts.list", { bookId: book.id })).entities.length, 600);
+  const current = (await must(page, "chapters.get", { bookId: book.id, number: 3 })).current;
+  await must(page, "chapters.edit", { bookId: book.id, number: 3, baseRev: current.rev, title: current.title, text: "作者手改。" });
+  const blocked = await ask(page, "commits.undo", { bookId: book.id, revision: 3 });
+  assert.equal(!blocked.ok && blocked.error.code, "HUMAN_EDITED");
+  return { restoredRevision: 4, afterUndo: 5, humanEditProtected: true };
+}
 
 try {
   for (const round of [1, 2]) {
     const t0 = Date.now();
     const app = await _electron.launch({ ...(packaged ? { executablePath: packaged } : { args: [root] }), env: { ...env, ARC_NEXT_DATA_DIR: dataDir } });
     const page = await app.firstWindow();
-    await page.getByText("数据库已拦截").waitFor({ timeout: 15_000 });
+    await page.waitForFunction(() => typeof window.arc?.request === "function", undefined, { timeout: 15_000 });
     const readyMs = Date.now() - t0;
     const reply = await page.evaluate(() => window.arc.request("engine.status", {}));
     assert.ok(reply.ok);
@@ -34,6 +97,7 @@ try {
       const refused = await page.evaluate(([m, i]) => window.arc.request(m as never, i as never), [method, input] as const) as { ok: boolean; error?: { code: string } };
       assert.equal(refused.error?.code, "INVALID");
     }
+    const r1 = round === 1 ? { engineKills: await closedLoop(page, app.process().pid!) } : await afterRestart(page);
     const pids = descendants(app.process().pid!);
     const ports = (() => { try { return execFileSync("lsof", ["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-p", pids.join(",")], { encoding: "utf8" }); } catch { return ""; } })()
       .split("\n").slice(1).filter(Boolean);
@@ -41,7 +105,7 @@ try {
     await app.close();
     await new Promise((r) => setTimeout(r, 1000));
     assert.deepEqual(alive(pids), [], "processes left behind");
-    console.log(JSON.stringify({ round, readyMs, processes: pids.length, listening: ports, sqlite: status.sqlite, node: status.node }));
+    console.log(JSON.stringify({ round, readyMs, processes: pids.length, listening: ports, sqlite: status.sqlite, node: status.node, ...r1 }));
   }
   console.log("smoke ok");
 } finally { rmSync(dataDir, { recursive: true, force: true }); }

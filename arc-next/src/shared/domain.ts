@@ -28,13 +28,13 @@ export const KINDS = Object.keys(bodies) as Kind[];
  * One entity change. body null removes the entity.
  * expectVersion is the version the proposer saw (0 = does not exist yet).
  */
-const change = <K extends Kind>(kind: K) => z.strictObject({
+const change = <K extends Kind, B extends z.ZodType>(kind: K, body: B) => z.strictObject({
   kind: z.literal(kind), id: Id, expectVersion: z.int().min(0),
-  body: bodies[kind].nullable(), quote: z.string().max(2000).optional(),
+  body: body.nullable(), quote: z.string().max(2000).optional(),
 });
 export const Change = z.discriminatedUnion("kind", [
-  change("character"), change("setting"), change("secret"), change("knowledge"), change("item"),
-  change("hook"), change("event"), change("fact"), change("summary"),
+  change("character", bodies.character), change("setting", bodies.setting), change("secret", bodies.secret), change("knowledge", bodies.knowledge), change("item", bodies.item),
+  change("hook", bodies.hook), change("event", bodies.event), change("fact", bodies.fact), change("summary", bodies.summary),
 ]);
 export type Change = z.infer<typeof Change>;
 

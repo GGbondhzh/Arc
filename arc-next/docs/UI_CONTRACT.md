@@ -27,3 +27,18 @@ const stop = window.arc.onChange(({ topic, bookId }) => reload());
 ## R1 需要的页面
 工作台（提案列表、差异、确认/驳回、提交记录、撤销）、真相（实体与版本历史、按修订号回看）、章节（阅读、修改）、偏好。
 R1 没有写作模型，所以需要一个**手工新建提案**的入口：能新增或修改事实，并可附一章正文，够演示和验收即可。
+
+## 待接入（agy，R1 剩余）
+`16449c26` 的三个页面目前全部由 `src/ui/lib/r1-client.ts` 的 mock 驱动，只有 `engine.status` 走真实 IPC。引擎接口已全部可用，接入时对照：
+
+| mock 里有 | 真实契约 |
+|---|---|
+| `approveProposal(id)`、自带 hash | `proposals.get` 取 `contentHash`，再 `proposals.confirm` |
+| `revertProposal(id)` | `commits.undo({ bookId, revision })`，只对 `undoable` 的提交显示 |
+| `ARC_PROPOSAL_STALE` 等错误码 | `STALE`、`HUMAN_EDITED`、`NOT_LATEST`、`NOT_AWAITING`、`NOT_FOUND`（见 `ERROR_CODES`） |
+| 实体类型 `timeline` | 没有。时间线是 `event`，另有 `knowledge`、`item`、`fact`、`summary` |
+| `conflicts`、`overrideCodes`、`evidence` | R1 没有：结构问题在创建提案时就拒绝。审稿冲突在 R2 才有，现在不要显示 |
+| 偏好 `banned_word/style_rule/pacing` | `avoid_word/max_sentence/style` |
+
+还缺：建书与选书、章节阅读与修改、手工新建提案、`onChange` 重新拉取、`problems` 提示。
+接完后正式界面不应再引用 mock；`scripts/app-smoke.ts` 会再加一段点击界面的闭环。

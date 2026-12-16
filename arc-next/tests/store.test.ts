@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -245,6 +245,8 @@ describe("backup and consistency check", () => {
     const dir2 = join(dir, "backups");
     const before = digest(db);
     for (let i = 0; i < 12; i++) backup(db, dir2);
+    for (const left of [".tmp", ".tmp-journal"]) writeFileSync(join(dir2, `arc-2020.db${left}`), "half");
+    backup(db, dir2);
     const files = readdirSync(dir2);
     expect(files).toHaveLength(10);
     const copy = openWriter(join(dir2, files.at(-1)!));

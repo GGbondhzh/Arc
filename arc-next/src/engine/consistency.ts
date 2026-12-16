@@ -25,6 +25,8 @@ export function findInconsistencies(db: DatabaseSync): string[] {
     if ((p.status === "reverted") !== undone.has(p.id)) problems.push(`提案 ${p.id} 的撤销记录不完整`);
     if (p.status === "draft" || p.status === "verified" || p.status === "confirmed") problems.push(`提案 ${p.id} 停在中间状态 ${p.status}`);
   }
+  for (const r of all<{ id: string }>(`SELECT id FROM proposals p WHERE status='awaiting_author'
+    AND base_revision <> (SELECT COALESCE(MAX(revision),0) FROM commits WHERE book_id=p.book_id)`)) problems.push(`提案 ${r.id} 已经过期，却仍在等待确认`);
 
   // Replay: what the confirmed proposals say should exist.
   const facts = new Map<string, string>(), chapters = new Map<string, string>();
