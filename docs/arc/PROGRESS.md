@@ -71,3 +71,12 @@
 - [x] P3 一次性副本冒烟（证据 `docs/arc/SMOKE_CLAUDE_CLI.md`）：第 4 章真实模型跑完，耗时 85.2s，token 合计 14128，审计 pass，停在 await_author；确认前没有任何落盘；在副本里确认后 revision 3→4、章节文件 9553 字节
 - [x] P3b 真实 LLM Judge 跑 13 例（CLI 后端）：5/13 通过，0 次 Judge 出错，87.8s，token 12770/3820；否决主要因为伏笔截止章的语义分歧，要做校准（不改样例迁就结果）
 - [x] P4 文档：三篇文档按实测更新（套餐后端冒烟、Judge 5/13、启用方式、与 API Key 方式的区别），新增 `SMOKE_CLAUDE_CLI.md`；验收：build / typecheck / test 通过（core 151 / 871，studio 56 / 360，cli 24 / 88），arc:eval 13/13
+
+## 阶段 Q（Mac App 打包）检查点
+- [x] Q0 环境：arm64，macOS 27.2.1，已装 Xcode CLT，**没有 Rust**，磁盘剩余 347G，Node 26；有 iconutil / sips / hdiutil / codesign
+- 方案：**Electron**。没有 Rust，Tauri 需要 Rust 工具链加 Node sidecar；Studio 是 Node/Hono 服务加已构建的前端，Electron 用 `ELECTRON_RUN_AS_NODE` 把服务作为子进程跑起来最直接
+- 布局：`apps/desktop/`（独立 npm 包，不进 pnpm workspace，不改根 lockfile）；用 esbuild 把服务打成单个 bundle，`@electron/packager` 生成 .app，hdiutil 打 dmg，codesign ad-hoc 签名
+- [ ] Q1 桌面壳（main / 服务入口 / 首启 demo / PATH 探测 / 单实例 / 菜单）
+- [ ] Q2 core：`GET /api/v1/arc/model/status`（探测 claude CLI 可达，不消耗额度）
+- [ ] Q3 图标 / 打包 / 签名 / dmg
+- [ ] Q4 实机验收 + 文档
