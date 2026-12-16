@@ -211,7 +211,7 @@ describe("command levels", () => {
   it("lets a step read and draft, and nothing else", () => {
     const refused = (Object.keys(requests) as Method[]).filter((m) => code(() => authorize("step", m)) === "FORBIDDEN");
     expect(refused).toEqual(["books.create", "proposals.refresh", "proposals.reject", "proposals.confirm", "commits.undo", "chapters.edit",
-      "jobs.start", "jobs.resume", "jobs.stop", "jobs.discard", "references.save", "references.remove", "settings.set", "preferences.add", "preferences.decide"]);
+      "jobs.start", "jobs.resume", "jobs.stop", "jobs.discard", "references.save", "references.remove", "settings.set", "keys.set", "keys.remove", "preferences.add", "preferences.decide"]);
     const reader = openReader(join(dir, "arc.db"));
     const step = createCommands(store, { caller: "step", reads: new Queries(reader), status });
     const p = step("proposals.create", { bookId: book, content: content([secret("s")]) });

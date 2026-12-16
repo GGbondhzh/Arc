@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { requests, type ChangeEvent, type EngineMessage, type EngineRequest, type Output } from "../shared/ipc.ts";
+import { BACKENDS, type ApiProvider } from "../shared/domain.ts";
+import { requests, type ChangeEvent, type EngineMessage, type EngineRequest, type KeyMessage, type KeyStatus, type Output } from "../shared/ipc.ts";
 import { createCommands } from "./commands.ts";
 import { findInconsistencies } from "./consistency.ts";
 import { backup } from "./db/backup.ts";
@@ -9,9 +10,11 @@ import { toFailure } from "./errors.ts";
 import { JobRunner } from "./jobs/runner.ts";
 import { JobStore } from "./jobs/store.ts";
 import { createAgyCli } from "./models/agy-cli.ts";
+import { createApiBackend } from "./models/api.ts";
+import { API_LEDGER_PATH, ApiLedger } from "./models/api-ledger.ts";
 import { createClaudeCli, estimateClaudeCall } from "./models/claude-cli.ts";
-import { ModelError } from "./models/errors.ts";
 import { Ledger, LEDGER_PATH, TRIAL_CAP } from "./models/ledger.ts";
+import { isPeak, MICRO } from "./models/pricing.ts";
 import { createScripted } from "./models/scripted.ts";
 import { Queries } from "./queries.ts";
 import { verifySkills } from "./skills/manifest.ts";
@@ -28,6 +31,21 @@ const reader = openReader(join(dataDir, "arc.db"));
 // even with a temporary data directory, so the cap cannot be sidestepped.
 const scripted = process.env.ARC_NEXT_SCRIPTED !== undefined;
 const ledger = new Ledger(scripted ? join(dataDir, "quota-scripted.db") : LEDGER_PATH);
+const apiLedger = new ApiLedger(scripted ? join(dataDir, "api-spend-scripted.db") : API_LEDGER_PATH);
+
+// The engine knows which keys exist. The key itself is fetched for one call and kept nowhere.
+let saved: KeyStatus = { deepseek: false, gemini: false };
+const waiting = new Map<number, { resolve: (key: string | null) => void; reject: (error: Error) => void }>();
+let nextKey = 1;
+const askKey = (provider: ApiProvider, signal?: AbortSignal) => new Promise<string | null>((resolve, reject) => {
+  const id = nextKey++;
+  const done = () => { waiting.delete(id); signal?.removeEventListener("abort", stop); };
+  const stop = () => { done(); reject(new Error("已取消")); };
+  waiting.set(id, { resolve: (key) => { done(); resolve(key); }, reject: (error) => { done(); reject(error); } });
+  signal?.addEventListener("abort", stop, { once: true });
+  send({ keyRequest: id, provider });
+});
+
 const skills = verifySkills(skillsDir);
 const problems = findInconsistencies(writer);
 for (const problem of problems) console.error("[arc-next] 一致性检查：", problem);
@@ -45,17 +63,19 @@ function guardsActive(): boolean {
 }
 const guards = guardsActive();
 const { v: sqlite } = reader.prepare("SELECT sqlite_version() v").get() as { v: string };
-const status = (): Output<"engine.status"> => ({ schemaVersion: SCHEMA_VERSION, sqlite, node: process.versions.node, skills, guardsActive: guards, problems, quota: { used: ledger.used(), cap: TRIAL_CAP, today: ledger.today() }, scripted });
+const status = (): Output<"engine.status"> => ({ schemaVersion: SCHEMA_VERSION, sqlite, node: process.versions.node, skills, guardsActive: guards, problems, quota: { used: ledger.used(), cap: TRIAL_CAP, today: ledger.today() },
+  apiSpend: { todayCny: apiLedger.today() / MICRO, totalCny: apiLedger.total() / MICRO, peak: isPeak(new Date()) }, scripted });
 
 const emit = (event: ChangeEvent) => send({ event });
 const store = new Store(writer, { beforeCommit: () => { backup(writer, join(dataDir, "backups")); }, emit });
 const jobs = new JobStore(writer, store, emit);
 const runner = new JobRunner({
-  jobs, reads: new Queries(reader), skills: loadSkillPacks(skillsDir),
-  backend: ({ backend, effort }, { limits }) => {
+  jobs, reads: new Queries(reader), skills: loadSkillPacks(skillsDir), hasKey: (provider) => saved[provider],
+  backend: ({ backend, effort }, { limits, api }) => {
     ledger.dayLimit = limits.day;
+    apiLedger.dayLimitMicro = Math.round(api.dayCny * MICRO);
     if (scripted) return createScripted({ ledger, delayMs: Number(process.env.ARC_NEXT_SCRIPTED) || 0 });
-    if (backend === "api") throw new ModelError("UNAVAILABLE", "API 后端还没有接入，请在设置里换成 claude 或 agy");
+    if (BACKENDS[backend].billing === "api") return createApiBackend({ model: backend, effort, ledger: apiLedger, cnyPerUsd: api.cnyPerUsd, key: askKey });
     return backend === "agy" ? createAgyCli({ ledger, effort }) : { name: "claude", call: createClaudeCli({ ledger, effort }), estimate: estimateClaudeCall };
   },
 });
@@ -63,10 +83,12 @@ const runner = new JobRunner({
 if (!problems.length) jobs.recover();
 const command = createCommands(store, { caller: "author", jobs: { store: jobs, runner }, status });
 
-process.parentPort.on("message", ({ data }: { data: EngineRequest | { shutdown: true } }) => {
+process.parentPort.on("message", ({ data }: { data: EngineRequest | KeyMessage | { shutdown: true } }) => {
+  if ("keys" in data) { saved = data.keys; return; }
+  if ("keyReply" in data) { const w = waiting.get(data.keyReply); if (data.error) w?.reject(new Error(data.error)); else w?.resolve(data.key); return; }
   if ("shutdown" in data) {
     runner.shutdown(); // signals the CLI process groups; the next start marks the jobs as interrupted
-    reader.close(); writer.close(); ledger.close();
+    reader.close(); writer.close(); ledger.close(); apiLedger.close();
     process.exit(0);
   }
   try {

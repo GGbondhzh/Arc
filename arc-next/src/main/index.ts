@@ -1,7 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell, utilityProcess, type UtilityProcess } from "electron";
-import { isMethod, requests, type ArcFailure, type EngineMessage, type EngineRequest, type Result } from "../shared/ipc.ts";
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell, safeStorage, utilityProcess, type UtilityProcess } from "electron";
+import { isMethod, requests, type ArcFailure, type EngineMessage, type EngineRequest, type Input, type KeyMessage, type KeyStatus, type Method, type Result } from "../shared/ipc.ts";
+import { KeyStore } from "./keys.ts";
 
 app.setName("Arc Next");
 // Tests point this at a temp directory; the app never reads the old Arc's data.
@@ -15,13 +16,34 @@ let nextId = 1;
 const pending = new Map<number, (result: Result<unknown>) => void>();
 const failure = (code: ArcFailure["code"], message: string, details?: Record<string, unknown>): Result<never> => ({ ok: false, error: { code, message, ...(details ? { details } : {}) } });
 
+const keys = new KeyStore(join(dataDir, "api-keys.json"), {
+  available: () => safeStorage.isAsyncEncryptionAvailable(), encrypt: (text) => safeStorage.encryptStringAsync(text),
+  decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
+});
+const tellEngine = (message: KeyMessage) => { engine?.postMessage(message); };
+/** Answered here, so that a new key never travels through the engine. */
+async function keyRequest(method: Method, input: unknown): Promise<Result<KeyStatus>> {
+  try {
+    if (method === "keys.status") return { ok: true, value: keys.status() };
+    const i = input as Input<"keys.set">, value = method === "keys.set" ? await keys.set(i.provider, i.key) : keys.remove(i.provider);
+    tellEngine({ keys: value });
+    window?.webContents.send("arc:change", { topic: "keys" });
+    return { ok: true, value };
+  } catch (error) { return failure("KEY_STORE", (error as Error).message); }
+}
+
 function startEngine(): Promise<void> {
   mkdirSync(dataDir, { recursive: true });
   const skills = app.isPackaged ? join(process.resourcesPath, "inkos-skills") : join(app.getAppPath(), "assets", "inkos-skills");
   return new Promise((resolve, reject) => {
     engine = utilityProcess.fork(join(import.meta.dirname, "engine.js"), [dataDir, skills], { serviceName: "Arc Engine", stdio: "inherit" });
     engine.on("message", (message: EngineMessage) => {
-      if ("ready" in message) return resolve();
+      if ("ready" in message) { tellEngine({ keys: keys.status() }); return resolve(); }
+      if ("keyRequest" in message) {
+        const keyReply = message.keyRequest;
+        void keys.get(message.provider).then((key) => tellEngine({ keyReply, key }), (error: Error) => tellEngine({ keyReply, key: null, error: error.message }));
+        return;
+      }
       if ("event" in message) { window?.webContents.send("arc:change", message.event); return; }
       const { id, ...result } = message;
       pending.get(id)?.(result);
@@ -52,6 +74,7 @@ ipcMain.handle("arc", async (event, method: unknown, input: unknown): Promise<Re
   if (event.senderFrame !== window?.webContents.mainFrame || !isMethod(method)) return failure("INVALID", "未知请求");
   const parsed = requests[method].input.safeParse(input);
   if (!parsed.success) return failure("INVALID", "输入不合格", { problems: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) });
+  if (method.startsWith("keys.")) return keyRequest(method, parsed.data);
   if (!engine) return failure("ENGINE_RESTARTED", "引擎未运行");
   const id = nextId++;
   const result = await new Promise<Result<unknown>>((resolve) => {

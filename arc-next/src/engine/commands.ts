@@ -22,7 +22,9 @@ export function authorize(caller: Caller, method: Method): void {
   if (level !== "read" && !STEP_MAY_DRAFT.has(method)) throw new ArcError("FORBIDDEN", `写作步骤不能执行 ${method}，这需要作者操作`);
 }
 
-type Handlers = { [M in Method]: (input: Input<M>) => Output<M> };
+/** keys.* never get here: the main process answers them, so a key cannot pass through the part that writes the database. */
+type EngineMethod = Exclude<Method, `keys.${string}`>;
+type Handlers = { [M in EngineMethod]: (input: Input<M>) => Output<M> };
 
 export function createCommands(store: Store, options: { caller: Caller; reads?: Queries; jobs?: { store: JobStore; runner: JobRunner }; status: () => Output<"engine.status"> }) {
   const reads = options.reads ?? store;
@@ -65,7 +67,8 @@ export function createCommands(store: Store, options: { caller: Caller; reads?: 
     authorize(options.caller, method);
     const parsed = requests[method].input.safeParse(input);
     if (!parsed.success) throw new ArcError("INVALID", "输入不合格", { problems: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) });
-    const output = (handlers[method] as (i: unknown) => unknown)(parsed.data);
+    if (method === "keys.status" || method === "keys.set" || method === "keys.remove") throw new ArcError("FORBIDDEN", "API key 由主进程保管，引擎不处理");
+    const output = (handlers[method as EngineMethod] as (i: unknown) => unknown)(parsed.data);
     return requests[method].output.parse(output) as Output<M>;
   };
 }

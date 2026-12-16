@@ -210,8 +210,6 @@ export class Store extends Queries {
     this.emit({ topic: "references" });
   }
   saveSettings(value: Settings): Settings {
-    const reserved = Object.entries(value.stages).filter(([, c]) => c.backend === "api").map(([stage]) => stage);
-    if (reserved.length) throw new ArcError("INVALID", "API 后端还没有接入，请选择 claude 或 agy", { problems: reserved });
     tx(this.db, () => this.run("INSERT INTO settings (id,value) VALUES (1,?) ON CONFLICT (id) DO UPDATE SET value=excluded.value", JSON.stringify(value)));
     this.emit({ topic: "settings" });
     return this.settings();

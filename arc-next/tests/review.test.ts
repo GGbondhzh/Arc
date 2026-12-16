@@ -16,7 +16,7 @@ import { countChars, stateChecks, textChecks } from "../src/engine/steps/checks.
 import type { Extraction } from "../src/engine/steps/extraction.ts";
 import { applyEdits, type ChapterPlan } from "../src/engine/steps/prompts.ts";
 import { mergeReviews } from "../src/engine/steps/review.ts";
-import { DEFAULT_SETTINGS, STAGES, type Body, type Kind } from "../src/shared/domain.ts";
+import { DEFAULT_SETTINGS, effortFor, Settings, STAGES, type Body, type Kind } from "../src/shared/domain.ts";
 import { CHAPTER, engine, FOUNDATION, founded, skills, type EngineOptions } from "./support/jobs.ts";
 
 let dir: string, n = 0;
@@ -206,10 +206,11 @@ describe("stages and language", () => {
     expect(STAGES).toHaveLength(8);
   });
 
-  it("refuses the reserved API backend", () => {
-    const e = make();
-    expect(() => e.store.saveSettings({ ...DEFAULT_SETTINGS, stages: { ...DEFAULT_SETTINGS.stages, review: { backend: "api", effort: "low" } } })).toThrow(/还没有接入/);
-    expect(e.store.settings()).toEqual(DEFAULT_SETTINGS);
+  it("refuses a level the backend does not have, and leaves the defaults on the plan", () => {
+    const of = (backend: string, effort: string) => Settings.safeParse({ ...DEFAULT_SETTINGS, stages: { ...DEFAULT_SETTINGS.stages, review: { backend, effort } } }).success;
+    expect([of("deepseek-flash", "max"), of("deepseek-flash", "medium"), of("claude", "max"), of("gemini-3.8-flash", "medium"), of("api", "low")]).toEqual([true, false, false, true, false]);
+    expect(Object.values(DEFAULT_SETTINGS.stages).every((c) => c.backend === "claude")).toBe(true);
+    expect([effortFor("deepseek-v4-pro", "medium"), effortFor("claude", "max"), effortFor("agy", "high")]).toEqual(["low", "low", "high"]);
   });
 
   it("en-zh: English instructions and settings with the Chinese name table; translated once, facts stay Chinese", async () => {

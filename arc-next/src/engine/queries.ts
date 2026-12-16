@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS, Settings, type Body, type Citation, type Issue, type 
 import type { Entity, Output } from "../shared/ipc.ts";
 import { keyOf, type EntityRow } from "./domain/changes.ts";
 import { ArcError } from "./errors.ts";
+import { MICRO } from "./models/pricing.ts";
 
 export interface ProposalRow {
   seq: number; id: string; book_id: string; kind: "change" | "undo"; source: "author" | "model"; undoes: string | null;
@@ -153,7 +154,8 @@ export class Queries {
     const value = JSON.parse(row.value) as Record<string, unknown>;
     // R2 had one backend for everything: keep the limits the author set, take the new per-stage defaults.
     if (!value.stages) { const { limits, contextTokens } = value; return Settings.parse({ ...DEFAULT_SETTINGS, limits, contextTokens }); }
-    return Settings.parse(value);
+    // R3 had no API backends.
+    return Settings.parse({ api: DEFAULT_SETTINGS.api, ...value });
   }
 
   // ── jobs ───────────────────────────────────────────────────────────────────
@@ -163,6 +165,9 @@ export class Queries {
     if (!row) throw new ArcError("NOT_FOUND", "没有这个任务");
     return row;
   }
+  /** Plan tokens and API money are two budgets; a call counts in exactly one of them. */
+  jobTokens(jobId: string): number { return this.one<{ n: number }>("SELECT COALESCE(SUM(c.charged),0) n FROM model_calls c JOIN job_steps s ON s.id=c.step_id WHERE s.job_id=? AND c.cost_micro IS NULL", jobId)!.n; }
+  jobMicro(jobId: string): number { return this.one<{ n: number }>("SELECT COALESCE(SUM(c.cost_micro),0) n FROM model_calls c JOIN job_steps s ON s.id=c.step_id WHERE s.job_id=?", jobId)!.n; }
   protected outcomeUnknown(jobId: string): boolean {
     // Reviewers run side by side, so look at every step that was not run again since, not just the last one.
     return this.one("SELECT 1 FROM job_steps s WHERE job_id=? AND status='outcome_unknown' AND NOT EXISTS (SELECT 1 FROM job_steps t WHERE t.job_id=s.job_id AND t.name=s.name AND t.id>s.id AND t.status<>'outcome_unknown')", jobId) !== undefined;
@@ -174,7 +179,7 @@ export class Queries {
       error: j.error_code ? { code: j.error_code, message: j.error ?? "" } : null,
       outcomeUnknown: (j.status === "interrupted" || j.status === "failed") && this.outcomeUnknown(j.id),
       proposalId: j.proposal_id, proposalStatus: j.proposal_id ? this.proposal(j.proposal_id).status : null,
-      tokens: this.one<{ n: number }>("SELECT COALESCE(SUM(c.charged),0) n FROM model_calls c JOIN job_steps s ON s.id=c.step_id WHERE s.job_id=?", j.id)!.n,
+      tokens: this.jobTokens(j.id), apiCny: this.jobMicro(j.id) / MICRO,
       createdAt: j.created_at, updatedAt: j.updated_at,
     };
   }
@@ -197,7 +202,7 @@ export class Queries {
     return {
       job,
       steps: this.all("SELECT id, name, round, status, error, started_at startedAt, ended_at endedAt FROM job_steps WHERE job_id=? ORDER BY id", id),
-      calls: this.all(`SELECT c.id, s.name step, c.backend, c.model, c.effort, c.status, c.estimate, c.charged, c.input, c.output, c.cache_read cacheRead, c.cache_write cacheWrite, c.duration_ms durationMs, c.error, c.started_at startedAt
+      calls: this.all(`SELECT c.id, s.name step, c.backend, c.model, c.effort, c.status, c.estimate, c.charged, c.input, c.output, c.cache_read cacheRead, c.cache_write cacheWrite, c.thinking, c.cost_micro/1e6 costCny, c.duration_ms durationMs, c.error, c.started_at startedAt
         FROM model_calls c JOIN job_steps s ON s.id=c.step_id WHERE s.job_id=? ORDER BY c.id`, id),
       plan,
       context: context && { tokens: context.tokens, budget: context.budget, included: context.included, omitted: context.omitted, gaps: context.gaps },

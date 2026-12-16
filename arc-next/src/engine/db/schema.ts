@@ -8,7 +8,7 @@
  *
  * Deleted entity = a version whose body is JSON null. Deleted chapter = a revision with NULL text.
  */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 const NOW = "(strftime('%Y-%m-%dT%H:%M:%fZ','now'))";
 
 export const SCHEMA = `
@@ -213,4 +213,10 @@ export const SCHEMA_V4 = `
 ALTER TABLE model_calls ADD COLUMN effort TEXT;
 ALTER TABLE proposal_evidence ADD COLUMN reviews TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(reviews));
 CREATE TABLE localizations (hash TEXT PRIMARY KEY, text TEXT NOT NULL) STRICT;
+`;
+
+/** API backends. cost_micro is millionths of a yuan; NULL marks a call on a plan, which is counted in tokens instead. */
+export const SCHEMA_V5 = `
+ALTER TABLE model_calls ADD COLUMN thinking INTEGER;
+ALTER TABLE model_calls ADD COLUMN cost_micro INTEGER CHECK (cost_micro >= 0);
 `;

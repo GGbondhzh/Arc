@@ -9,7 +9,8 @@ import { ModelError } from "./errors.ts";
 export const LEDGER_PATH = join(homedir(), "Library", "Application Support", "Arc Next", "quota.db");
 export const TRIAL_CAP = 2_000_000;
 
-export interface Usage { input: number; output: number; cacheWrite: number; cacheRead: number }
+/** thinking is the part of output spent on thinking, where the service reports it. */
+export interface Usage { input: number; output: number; cacheWrite: number; cacheRead: number; thinking?: number }
 export const usageTotal = (u: Usage) => u.input + u.output + u.cacheWrite + u.cacheRead;
 
 /**

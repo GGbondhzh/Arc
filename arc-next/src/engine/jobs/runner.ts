@@ -1,11 +1,13 @@
 import { z } from "zod";
-import type { JobSpec, ProposalContent, Settings, Stage, StageChoice, StepName } from "../../shared/domain.ts";
+import { BACKENDS, STAGES, type ApiProvider, type JobSpec, type ProposalContent, type Settings, type Stage, type StageChoice, type StepName } from "../../shared/domain.ts";
 import type { Output } from "../../shared/ipc.ts";
 import { ContextError } from "../context/assemble.ts";
 import { ArcError } from "../errors.ts";
 import type { Backend, ModelCall, ModelReply, ModelRequest } from "../models/claude-cli.ts";
+import { missingKey } from "../models/api.ts";
 import { ModelError, redact, STOP_ALL } from "../models/errors.ts";
 import { usageTotal } from "../models/ledger.ts";
+import { MICRO } from "../models/pricing.ts";
 import { submitJson } from "../models/submit.ts";
 import type { JobRow, Queries } from "../queries.ts";
 import type { Skills } from "../skills/packs.ts";
@@ -37,19 +39,29 @@ export interface StepContext {
 }
 
 export class JobRunner {
-  private readonly o: { jobs: JobStore; reads: Queries; backend: (choice: StageChoice, settings: Settings) => Backend; skills: Skills };
+  private readonly o: { jobs: JobStore; reads: Queries; backend: (choice: StageChoice, settings: Settings) => Backend; skills: Skills; /** Whether the author saved a key. */ hasKey?: (provider: ApiProvider) => boolean };
   private readonly active = new Map<string, { abort: AbortController; done: Promise<void> }>();
   constructor(options: JobRunner["o"]) { this.o = options; }
 
   start(bookId: string, spec: JobSpec): Output<"jobs.start"> {
+    this.requireKeys(spec);
     const id = this.o.jobs.create(bookId, spec);
     this.launch(id);
     return this.o.jobs.view(id);
   }
   resume(id: string, acknowledgeUnknown: boolean): Output<"jobs.resume"> {
+    this.requireKeys(JSON.parse(this.o.jobs.jobOf(id).spec) as JobSpec);
     this.o.jobs.resume(id, acknowledgeUnknown);
     this.launch(id);
     return this.o.jobs.view(id);
+  }
+  /** Found out before anything is spent, instead of halfway through a chapter. */
+  private requireKeys(spec: JobSpec): void {
+    const settings = this.o.reads.settings(), translates = spec.kind === "chapter" && (spec.language ?? settings.language) === "en-zh";
+    const used = STAGES.filter((s) => s.startsWith("foundation.") === (spec.kind === "foundation") && (s !== "localize" || translates));
+    const providers = new Set(used.map((s) => BACKENDS[settings.stages[s].backend].provider).filter((p) => p !== null));
+    const missing = [...providers].filter((p) => !(this.o.hasKey?.(p) ?? false));
+    if (missing.length) throw new ArcError("INVALID", missingKey(missing), { missingKeys: missing });
   }
   /** The job turns "interrupted" once the CLI process is gone; watch for the event. */
   stop(id: string): Output<"jobs.stop"> {
@@ -111,10 +123,11 @@ export class JobRunner {
       const requestHash = sha256(JSON.stringify([request.system, request.prompt, request.jsonSchema ?? null]));
       const stored = jobs.storedReply(job.id, name, requestHash);
       if (stored) return stored;
-      const choice = settings.stages[stageOf(name)], backend = this.o.backend(choice, settings), estimate = backend.estimate(request);
+      const choice = settings.stages[stageOf(name)], backend = this.o.backend(choice, settings), estimate = backend.estimate(request), { limits } = settings;
+      const estimateMicro = backend.estimateMicro?.(request), money = estimateMicro === undefined ? {} : { money: { estimateMicro, jobMicro: Math.round(settings.api.jobCny * MICRO) } };
       // Calls in flight hold their worst case. Let them settle before deciding that this one does not fit.
-      while (inFlight.size && !jobs.fitsJob(job.id, estimate, settings.limits.job)) { await Promise.race(inFlight); live(); }
-      const callId = jobs.openCall(job.id, stepId, { backend: backend.name, effort: choice.effort, purpose: name, requestHash, skillHash, contextHash: sha256(request.prompt), estimate, limits: settings.limits });
+      while (inFlight.size && !jobs.fitsJob(job.id, { estimate, limits, ...money })) { await Promise.race(inFlight); live(); }
+      const callId = jobs.openCall(job.id, stepId, { backend: backend.name, effort: choice.effort, purpose: name, requestHash, skillHash, contextHash: sha256(request.prompt), estimate, limits, ...money });
       const others = [...inFlight];
       try {
         const sent = backend.call({ ...request, signal }), settled = sent.then(() => {}, () => {}).finally(() => inFlight.delete(settled));
@@ -128,9 +141,9 @@ export class JobRunner {
         // The day limit and the shared cap also count worst cases in flight: refused now, it may fit once they settle.
         const waits = unsent && (error.code === "BUDGET" || error.code === "QUOTA_CAP") && others.length > 0;
         if (known && !waits && STOP_ALL.has(error.code)) stopped = error;
-        jobs.failCall(callId, unsent ? "refused" : known && !error.outcomeUnknown ? "failed" : "unknown", known ? error.charged : estimate, `${code}: ${message}`);
+        jobs.failCall(callId, unsent ? "refused" : known && !error.outcomeUnknown ? "failed" : "unknown", known ? error.charged : estimate, estimateMicro === undefined ? null : known ? error.costMicro : estimateMicro, `${code}: ${message}`);
         if (waits) { await Promise.race(others); return metered(name, stepId, skillHash)(request); }
-        throw known ? error : new ModelError("FAILED", message, { outcomeUnknown: true, charged: estimate });
+        throw known ? error : new ModelError("FAILED", message, { outcomeUnknown: true, charged: estimate, costMicro: estimateMicro ?? 0 });
       }
     };
 

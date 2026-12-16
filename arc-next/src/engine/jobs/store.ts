@@ -6,13 +6,17 @@ import { tx } from "../db/open.ts";
 import { ArcError } from "../errors.ts";
 import type { ModelReply } from "../models/claude-cli.ts";
 import { ModelError } from "../models/errors.ts";
+import { yuan } from "../models/pricing.ts";
 import { Queries, type JobRow } from "../queries.ts";
 import type { Store } from "../store.ts";
 
 type Arg = string | number | null;
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 export interface Evidence { citations: Citation[]; issues: Issue[]; gaps: string[]; reviews: Review[] }
-export interface CallInfo { backend: string; effort: string; purpose: string; requestHash: string; skillHash: string; contextHash: string; estimate: number; limits: { call: number; job: number } }
+export interface CallInfo { backend: string; effort: string; purpose: string; requestHash: string; skillHash: string; contextHash: string; estimate: number;
+  limits: { call: number; job: number };
+  /** Set for API backends: the worst-case price replaces the token limits. */
+  money?: { estimateMicro: number; jobMicro: number } }
 
 /** Job bookkeeping. Every method is one transaction, so whatever kills the engine, the next start can tell exactly what had finished. */
 export class JobStore extends Queries {
@@ -110,22 +114,24 @@ export class JobStore extends Queries {
       WHERE s.job_id=? AND s.name=? AND c.request_hash=? AND c.status='ok' AND s.status IN ('interrupted','outcome_unknown','failed') AND COALESCE(s.error,'') NOT LIKE 'BAD_OUTPUT%' ORDER BY c.id DESC LIMIT 1`, jobId, name, requestHash);
     return row && (JSON.parse(row.reply) as ModelReply);
   }
-  jobTokens(jobId: string): number { return this.one<{ n: number }>("SELECT COALESCE(SUM(c.charged),0) n FROM model_calls c JOIN job_steps s ON s.id=c.step_id WHERE s.job_id=?", jobId)!.n; }
 
   saveLocalizations(pairs: ReadonlyArray<readonly [hash: string, text: string]>): void {
     tx(this.db, () => { for (const [hash, text] of pairs) this.run("INSERT INTO localizations (hash,text) VALUES (?,?) ON CONFLICT (hash) DO NOTHING", hash, text); });
   }
   /** Would the worst case fit right now, counting calls still in flight? */
-  fitsJob(jobId: string, estimate: number, limit: number): boolean { return this.jobTokens(jobId) + estimate <= limit; }
+  fitsJob(jobId: string, { estimate, limits, money }: Pick<CallInfo, "estimate" | "limits" | "money">): boolean {
+    return money ? money.estimateMicro === 0 || this.jobMicro(jobId) + money.estimateMicro <= money.jobMicro : this.jobTokens(jobId) + estimate <= limits.job;
+  }
 
   /** Written before sending. A call whose worst case does not fit is recorded as refused and never sent. */
   openCall(jobId: string, stepId: number, c: CallInfo): number {
     const { id, refusal } = tx(this.db, () => {
-      const spent = this.jobTokens(jobId);
-      const refusal = c.estimate > c.limits.call ? `这次调用最多 ${c.estimate} token，超过单次上限 ${c.limits.call}，没有发出`
+      const spent = this.jobTokens(jobId), { money } = c;
+      const refusal = money ? (this.fitsJob(jobId, c) ? null : `本任务的 API 已花 ${yuan(this.jobMicro(jobId))}，这次最多 ${yuan(money.estimateMicro)}，超过单章上限 ${yuan(money.jobMicro)}，没有发出`)
+        : c.estimate > c.limits.call ? `这次调用最多 ${c.estimate} token，超过单次上限 ${c.limits.call}，没有发出`
         : spent + c.estimate > c.limits.job ? `本任务已用 ${spent}，这次最多 ${c.estimate}，超过单个任务上限 ${c.limits.job}，没有发出` : null;
-      const id = Number(this.run("INSERT INTO model_calls (step_id,backend,effort,purpose,request_hash,skill_hash,context_hash,status,estimate,charged,error) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-        stepId, c.backend, c.effort, c.purpose, c.requestHash, c.skillHash, c.contextHash, refusal ? "refused" : "sent", c.estimate, refusal ? 0 : c.estimate, refusal && `BUDGET: ${refusal}`).lastInsertRowid);
+      const id = Number(this.run("INSERT INTO model_calls (step_id,backend,effort,purpose,request_hash,skill_hash,context_hash,status,estimate,charged,cost_micro,error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        stepId, c.backend, c.effort, c.purpose, c.requestHash, c.skillHash, c.contextHash, refusal ? "refused" : "sent", c.estimate, refusal ? 0 : c.estimate, money ? (refusal ? 0 : money.estimateMicro) : null, refusal && `BUDGET: ${refusal}`).lastInsertRowid);
       return { id, refusal };
     });
     if (refusal) throw new ModelError("BUDGET", refusal);
@@ -133,11 +139,11 @@ export class JobStore extends Queries {
   }
   closeCall(id: number, reply: ModelReply, charged: number): void {
     const u = reply.usage;
-    tx(this.db, () => this.run("UPDATE model_calls SET status='ok', model=?, charged=?, input=?, output=?, cache_write=?, cache_read=?, duration_ms=?, reply=? WHERE id=?",
-      reply.model, charged, u.input, u.output, u.cacheWrite, u.cacheRead, Math.round(reply.durationMs), JSON.stringify(reply), id));
+    tx(this.db, () => this.run("UPDATE model_calls SET status='ok', model=?, charged=?, input=?, output=?, cache_write=?, cache_read=?, thinking=?, cost_micro=?, duration_ms=?, reply=? WHERE id=?",
+      reply.model, charged, u.input, u.output, u.cacheWrite, u.cacheRead, u.thinking ?? null, reply.costMicro ?? null, Math.round(reply.durationMs), JSON.stringify(reply), id));
   }
-  failCall(id: number, status: "refused" | "failed" | "unknown", charged: number, error: string): void {
-    tx(this.db, () => this.run("UPDATE model_calls SET status=?, charged=?, error=? WHERE id=?", status, charged, error.slice(0, 400), id));
+  failCall(id: number, status: "refused" | "failed" | "unknown", charged: number, costMicro: number | null, error: string): void {
+    tx(this.db, () => this.run("UPDATE model_calls SET status=?, charged=?, cost_micro=?, error=? WHERE id=?", status, charged, costMicro, error.slice(0, 400), id));
   }
 
   /** Proposal, its evidence and "job ready" appear together or not at all. */

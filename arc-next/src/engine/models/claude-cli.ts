@@ -9,10 +9,10 @@ export interface ModelRequest {
   jsonSchema?: object;
   maxOutputTokens: number; timeoutMs?: number; signal?: AbortSignal;
 }
-export interface ModelReply { text: string; structured?: unknown; usage: Usage; durationMs: number; turns: number; model: string }
+export interface ModelReply { text: string; structured?: unknown; usage: Usage; durationMs: number; turns: number; model: string; /** What an API call cost, in millionths of a yuan. Absent for plan backends. */ costMicro?: number }
 export type ModelCall = (request: ModelRequest) => Promise<ModelReply>;
-/** estimate is the worst case in tokens, known before sending. */
-export interface Backend { name: string; call: ModelCall; estimate: (request: ModelRequest) => number }
+/** estimate is the worst case in tokens, known before sending. estimateMicro is its price and exists only for API backends. */
+export interface Backend { name: string; call: ModelCall; estimate: (request: ModelRequest) => number; estimateMicro?: (request: ModelRequest) => number }
 
 /**
  * Measured on CLI 2.1.348: after hitting the output limit the CLI retries by itself, four

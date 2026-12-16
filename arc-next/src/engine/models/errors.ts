@@ -8,12 +8,15 @@ export class ModelError extends Error {
   readonly outcomeUnknown: boolean;
   /** Tokens this failed request cost. 0 = it never left this Mac. */
   readonly charged: number;
-  constructor(code: ModelErrorCode, message: string, options: { outcomeUnknown?: boolean; charged?: number } = {}) {
+  /** The same in money, for API backends. */
+  readonly costMicro: number;
+  constructor(code: ModelErrorCode, message: string, options: { outcomeUnknown?: boolean; charged?: number; costMicro?: number } = {}) {
     super(message);
     this.name = "ModelError";
     this.code = code;
     this.outcomeUnknown = options.outcomeUnknown ?? false;
     this.charged = options.charged ?? 0;
+    this.costMicro = options.costMicro ?? 0;
   }
 }
 
@@ -23,6 +26,7 @@ export const STOP_ALL: ReadonlySet<ModelErrorCode> = new Set(["QUOTA_CAP", "BUDG
 export function redact(text: string): string {
   return text
     .replace(/Bearer\s+\S+/gi, "[REDACTED]")
+    .replace(/\bAIza[\w-]{10,}/g, "[REDACTED]").replace(/\bAQ\.[\w-]{10,}/g, "[REDACTED]")
     .replace(/\b(sk|key|token)-[\w-]{6,}/gi, "[REDACTED]")
     .replace(/\b(api[_-]?key|authorization|cookie|token)\s*[=:]\s*\S+/gi, "[REDACTED]")
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[EMAIL]");
