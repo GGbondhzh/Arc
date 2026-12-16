@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Arc app icon: derived from the ArcLogo geometry (story arc + decision anchor). Placeholder until design assets land. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#23272f"/>
+      <stop offset="1" stop-color="#0b0d10"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="0.45" stop-color="#ffffff" stop-opacity="0.02"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="stroke" x1="224" y1="736" x2="800" y2="304" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f4efe6" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#f4efe6"/>
+    </linearGradient>
+  </defs>
+  <!-- macOS icon grid: 824px rounded square centred on a 1024 canvas -->
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#sheen)"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="3"/>
+  <path d="M288 704 L736 704" stroke="#f4efe6" stroke-opacity="0.22" stroke-width="16" stroke-linecap="round" stroke-dasharray="36 46"/>
+  <path d="M256 704 C328 432 504 288 760 288" fill="none" stroke="url(#stroke)" stroke-width="64" stroke-linecap="round"/>
+  <circle cx="760" cy="288" r="62" fill="#e9b949"/>
+  <circle cx="760" cy="288" r="62" fill="none" stroke="#ffffff" stroke-opacity="0.25" stroke-width="4"/>
+  <circle cx="256" cy="704" r="40" fill="#f4efe6" fill-opacity="0.62"/>
+</svg>

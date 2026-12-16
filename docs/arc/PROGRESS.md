@@ -78,5 +78,5 @@
 - 布局：`apps/desktop/`（独立 npm 包，不进 pnpm workspace，不改根 lockfile）；用 esbuild 把服务打成单个 bundle，`@electron/packager` 生成 .app，hdiutil 打 dmg，codesign ad-hoc 签名
 - [x] Q1 桌面壳 `apps/desktop`：electron 45.5.0（自带 Node 24.22.3，`node:sqlite` 可用）、esbuild 打包服务（13M）、`main.cjs`（单实例、空闲端口只绑 127.0.0.1、登录 shell PATH 探测加常见目录、健康检查、菜单、退出时 SIGTERM→3s→SIGKILL）、`server-entry.mjs`（首次启动生成 demo 书，并写入默认的 `.inkos/arc-model.json` claude-cli opus/medium）。在 Electron Node 下单独实测：books 200、skills 21、首页 200、model/status ready（claude 2.1.333）。注：npm 默认不跑依赖安装脚本，electron / esbuild 的 install.js 是手动执行的
 - [x] Q2 core `probeClaudeCli` / `probeArcModelBackend` + Studio `GET /api/v1/arc/model/status`（只跑 `claude --version`，不消耗额度、不读密钥）；测试 core +1、studio +1
-- [ ] Q3 图标 / 打包 / 签名 / dmg
+- [x] Q3 图标 `apps/desktop/assets/icon.svg` → `icon.icns`（用 ArcLogo 几何做的占位图标，不是 Electron 默认图标，等 agy 素材再替换）；`scripts/package.mjs`：打包服务 + sharp darwin 预编译依赖 + @electron/packager（arm64，不用 asar）+ codesign ad-hoc + hdiutil 生成 dmg。产物：`release/Arc-darwin-arm64/Arc.app` 302M、`release/Arc-0.1.0-arm64.dmg` 144M，Signature=adhoc
 - [ ] Q4 实机验收 + 文档
