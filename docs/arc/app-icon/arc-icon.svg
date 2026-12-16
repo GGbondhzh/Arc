@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <!-- Drop shadow under macOS squircle -->
+    <filter id="icon-shadow" x="40" y="56" width="944" height="944" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="24" stdDeviation="28" flood-color="#05070c" flood-opacity="0.34" />
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#05070c" flood-opacity="0.22" />
+    </filter>
+
+    <!-- Obsidian glass base gradient (high contrast on both light & dark macOS Docks) -->
+    <linearGradient id="base-bg" x1="160" y1="100" x2="864" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#232838" />
+      <stop offset="48%" stop-color="#151924" />
+      <stop offset="100%" stop-color="#0c0f17" />
+    </linearGradient>
+
+    <!-- Subtle top atmospheric luminance inside the glass body -->
+    <radialGradient id="top-bloom" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(390 210) rotate(52) scale(640 540)">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.20" />
+      <stop offset="45%" stop-color="#a8b8d8" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Warm subtle reflection near the decision anchor node -->
+    <radialGradient id="anchor-bloom" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(704 338) rotate(135) scale(340 280)">
+      <stop offset="0%" stop-color="#f2a36b" stop-opacity="0.32" />
+      <stop offset="55%" stop-color="#e37c4d" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#e37c4d" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Liquid Glass specular top dome highlight -->
+    <linearGradient id="glass-dome" x1="512" y1="100" x2="512" y2="500" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.30" />
+      <stop offset="55%" stop-color="#ffffff" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+
+    <!-- Rim light for crisp separation on dark wallpapers & dark Dock -->
+    <linearGradient id="glass-rim" x1="200" y1="100" x2="824" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.58" />
+      <stop offset="32%" stop-color="#d7e2f5" stop-opacity="0.22" />
+      <stop offset="72%" stop-color="#8a96ad" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.32" />
+    </linearGradient>
+
+    <!-- Inner glass plate (concentric radius) -->
+    <linearGradient id="inner-plate-fill" x1="220" y1="220" x2="804" y2="804" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.11" />
+      <stop offset="55%" stop-color="#ffffff" stop-opacity="0.03" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.07" />
+    </linearGradient>
+
+    <linearGradient id="inner-plate-stroke" x1="220" y1="220" x2="804" y2="804" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.32" />
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.20" />
+    </linearGradient>
+
+    <!-- Arc primary curve gradient -->
+    <linearGradient id="arc-curve" x1="296" y1="686" x2="704" y2="338" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#d4dce9" stop-opacity="0.72" />
+      <stop offset="55%" stop-color="#f7f9fc" stop-opacity="0.96" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="1" />
+    </linearGradient>
+
+    <!-- Decision anchor node gradient -->
+    <radialGradient id="anchor-node" cx="0.35" cy="0.32" r="0.68">
+      <stop offset="0%" stop-color="#ffd5b0" />
+      <stop offset="45%" stop-color="#f0975e" />
+      <stop offset="100%" stop-color="#d4643b" />
+    </radialGradient>
+
+    <!-- Soft glow behind Arc curve & node -->
+    <filter id="arc-glow" x="220" y="250" width="580" height="520" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#050810" flood-opacity="0.55" />
+    </filter>
+    <filter id="node-glow" x="620" y="254" width="168" height="168" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="0" stdDeviation="16" flood-color="#f0975e" flood-opacity="0.65" />
+    </filter>
+
+    <!-- Clip for squircle body -->
+    <clipPath id="squircle-clip">
+      <rect x="100" y="100" width="824" height="824" rx="186" />
+    </clipPath>
+  </defs>
+
+  <!-- Main macOS rounded-rectangle icon container -->
+  <g filter="url(#icon-shadow)">
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#base-bg)" />
+
+    <g clip-path="url(#squircle-clip)">
+      <!-- Internal glass light blooms -->
+      <rect x="100" y="100" width="824" height="824" fill="url(#top-bloom)" />
+      <rect x="100" y="100" width="824" height="824" fill="url(#anchor-bloom)" />
+
+      <!-- Liquid glass top specular sheen -->
+      <ellipse cx="512" cy="148" rx="450" ry="215" fill="url(#glass-dome)" />
+
+      <!-- Concentric inner glass lens frame -->
+      <rect
+        x="156"
+        y="156"
+        width="712"
+        height="712"
+        rx="136"
+        fill="url(#inner-plate-fill)"
+        stroke="url(#inner-plate-stroke)"
+        stroke-width="2.5"
+      />
+
+      <!-- Subtle baseline trajectory -->
+      <path
+        d="M312 686H688"
+        stroke="#e6edf8"
+        stroke-opacity="0.24"
+        stroke-width="14"
+        stroke-linecap="round"
+        stroke-dasharray="22 30"
+      />
+
+      <!-- Primary Arc story curve -->
+      <g filter="url(#arc-glow)">
+        <path
+          d="M300 686C348 472 486 338 704 338"
+          stroke="url(#arc-curve)"
+          stroke-width="56"
+          stroke-linecap="round"
+        />
+      </g>
+
+      <!-- Origin dot -->
+      <circle cx="300" cy="686" r="28" fill="#dbe3f0" fill-opacity="0.9" />
+      <circle cx="300" cy="686" r="14" fill="#181c28" />
+
+      <!-- Decision anchor node (Author owns final decision) -->
+      <g filter="url(#node-glow)">
+        <circle cx="704" cy="338" r="52" fill="url(#anchor-node)" />
+        <circle cx="704" cy="338" r="51" stroke="#fff4e8" stroke-opacity="0.65" stroke-width="2.5" />
+      </g>
+    </g>
+
+    <!-- Outer glass rim specular highlight -->
+    <rect
+      x="102"
+      y="102"
+      width="820"
+      height="820"
+      rx="184"
+      stroke="url(#glass-rim)"
+      stroke-width="4"
+    />
+  </g>
+</svg>
