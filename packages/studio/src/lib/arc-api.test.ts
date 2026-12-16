@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   ArcApiError,
   approveArcProposal,
+  fetchArcModelStatus,
   fetchArcWorkbenchBundle,
   formatArcErrorForAuthor,
   rejectArcProposal,
+  resolveModelBannerState,
   resumeArcChapter,
   undoArcProposal,
   writeNextArcChapter,
@@ -470,5 +472,51 @@ describe("arc-api client & workbench mappers", () => {
       status: 503,
       code: "ARC_MODEL_UNAVAILABLE",
     });
+  });
+
+  it("fetches /api/v1/arc/model/status and resolves banner state for claude-cli vs unconfigured", async () => {
+    const cliStatusFetch: typeof fetch = async (input) => {
+      expect(String(input)).toBe("/api/v1/arc/model/status");
+      return jsonResponse({
+        backend: "claude-cli",
+        model: "opus",
+        effort: "medium",
+        ready: true,
+        cli: { found: true, version: "2.1.4 (Claude Code)" },
+        note: "claude CLI reachable",
+      });
+    };
+
+    const status = await fetchArcModelStatus({ fetchImpl: cliStatusFetch });
+    expect(status?.ready).toBe(true);
+    expect(status?.cli?.version).toContain("2.1.4");
+
+    // 1. claude-cli ready + no API service -> subscription_ready (never false unconfigured warning)
+    const subBanner = resolveModelBannerState({ hasServices: false, arcModelStatus: status });
+    expect(subBanner).toEqual({
+      kind: "subscription_ready",
+      backend: "claude-cli",
+      model: "opus",
+      effort: "medium",
+      version: "2.1.4 (Claude Code)",
+    });
+
+    // 2. Truly unconfigured (no API service & claude-cli not ready or 404) -> unconfigured
+    const missingFetch: typeof fetch = async () => new Response("Not Found", { status: 404 });
+    const nullStatus = await fetchArcModelStatus({ fetchImpl: missingFetch });
+    expect(nullStatus).toBeNull();
+    expect(resolveModelBannerState({ hasServices: false, arcModelStatus: nullStatus })).toEqual({
+      kind: "unconfigured",
+    });
+
+    expect(
+      resolveModelBannerState({
+        hasServices: false,
+        arcModelStatus: { backend: "claude-cli", model: "opus", effort: "medium", ready: false, note: "claude CLI not reachable" },
+      }),
+    ).toEqual({ kind: "unconfigured", note: "claude CLI not reachable" });
+
+    // 3. API model configured -> hidden
+    expect(resolveModelBannerState({ hasServices: true, arcModelStatus: null })).toEqual({ kind: "hidden" });
   });
 });

@@ -9,12 +9,15 @@ import { tr } from "../lib/app-language";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
   approveArcProposal,
+  fetchArcModelStatus,
   fetchArcWorkbenchBundle,
   formatArcErrorForAuthor,
   rejectArcProposal,
+  resolveModelBannerState,
   resumeArcChapter,
   undoArcProposal,
   writeNextArcChapter,
+  type ArcModelStatus,
   type ArcWorkbenchBundle,
   type AuthorFacingArcError,
   type CoreProposalStatus,
@@ -307,6 +310,7 @@ export function Dashboard({
     typeof document === "undefined" ? true : document.visibilityState !== "hidden",
   );
   const [arcSseStatus, setArcSseStatus] = useState<ArcSSEStatus>("disconnected");
+  const [arcModelStatus, setArcModelStatus] = useState<ArcModelStatus | null>(null);
   const errorBannerRef = useRef<HTMLDivElement>(null);
   const arcRequestSeqRef = useRef(0);
   const prevVisibleRef = useRef(isDocumentVisible);
@@ -443,8 +447,13 @@ export function Dashboard({
   const fetchServices = useServiceStore((s) => s.fetchServices);
   useEffect(() => {
     void fetchServices();
+    void fetchArcModelStatus().then(setArcModelStatus);
   }, [fetchServices]);
   const hasServices = serviceStoreServices.some((s) => s.connected);
+  const modelBanner = useMemo(
+    () => resolveModelBannerState({ hasServices, arcModelStatus }),
+    [hasServices, arcModelStatus],
+  );
 
   const logEvents = sse.messages.filter((m) => m.event === "log").slice(-8);
   const progressEvent = sse.messages.filter((m) => m.event === "llm:progress").slice(-1)[0];
@@ -725,9 +734,46 @@ export function Dashboard({
 
   return (
     <div className="space-y-6">
-      {/* Model config reminder */}
-      {!hasServices && (
-        <div className="arc-surface-card rounded-[18px] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      {/* Model config / subscription backend status banner */}
+      {modelBanner.kind === "subscription_ready" && (
+        <div
+          data-testid="arc-subscription-model-banner"
+          className="arc-surface-card rounded-[18px] px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+              <CheckCircle2 size={15} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+                <span>{tr("套餐模型已就绪", "Subscription Model Ready")}</span>
+                <span className="font-mono text-[11px] rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-emerald-700 dark:text-emerald-300">
+                  {modelBanner.backend}
+                  {modelBanner.model ? ` · ${modelBanner.model}` : ""}
+                  {modelBanner.effort ? ` (${modelBanner.effort})` : ""}
+                </span>
+              </div>
+              <div className="text-xs text-muted-foreground">
+                {modelBanner.version
+                  ? tr(`已检测到本地 CLI（${modelBanner.version}），可直接运行 Arc 写章与续跑。`, `Local CLI detected (${modelBanner.version}); ready for Arc chapter runs.`)
+                  : tr("已检测到本地套餐 CLI，可直接运行 Arc 写章与续跑。", "Local subscription CLI is reachable and ready for Arc runs.")}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={nav.toServices}
+            className="rounded-full border border-border bg-card text-muted-foreground hover:text-foreground px-3.5 py-1.5 text-xs font-medium transition-colors shrink-0"
+          >
+            {tr("模型配置", "Model Config")}
+          </button>
+        </div>
+      )}
+      {modelBanner.kind === "unconfigured" && (
+        <div
+          data-testid="arc-unconfigured-model-banner"
+          className="arc-surface-card rounded-[18px] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
+        >
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground">
               <Sparkles size={15} />
@@ -737,7 +783,8 @@ export function Dashboard({
                 {tr("尚未配置 AI 模型服务", "No AI model provider configured yet")}
               </div>
               <div className="text-xs text-muted-foreground">
-                {tr("配置好至少一个模型服务商后即可驱动草稿与连续性审计。", "Configure at least one provider to run drafting and continuity audits.")}
+                {modelBanner.note ??
+                  tr("配置好至少一个模型服务商后即可驱动草稿与连续性审计。", "Configure at least one provider to run drafting and continuity audits.")}
               </div>
             </div>
           </div>
