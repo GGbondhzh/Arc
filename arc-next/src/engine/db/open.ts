@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { SCHEMA, SCHEMA_VERSION } from "./schema.ts";
+import { SCHEMA, SCHEMA_V3, SCHEMA_VERSION } from "./schema.ts";
 
 export function tx<T>(db: DatabaseSync, fn: () => T): T {
   db.exec("BEGIN IMMEDIATE");
@@ -27,8 +27,9 @@ export function openWriter(path: string): DatabaseSync {
     tx(db, () => {
       const { user_version: version } = db.prepare("PRAGMA user_version").get() as { user_version: number };
       if (version > SCHEMA_VERSION) throw new Error(`ARC_SCHEMA_TOO_NEW: ${version}`);
-      if (version !== 0 && version < SCHEMA_VERSION) throw new Error(`ARC_SCHEMA_OLD: ${version}（R0 开发期数据库，没有用户数据，请删除后重建）`);
-      if (version === 0) db.exec(`${SCHEMA}; PRAGMA user_version = ${SCHEMA_VERSION};`);
+      if (version === 1) throw new Error(`ARC_SCHEMA_OLD: ${version}（R0 开发期数据库，没有用户数据，请删除后重建）`);
+      if (version === 0) db.exec(SCHEMA);
+      if (version < 3) db.exec(`${SCHEMA_V3}; PRAGMA user_version = ${SCHEMA_VERSION};`);
     });
     return db;
   } catch (error) {

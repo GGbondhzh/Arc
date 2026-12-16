@@ -1,21 +1,24 @@
 export type ModelErrorCode =
-  | "QUOTA_CAP" | "RATE_LIMITED" | "UNAVAILABLE" | "TIMEOUT" | "CANCELLED"
+  | "QUOTA_CAP" | "BUDGET" | "RATE_LIMITED" | "UNAVAILABLE" | "TIMEOUT" | "CANCELLED"
   | "OUTPUT_LIMIT" | "BAD_OUTPUT" | "FAILED";
 
 export class ModelError extends Error {
   readonly code: ModelErrorCode;
   /** True when the request may have been processed but no usage came back. Never retried automatically. */
   readonly outcomeUnknown: boolean;
-  constructor(code: ModelErrorCode, message: string, outcomeUnknown = false) {
+  /** Tokens this failed request cost. 0 = it never left this Mac. */
+  readonly charged: number;
+  constructor(code: ModelErrorCode, message: string, options: { outcomeUnknown?: boolean; charged?: number } = {}) {
     super(message);
     this.name = "ModelError";
     this.code = code;
-    this.outcomeUnknown = outcomeUnknown;
+    this.outcomeUnknown = options.outcomeUnknown ?? false;
+    this.charged = options.charged ?? 0;
   }
 }
 
 /** Retrying these only burns quota or hides a problem the author must fix. */
-export const STOP_ALL: ReadonlySet<ModelErrorCode> = new Set(["QUOTA_CAP", "RATE_LIMITED", "UNAVAILABLE"]);
+export const STOP_ALL: ReadonlySet<ModelErrorCode> = new Set(["QUOTA_CAP", "BUDGET", "RATE_LIMITED", "UNAVAILABLE"]);
 
 export function redact(text: string): string {
   return text

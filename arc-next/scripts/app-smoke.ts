@@ -68,8 +68,40 @@ async function closedLoop(page: Page, appPid: number) {
   }
   return kills;
 }
+/** Scripted model: foundation and three chapters inside the app, with the engine SIGKILLed in the middle of chapter 2. */
+async function writeBook(page: Page, appPid: number) {
+  const book = (await must(page, "books.create", { title: "脚本试写" })).id;
+  const settled = async (jobId: string) => { for (let t = 0; t < 300; t++) { const r = await ask(page, "jobs.get", { jobId }); if (r.ok && r.value.job.status !== "running") return r.value; await new Promise((r) => setTimeout(r, 50)); } throw new Error("job did not settle"); };
+  const accept = async (jobId: string) => {
+    const { job } = await settled(jobId);
+    assert.equal(job.status, "ready", job.error?.message);
+    const { contentHash } = await must(page, "proposals.get", { proposalId: job.proposalId! });
+    await must(page, "proposals.confirm", { proposalId: job.proposalId!, contentHash });
+  };
+  await accept((await must(page, "jobs.start", { bookId: book, spec: { kind: "foundation", premise: "渡口少年与沉船", chapters: 10 } })).id);
+  let recovered: object = {};
+  for (const n of [1, 2, 3]) {
+    const { id } = await must(page, "jobs.start", { bookId: book, spec: { kind: "chapter", instruction: "", targetChars: 800 } });
+    if (n === 2) {
+      for (let t = 0; t < 200 && (await must(page, "jobs.get", { jobId: id })).job.step !== "revise"; t++) await new Promise((r) => setTimeout(r, 10));
+      const pid = enginePid(descendants(appPid));
+      process.kill(pid, "SIGKILL");
+      const stopped = await settled(id);
+      assert.deepEqual([stopped.job.status, stopped.job.step, stopped.job.outcomeUnknown], ["interrupted", "revise", true]);
+      const refused = await ask(page, "jobs.resume", { jobId: id });
+      assert.equal(!refused.ok && refused.error.code, "CONFLICT");
+      await must(page, "jobs.resume", { jobId: id, acknowledgeUnknown: true });
+      const calls = (await settled(id)).calls.map((c) => `${c.step}:${c.status}`);
+      assert.deepEqual(calls, ["plan:ok", "draft:ok", "extract:ok", "revise:unknown", "revise:ok", "extract:ok"]);
+      recovered = { killedDuring: "revise", calls };
+    }
+    await accept(id);
+  }
+  assert.equal((await must(page, "chapters.list", { bookId: book })).length, 3);
+  return recovered;
+}
 async function afterRestart(page: Page) {
-  const book = (await must(page, "books.list", {}))[0]!;
+  const book = (await must(page, "books.list", {})).find((b) => b.title === "冒烟")!;
   assert.equal(book.revision, 4);
   assert.deepEqual(await must(page, "commits.undo", { bookId: book.id, revision: 4 }), { revision: 5, repeated: false });
   assert.equal((await must(page, "facts.list", { bookId: book.id })).entities.length, 600);
@@ -81,9 +113,9 @@ async function afterRestart(page: Page) {
 }
 
 try {
-  for (const round of [1, 2]) {
+  for (const round of [1, 2, 3]) {
     const t0 = Date.now();
-    const app = await _electron.launch({ ...(packaged ? { executablePath: packaged } : { args: [root] }), env: { ...env, ARC_NEXT_DATA_DIR: dataDir } });
+    const app = await _electron.launch({ ...(packaged ? { executablePath: packaged } : { args: [root] }), env: { ...env, ARC_NEXT_DATA_DIR: dataDir, ARC_NEXT_SCRIPTED: "80" } });
     const page = await app.firstWindow();
     await page.waitForFunction(() => typeof window.arc?.request === "function", undefined, { timeout: 15_000 });
     const readyMs = Date.now() - t0;
@@ -97,7 +129,7 @@ try {
       const refused = await page.evaluate(([m, i]) => window.arc.request(m as never, i as never), [method, input] as const) as { ok: boolean; error?: { code: string } };
       assert.equal(refused.error?.code, "INVALID");
     }
-    const r1 = round === 1 ? { engineKills: await closedLoop(page, app.process().pid!) } : await afterRestart(page);
+    const r1 = round === 1 ? { engineKills: await closedLoop(page, app.process().pid!) } : round === 2 ? { writing: await writeBook(page, app.process().pid!) } : await afterRestart(page);
     const pids = descendants(app.process().pid!);
     const ports = (() => { try { return execFileSync("lsof", ["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-p", pids.join(",")], { encoding: "utf8" }); } catch { return ""; } })()
       .split("\n").slice(1).filter(Boolean);

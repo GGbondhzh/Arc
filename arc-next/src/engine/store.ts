@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { ProposalContent, type Change, type ChapterDraft, type PreferenceRule } from "../shared/domain.ts";
+import { ProposalContent, type Change, type ChapterDraft, type PreferenceRule, type Settings } from "../shared/domain.ts";
 import type { ChangeEvent, Output } from "../shared/ipc.ts";
 import { tx } from "./db/open.ts";
 import { problemsWith } from "./domain/changes.ts";
 import { removedWords } from "./domain/edit-habits.ts";
 import { ArcError } from "./errors.ts";
-import { chapterOut, contentOf, preferenceOut, Queries, type ProposalRow } from "./queries.ts";
+import { chapterOut, contentOf, preferenceOut, Queries, referenceOut, type ProposalRow } from "./queries.ts";
 
 export const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const topicOf = (r: PreferenceRule) => (r.type === "avoid_word" ? `avoid_word:${r.word}` : r.type === "style" ? `style:${r.topic}` : r.type);
@@ -35,14 +35,16 @@ export class Store extends Queries {
 
   // ── proposals ──────────────────────────────────────────────────────────────
 
-  createProposal(bookId: string, input: ProposalContent, source: "author" | "model"): Output<"proposals.create"> {
+  createProposal(bookId: string, input: ProposalContent, source: "author" | "model", also?: (proposalId: string) => void): Output<"proposals.create"> {
     const content = ProposalContent.parse(input);
     if (content.chapter?.text === null) throw new ArcError("INVALID", "提案不能删除章节", { problems: ["chapter.text 不能为空"] });
     const id = tx(this.db, () => {
       this.requireBook(bookId);
       const problems = this.problems(bookId, content);
       if (problems.length) throw new ArcError("INVALID", problems[0]!, { problems });
-      return this.insertProposal(bookId, content, source, null);
+      const id = this.insertProposal(bookId, content, source, null);
+      also?.(id);
+      return id;
     });
     this.changed(bookId, "proposals");
     return this.summary(this.proposal(id));
@@ -86,7 +88,13 @@ export class Store extends Queries {
   refresh(id: string): Output<"proposals.refresh"> {
     const old = this.proposal(id);
     if (old.status !== "stale") throw new ArcError("NOT_AWAITING", "只有过期的提案需要刷新", { status: old.status });
-    try { return this.createProposal(old.book_id, contentOf(old), old.source); }
+    try {
+      // Same evidence, so sources that changed meanwhile still show up as stale.
+      return this.createProposal(old.book_id, contentOf(old), old.source, (id) => {
+        this.run("INSERT INTO proposal_evidence SELECT ?, job_id, citations, issues, gaps FROM proposal_evidence WHERE proposal_id=?", id, old.id);
+        this.run("UPDATE jobs SET proposal_id=? WHERE proposal_id=?", id, old.id);
+      });
+    }
     catch (error) {
       if (error instanceof ArcError && error.code === "INVALID") throw new ArcError("CONFLICT", "提案涉及的内容已经变了，需要重新提", error.details);
       throw error;
@@ -95,7 +103,7 @@ export class Store extends Queries {
 
   // ── trusted facts ──────────────────────────────────────────────────────────
 
-  confirm(id: string, contentHash: string): Output<"proposals.confirm"> {
+  confirm(id: string, contentHash: string, acknowledgeStale = false): Output<"proposals.confirm"> {
     const ready = this.proposal(id);
     if (ready.status === "awaiting_author" && ready.content_hash === contentHash) this.beforeCommit();
     const { p, ...result } = tx(this.db, () => {
@@ -107,7 +115,11 @@ export class Store extends Queries {
       const content = contentOf(p);
       const problems = p.base_revision === this.head(p.book_id) ? this.problems(p.book_id, content) : ["基于的修订号已过期"];
       if (problems.length) throw new ArcError("STALE", "事实或章节已经更新，请刷新提案后再确认", { problems });
-      return { p, revision: this.apply(p), repeated: false };
+      const citations = this.staleCitations(p);
+      if (citations.length && !acknowledgeStale) throw new ArcError("STALE", `写这份提案时用到的 ${citations.length} 处依据后来改过，请看过后再决定`, { citations });
+      const revision = this.apply(p);
+      if (citations.length) this.run("UPDATE proposals SET reason='作者知道依据已更新，仍然确认' WHERE id=?", p.id);
+      return { p, revision, repeated: false };
     });
     if (!result.repeated) this.changed(p.book_id, "facts", "proposals", "chapters");
     return result;
@@ -169,6 +181,32 @@ export class Store extends Queries {
     }
     const previous = this.one<{ title: string; text: string | null }>("SELECT title, text FROM chapter_revisions WHERE book_id=? AND number=? AND rev=?", bookId, committed.number, committed.rev - 1);
     return { number: committed.number, title: previous?.title ?? committed.title, text: previous?.text ?? null, baseRev: current.rev };
+  }
+
+  // ── references and settings ────────────────────────────────────────────────
+
+  saveReference(input: { id?: string | undefined; bookId: string | null; title: string; text: string }): Output<"references.save"> {
+    const id = input.id ?? `r-${randomUUID()}`;
+    tx(this.db, () => {
+      if (input.bookId) this.requireBook(input.bookId);
+      const old = input.id === undefined ? undefined : this.reference(id);
+      if (old && old.title === input.title && old.text === input.text && old.book_id === input.bookId) return;
+      this.run("INSERT INTO reference_versions (id,version,book_id,title,text) VALUES (?,?,?,?,?)", id, (old?.version ?? 0) + 1, input.bookId, input.title, input.text);
+    });
+    this.emit({ topic: "references" });
+    return referenceOut(this.reference(id));
+  }
+  removeReference(id: string): void {
+    tx(this.db, () => {
+      const old = this.reference(id);
+      this.run("INSERT INTO reference_versions (id,version,book_id,title,text) VALUES (?,?,?,?,NULL)", id, old.version + 1, old.book_id, old.title);
+    });
+    this.emit({ topic: "references" });
+  }
+  saveSettings(value: Settings): Settings {
+    tx(this.db, () => this.run("INSERT INTO settings (id,value) VALUES (1,?) ON CONFLICT (id) DO UPDATE SET value=excluded.value", JSON.stringify(value)));
+    this.emit({ topic: "settings" });
+    return this.settings();
   }
 
   // ── the author's own text and preferences ──────────────────────────────────

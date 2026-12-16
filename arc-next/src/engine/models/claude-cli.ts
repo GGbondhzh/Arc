@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { classify, ModelError, redact } from "./errors.ts";
-import { estimateTokens, type Ledger, type Usage } from "./ledger.ts";
+import { estimateTokens, usageTotal, type Ledger, type Usage } from "./ledger.ts";
 import { runProcess, type Runner } from "./process.ts";
 
 export interface ModelRequest {
@@ -11,6 +11,8 @@ export interface ModelRequest {
 }
 export interface ModelReply { text: string; structured?: unknown; usage: Usage; durationMs: number; turns: number; model: string }
 export type ModelCall = (request: ModelRequest) => Promise<ModelReply>;
+/** estimate is the worst case in tokens, known before sending. */
+export interface Backend { name: string; call: ModelCall; estimate: (request: ModelRequest) => number }
 
 /**
  * Measured on CLI 2.1.348: after hitting the output limit the CLI retries by itself, four
@@ -45,7 +47,8 @@ export function estimateClaudeCall(r: ModelRequest): number {
 export function createClaudeCli(options: { ledger: Ledger; model?: string; effort?: string; runner?: Runner; env?: NodeJS.ProcessEnv }): ModelCall {
   const run = options.runner ?? runProcess;
   return async (request) => {
-    const callId = options.ledger.reserve("claude", request.purpose, estimateClaudeCall(request));
+    const estimate = estimateClaudeCall(request);
+    const callId = options.ledger.reserve("claude", request.purpose, estimate);
     const r = await run({
       command: "claude",
       args: ["-p", "--output-format", "json", "--model", options.model ?? "opus", "--effort", options.effort ?? "medium",
@@ -76,11 +79,11 @@ export function createClaudeCli(options: { ledger: Ledger; model?: string; effor
       const detail = redact(`${reply.subtype}: ${reply.result ?? ""}`).slice(0, 300);
       const code = classify(detail, reply.api_error_status);
       options.ledger.settle(callId, usage, reply.duration_ms, code);
-      throw new ModelError(code, detail);
+      throw new ModelError(code, detail, { charged: usageTotal(usage) });
     }
     const detail = redact((r.stderr || r.stdout).trim()).slice(0, 300);
     const code = r.ended === "timeout" ? "TIMEOUT" : r.ended === "cancelled" ? "CANCELLED" : classify(detail);
     options.ledger.unknown(callId, code);
-    throw new ModelError(code, detail || `claude CLI 没有返回结果（exit ${r.code}）`, true);
+    throw new ModelError(code, detail || `claude CLI 没有返回结果（exit ${r.code}）`, { outcomeUnknown: true, charged: estimate });
   };
 }

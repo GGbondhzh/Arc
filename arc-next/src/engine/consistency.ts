@@ -51,5 +51,7 @@ export function findInconsistencies(db: DatabaseSync): string[] {
   const gaps = (label: string, sql: string) => { for (const r of all<{ k: string }>(sql)) problems.push(`${label} ${r.k} 版本不连续`); };
   gaps("事实", "SELECT book_id||'|'||kind||'|'||entity_id k FROM entity_versions GROUP BY 1 HAVING MAX(version) <> COUNT(*) OR MIN(version) <> 1");
   gaps("章节", "SELECT book_id||'|'||number k FROM chapter_revisions GROUP BY 1 HAVING MAX(rev) <> COUNT(*) OR MIN(rev) <> 1");
+  for (const j of all<{ id: string }>("SELECT j.id FROM jobs j WHERE j.status='ready' AND NOT EXISTS (SELECT 1 FROM proposal_evidence e WHERE e.proposal_id=j.proposal_id AND e.job_id=j.id)")) problems.push(`任务 ${j.id} 显示已完成，但提案缺少依据记录`);
+  for (const p of all<{ proposal_id: string }>("SELECT proposal_id FROM proposal_evidence e WHERE NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id=e.job_id AND j.status='ready')")) problems.push(`提案 ${p.proposal_id} 有依据记录，但任务没有完成`);
   return problems;
 }

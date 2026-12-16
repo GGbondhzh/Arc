@@ -195,12 +195,12 @@ describe("author edits and preferences", () => {
     expect(b).toMatchObject({ status: "confirmed", supersedes: a.id });
     expect(store.addPreference({ type: "max_sentence", chars: 30 }).id).toBe(b.id);
     store.suggestPreference({ type: "style", topic: "对白", instruction: "少用感叹号" }, "模型建议");
-    expect(store.promptPreferences(999)).toEqual({ lines: ["单句不超过 30 字"], omitted: 0 });
+    expect(store.promptPreferences(999)).toMatchObject({ lines: ["单句不超过 30 字"], omitted: 0 });
     const c = store.preferences()[0]!;
     expect(store.decidePreference(c.id, "confirm").status).toBe("confirmed");
     expect(store.decidePreference(c.id, "confirm").status).toBe("confirmed");
     expect(code(() => store.decidePreference(c.id, "reject"))).toBe("NOT_AWAITING");
-    expect(store.promptPreferences(10)).toEqual({ lines: ["对白：少用感叹号"], omitted: 1 });
+    expect(store.promptPreferences(10)).toMatchObject({ lines: ["对白：少用感叹号"], omitted: 1 });
     // Preferences are author memory: no book's facts changed.
     expect(store.head(book)).toBe(0);
   });
@@ -210,7 +210,8 @@ describe("command levels", () => {
   const status = () => { throw new Error("unused"); };
   it("lets a step read and draft, and nothing else", () => {
     const refused = (Object.keys(requests) as Method[]).filter((m) => code(() => authorize("step", m)) === "FORBIDDEN");
-    expect(refused).toEqual(["books.create", "proposals.refresh", "proposals.reject", "proposals.confirm", "commits.undo", "chapters.edit", "preferences.add", "preferences.decide"]);
+    expect(refused).toEqual(["books.create", "proposals.refresh", "proposals.reject", "proposals.confirm", "commits.undo", "chapters.edit",
+      "jobs.start", "jobs.resume", "jobs.stop", "jobs.discard", "references.save", "references.remove", "settings.set", "preferences.add", "preferences.decide"]);
     const reader = openReader(join(dir, "arc.db"));
     const step = createCommands(store, { caller: "step", reads: new Queries(reader), status });
     const p = step("proposals.create", { bookId: book, content: content([secret("s")]) });

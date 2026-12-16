@@ -1,0 +1,117 @@
+import type { Body, Citation, Kind } from "../../shared/domain.ts";
+import type { Entity } from "../../shared/ipc.ts";
+import { estimateTokens } from "../models/ledger.ts";
+import type { Queries } from "../queries.ts";
+import { sha256 } from "../store.ts";
+import { fullText, fuse, passages } from "./search.ts";
+
+export class ContextError extends Error {}
+export interface Pack {
+  text: string; tokens: number; budget: number; citations: Citation[];
+  included: Array<{ label: string; protected: boolean }>; omitted: string[]; gaps: string[];
+}
+export interface ContextRequest {
+  bookId: string; chapter: number; budget: number;
+  /** Author's direction and, once it exists, the plan: what this chapter is about. */
+  query: string;
+  characterIds?: readonly string[];
+  /** Things the plan says it must look up. */
+  needs?: readonly string[];
+}
+
+const SECTIONS = ["全书设定", "当前分卷", "人物", "秘密与知情范围", "未回收的伏笔", "物品", "其他设定", "已确立的事实", "时间线", "前情提要", "上一章结尾", "旧章节片段", "参考资料"] as const;
+type Section = (typeof SECTIONS)[number];
+interface Chunk { section: Section; label: string; text: string; protected: boolean; citation: Citation; /** For the "recent first" list. */ chapter?: number; /** Only worth its tokens when search finds it. */ searchedOnly?: boolean }
+const TAIL = 900, MAX_PASSAGES = 8;
+
+const entityCitation = (e: Entity, label: string): Citation => ({ source: "entity", id: `${e.kind}/${e.id}`, version: e.version, hash: sha256(JSON.stringify(e.body)), label });
+/** Volumes are settings whose keywords hold a chapter range, e.g. "第1-12章". */
+export const volumeRange = (b: Body<"setting">): [number, number] | undefined => {
+  const m = b.keywords.map((k) => /^第(\d+)-(\d+)章$/.exec(k)).find(Boolean);
+  return m ? [Number(m[1]), Number(m[2])] : undefined;
+};
+
+export function assembleContext(q: Queries, r: ContextRequest): Pack {
+  const { entities } = q.facts(r.bookId);
+  const of = <K extends Kind>(kind: K) => entities.filter((e): e is Extract<Entity, { kind: K }> => e.kind === kind);
+  const characters = of("character"), nameOf = new Map(characters.map((c) => [c.id, c.body.name]));
+  const previous = r.chapter > 1 ? q.chapterRow(r.bookId, r.chapter - 1) : undefined;
+  const focus = new Set([...(r.characterIds ?? []), ...characters.filter((c) => `${r.query}${previous?.text ?? ""}`.includes(c.body.name)).map((c) => c.id)]);
+  const chunks: Chunk[] = [];
+  const add = (section: Section, e: Entity, label: string, text: string, isProtected: boolean, chapter?: number) =>
+    chunks.push({ section, label, text, protected: isProtected, citation: entityCitation(e, label), ...(chapter === undefined ? {} : { chapter }) });
+
+  for (const s of of("setting")) {
+    const range = volumeRange(s.body), core = s.id === "brief" || s.id === "rules";
+    if (range && !(range[0] <= r.chapter && r.chapter <= range[1])) continue;
+    add(core ? "全书设定" : range ? "当前分卷" : "其他设定", s, `设定「${s.body.title}」`, `「${s.body.title}」${s.body.body}`, core || !!range);
+  }
+  for (const c of characters) {
+    add("人物", c, `人物「${c.body.name}」`, `${c.id}「${c.body.name}」${c.body.traits.join("、")}${c.body.notes ? `。${c.body.notes}` : ""}`, focus.has(c.id));
+  }
+  const knowledge = of("knowledge");
+  for (const s of of("secret")) {
+    const knows = knowledge.filter((k) => k.body.secretId === s.id);
+    const who = knows.map((k) => nameOf.get(k.body.characterId)).join("、") || "无人";
+    add("秘密与知情范围", s, `秘密 ${s.id}`, `${s.id}：${s.body.description}（知情：${who}；其余角色不知道，不能在言行中表现出知道）`, true);
+  }
+  for (const h of of("hook")) {
+    if (h.body.status === "resolved" || h.body.status === "superseded") continue;
+    const due = h.body.dueByChapter, when = due === null ? "没有期限" : due < r.chapter ? `应在第 ${due} 章前回收，已逾期` : due === r.chapter ? "本章到期" : `第 ${due} 章前回收`;
+    add("未回收的伏笔", h, `伏笔 ${h.id}`, `${h.id}：${h.body.description}（${h.body.status === "progressing" ? "推进中" : h.body.status === "deferred" ? "已延期" : "未推进"}，${when}${h.body.note ? `；${h.body.note}` : ""}）`, true);
+  }
+  for (const i of of("item")) {
+    const holder = i.body.holderId;
+    add("物品", i, `物品「${i.body.name}」`, `${i.id}「${i.body.name}」${holder ? `在${nameOf.get(holder)}手里` : "无人持有"}`, holder !== null && focus.has(holder));
+  }
+  for (const f of of("fact")) {
+    if (f.body.untilChapter !== null && f.body.untilChapter < r.chapter) continue;
+    add("已确立的事实", f, `事实 ${f.id}`, `${f.id}：${f.body.subject} ${f.body.predicate} ${f.body.object}（第 ${f.body.fromChapter} 章起）`, false, f.body.fromChapter);
+  }
+  for (const e of of("event")) add("时间线", e, `事件 ${e.id}`, `第 ${e.body.day} 天（第 ${e.body.chapter} 章${e.body.flashback ? "，回忆" : ""}）：${e.body.description}`, e.body.chapter === r.chapter - 1 && !e.body.flashback, e.body.chapter);
+  for (const s of of("summary")) add("前情提要", s, `第 ${s.body.chapter} 章摘要`, `第 ${s.body.chapter} 章：${s.body.events}${s.body.changes ? `；变化：${s.body.changes}` : ""}`, s.body.chapter === r.chapter - 1, s.body.chapter);
+
+  for (const { number } of q.chapters(r.bookId)) {
+    if (number >= r.chapter) continue;
+    const row = q.chapterRow(r.bookId, number)!, citation: Citation = { source: "chapter", id: String(number), version: row.rev, hash: sha256(row.text!), label: `第 ${number} 章「${row.title}」` };
+    const body = number === r.chapter - 1 ? row.text!.slice(0, -TAIL) : row.text!;
+    if (number === r.chapter - 1) chunks.push({ section: "上一章结尾", label: `${citation.label}结尾`, text: row.text!.slice(-TAIL), protected: true, citation });
+    for (const p of passages(body)) chunks.push({ section: "旧章节片段", label: `${citation.label}片段`, text: `（第 ${number} 章）${p}`, protected: false, citation, chapter: number, searchedOnly: true });
+  }
+  for (const ref of q.references(r.bookId)) {
+    const citation: Citation = { source: "reference", id: ref.id, version: ref.version, hash: sha256(ref.text), label: `资料「${ref.title}」` };
+    for (const p of passages(ref.text)) chunks.push({ section: "参考资料", label: citation.label, text: `（${ref.title}）${p}`, protected: false, citation, searchedOnly: true });
+  }
+
+  // Three ways to find something relevant, then one merged ranking.
+  const optional = chunks.filter((c) => !c.protected), query = `${r.query}\n${(r.needs ?? []).join("\n")}`;
+  const names = [...nameOf.values(), ...of("item").map((i) => i.body.name), ...of("setting").flatMap((s) => [s.body.title, ...s.body.keywords])].filter((n) => n.length > 1 && query.includes(n));
+  const hits = (c: Chunk) => names.filter((n) => c.text.includes(n)).length;
+  const exact = optional.map((c, i) => [i, hits(c)] as const).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([i]) => i);
+  const searched = fullText(optional.map((c) => c.text), query);
+  const recent = optional.map((c, i) => [i, c] as const).filter(([, c]) => !c.searchedOnly).sort((a, b) => (b[1].chapter ?? 0) - (a[1].chapter ?? 0)).map(([i]) => i);
+  let found = 0;
+  const ranked = fuse([exact, searched, recent]).map((i) => optional[i]!).filter((c) => !c.searchedOnly || ++found <= MAX_PASSAGES);
+
+  const chosen = chunks.filter((c) => c.protected);
+  const cost = (c: Chunk) => estimateTokens(c.text) + 4;
+  let tokens = chosen.reduce((n, c) => n + cost(c), 0);
+  if (tokens > r.budget) {
+    const largest = [...chosen].sort((a, b) => cost(b) - cost(a)).slice(0, 3).map((c) => `${c.label} ${cost(c)}`).join("，");
+    throw new ContextError(`必须给模型看的内容约 ${tokens} token，超过上下文上限 ${r.budget}。请精简设定或调高上限。最大的几项：${largest}`);
+  }
+  const omitted: string[] = [];
+  for (const c of ranked) {
+    if (tokens + cost(c) <= r.budget) { chosen.push(c); tokens += cost(c); } else omitted.push(c.label);
+  }
+
+  const all = chunks.map((c) => c.text).join("\n");
+  const gaps = [...new Set(r.needs ?? [])].filter((n) => !all.includes(n));
+  const seen = new Set<string>();
+  return {
+    text: SECTIONS.flatMap((s) => { const own = chosen.filter((c) => c.section === s); return own.length ? [`## ${s}\n${own.map((c) => (s === "上一章结尾" ? c.text : `- ${c.text}`)).join("\n")}`] : []; }).join("\n\n"),
+    tokens, budget: r.budget, gaps, omitted: [...new Set(omitted)],
+    citations: chosen.map((c) => c.citation).filter((c) => { const k = `${c.source}/${c.id}`; return !seen.has(k) && !!seen.add(k); }),
+    included: chosen.map((c) => ({ label: c.label, protected: c.protected })),
+  };
+}

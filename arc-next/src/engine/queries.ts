@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Body, Kind, PreferenceRule, ProposalContent, ProposalStatus } from "../shared/domain.ts";
+import { DEFAULT_SETTINGS, Settings, type Body, type Citation, type Issue, type JobSpec, type JobStatus, type Kind, type PreferenceRule, type ProposalContent, type ProposalStatus, type StepName, type StepStatus } from "../shared/domain.ts";
 import type { Entity, Output } from "../shared/ipc.ts";
 import { keyOf, type EntityRow } from "./domain/changes.ts";
 import { ArcError } from "./errors.ts";
@@ -10,6 +10,13 @@ export interface ProposalRow {
 }
 export interface ChapterRow { number: number; rev: number; origin: "proposal" | "author" | "undo"; commit_id: number | null; title: string; text: string | null; created_at: string }
 interface PreferenceRow { id: number; rule: string; status: "candidate" | "confirmed" | "rejected" | "superseded"; source: "author" | "edits" | "model"; evidence: string; supersedes: number | null; created_at: string }
+
+export interface JobRow {
+  seq: number; id: string; book_id: string; kind: "foundation" | "chapter"; chapter: number | null; spec: string; status: JobStatus;
+  error_code: string | null; error: string | null; proposal_id: string | null; created_at: string; updated_at: string;
+}
+export interface ReferenceRow { id: string; version: number; book_id: string | null; title: string; text: string; created_at: string }
+export const referenceOut = (r: ReferenceRow): Output<"references.list">[number] => ({ id: r.id, bookId: r.book_id, title: r.title, version: r.version, chars: r.text.replace(/\s/g, "").length, updatedAt: r.created_at });
 
 const chapterInfo = (c: ChapterRow) => ({ number: c.number, rev: c.rev, origin: c.origin, title: c.title, createdAt: c.created_at });
 export const chapterOut = (c: ChapterRow) => ({ ...chapterInfo(c), text: c.text });
@@ -87,6 +94,103 @@ export class Queries {
       summary: this.summary(p), contentHash: p.content_hash, content,
       diff: content.changes.map((c) => ({ kind: c.kind, id: c.id, before: before(c.kind, c.id, c.expectVersion), after: c.body, quote: c.quote ?? null })),
       chapterBefore: chapter?.text ?? null,
+      evidence: this.evidence(p),
+    };
+  }
+
+  // ── what a draft was based on ──────────────────────────────────────────────
+
+  private evidence(p: ProposalRow): Output<"proposals.get">["evidence"] {
+    const row = this.one<{ job_id: string; citations: string; issues: string; gaps: string }>("SELECT job_id, citations, issues, gaps FROM proposal_evidence WHERE proposal_id=?", p.id);
+    if (!row) return null;
+    const waiting = p.status === "awaiting_author";
+    return {
+      jobId: row.job_id, issues: JSON.parse(row.issues) as Issue[], gaps: JSON.parse(row.gaps) as string[],
+      citations: (JSON.parse(row.citations) as Citation[]).map((c) => ({ ...c, stale: waiting && this.sourceVersion(p.book_id, c) !== c.version })),
+    };
+  }
+  staleCitations(p: ProposalRow): Citation[] {
+    return (this.evidence({ ...p, status: "awaiting_author" })?.citations ?? []).filter((c) => c.stale).map(({ stale: _, ...c }) => c);
+  }
+  /** 0 when the source is gone or no longer applies. */
+  sourceVersion(bookId: string, c: Pick<Citation, "source" | "id">): number {
+    if (c.source === "preference") return this.one("SELECT 1 FROM preferences WHERE id=? AND status='confirmed'", Number(c.id)) ? 1 : 0;
+    if (c.source === "reference") return this.one<{ version: number }>("SELECT version FROM current_references WHERE id=?", c.id)?.version ?? 0;
+    if (c.source === "chapter") return this.one<{ rev: number }>("SELECT rev FROM current_chapters WHERE book_id=? AND number=?", bookId, Number(c.id))?.rev ?? 0;
+    const [kind = "", id = ""] = c.id.split("/");
+    return this.one<{ version: number }>("SELECT version FROM current_entities WHERE book_id=? AND kind=? AND entity_id=?", bookId, kind, id)?.version ?? 0;
+  }
+  /** Characters, hooks and items move with every chapter; only settings, secrets and references count as a changed premise. */
+  affectedChapters(bookId: string): Output<"chapters.affected"> {
+    this.requireBook(bookId);
+    const rows = this.all<{ number: number; title: string; commit_id: number; citations: string }>(`
+      SELECT c.number, c.title, r.commit_id, e.citations FROM current_chapters c
+      JOIN chapter_revisions r ON r.book_id=c.book_id AND r.number=c.number AND r.rev=(SELECT MAX(rev) FROM chapter_revisions WHERE book_id=c.book_id AND number=c.number AND origin='proposal' AND rev<=c.rev)
+      JOIN commits k ON k.id=r.commit_id JOIN proposal_evidence e ON e.proposal_id=k.proposal_id WHERE c.book_id=? ORDER BY c.number`, bookId);
+    return rows.flatMap(({ number, title, commit_id, citations }) => {
+      const sources = (JSON.parse(citations) as Citation[]).flatMap((c) => {
+        if (c.source !== "reference" && !/^(setting|secret)\//.test(c.id)) return [];
+        const [kind = "", id = ""] = c.id.split("/");
+        const own = c.source === "entity" ? this.one<{ version: number }>("SELECT version FROM entity_versions WHERE commit_id=? AND kind=? AND entity_id=?", commit_id, kind, id)?.version : undefined;
+        const currentVersion = this.sourceVersion(bookId, c), usedVersion = own ?? c.version;
+        return currentVersion === usedVersion ? [] : [{ source: c.source, id: c.id, label: c.label, usedVersion, currentVersion }];
+      });
+      return sources.length ? [{ number, title, sources }] : [];
+    });
+  }
+
+  references(bookId: string): ReferenceRow[] { return this.all("SELECT * FROM current_references WHERE book_id IS NULL OR book_id=? ORDER BY title, id", bookId); }
+  reference(id: string): ReferenceRow {
+    const row = this.one<ReferenceRow>("SELECT * FROM current_references WHERE id=?", id);
+    if (!row) throw new ArcError("NOT_FOUND", "没有这份资料");
+    return row;
+  }
+  settings(): Settings {
+    const row = this.one<{ value: string }>("SELECT value FROM settings WHERE id=1");
+    return row ? Settings.parse(JSON.parse(row.value)) : DEFAULT_SETTINGS;
+  }
+
+  // ── jobs ───────────────────────────────────────────────────────────────────
+
+  protected jobRow(id: string): JobRow {
+    const row = this.one<JobRow>("SELECT * FROM jobs WHERE id=?", id);
+    if (!row) throw new ArcError("NOT_FOUND", "没有这个任务");
+    return row;
+  }
+  protected outcomeUnknown(jobId: string): boolean {
+    return this.one<{ status: StepStatus }>("SELECT status FROM job_steps WHERE job_id=? ORDER BY id DESC LIMIT 1", jobId)?.status === "outcome_unknown";
+  }
+  protected jobOut(j: JobRow): Output<"jobs.start"> {
+    const step = this.one<{ name: StepName }>("SELECT name FROM job_steps WHERE job_id=? ORDER BY id DESC LIMIT 1", j.id)?.name ?? null;
+    return {
+      id: j.id, bookId: j.book_id, kind: j.kind, chapter: j.chapter, spec: JSON.parse(j.spec) as JobSpec, status: j.status, step,
+      error: j.error_code ? { code: j.error_code, message: j.error ?? "" } : null,
+      outcomeUnknown: (j.status === "interrupted" || j.status === "failed") && this.outcomeUnknown(j.id),
+      proposalId: j.proposal_id, proposalStatus: j.proposal_id ? this.proposal(j.proposal_id).status : null,
+      tokens: this.one<{ n: number }>("SELECT COALESCE(SUM(c.charged),0) n FROM model_calls c JOIN job_steps s ON s.id=c.step_id WHERE s.job_id=?", j.id)!.n,
+      createdAt: j.created_at, updatedAt: j.updated_at,
+    };
+  }
+  jobs(bookId: string): Output<"jobs.list"> {
+    this.requireBook(bookId);
+    return this.all<JobRow>("SELECT * FROM jobs WHERE book_id=? ORDER BY seq DESC", bookId).map((j) => this.jobOut(j));
+  }
+  jobDetail(id: string): Output<"jobs.get"> {
+    const job = this.jobOut(this.jobRow(id));
+    const last = <T>(...names: StepName[]) => {
+      const row = this.one<{ output: string }>(`SELECT output FROM job_steps WHERE job_id=? AND status='done' AND name IN (${names.map(() => "?").join()}) ORDER BY id DESC LIMIT 1`, id, ...names);
+      return row ? JSON.parse(row.output) as T : null;
+    };
+    const plan = last<{ title: string }>("plan"), draft = last<{ text: string }>("draft", "revise"), context = last<NonNullable<Output<"jobs.get">["context"]>>("context");
+    return {
+      job,
+      steps: this.all("SELECT id, name, round, status, error, started_at startedAt, ended_at endedAt FROM job_steps WHERE job_id=? ORDER BY id", id),
+      calls: this.all(`SELECT c.id, s.name step, c.backend, c.model, c.status, c.estimate, c.charged, c.input, c.output, c.cache_read cacheRead, c.cache_write cacheWrite, c.duration_ms durationMs, c.error, c.started_at startedAt
+        FROM model_calls c JOIN job_steps s ON s.id=c.step_id WHERE s.job_id=? ORDER BY c.id`, id),
+      plan,
+      context: context && { tokens: context.tokens, budget: context.budget, included: context.included, omitted: context.omitted, gaps: context.gaps },
+      draft: draft && { title: plan?.title ?? "", text: draft.text },
+      issues: last<Issue[]>("verify") ?? [],
     };
   }
 
@@ -118,14 +222,14 @@ export class Queries {
 
   preferences(): Output<"preferences.list"> { return this.all<PreferenceRow>("SELECT * FROM preferences ORDER BY id DESC").map(preferenceOut); }
   /** Only confirmed rules reach a prompt, newest first, inside their own budget so they cannot crowd out facts. */
-  promptPreferences(budgetChars: number): { lines: string[]; omitted: number } {
-    const lines: string[] = [];
+  promptPreferences(budgetChars: number): { lines: string[]; ids: number[]; omitted: number } {
+    const lines: string[] = [], ids: number[] = [];
     let used = 0, omitted = 0;
-    for (const { rule } of this.preferences().filter((p) => p.status === "confirmed")) {
+    for (const { id, rule } of this.preferences().filter((p) => p.status === "confirmed")) {
       const line = rule.type === "avoid_word" ? `不要使用“${rule.word}”` : rule.type === "max_sentence" ? `单句不超过 ${rule.chars} 字` : `${rule.topic}：${rule.instruction}`;
       if (used + line.length > budgetChars) omitted++;
-      else { lines.push(line); used += line.length; }
+      else { lines.push(line); ids.push(id); used += line.length; }
     }
-    return { lines, omitted };
+    return { lines, ids, omitted };
   }
 }

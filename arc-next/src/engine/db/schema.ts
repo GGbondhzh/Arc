@@ -8,7 +8,7 @@
  *
  * Deleted entity = a version whose body is JSON null. Deleted chapter = a revision with NULL text.
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 const NOW = "(strftime('%Y-%m-%dT%H:%M:%fZ','now'))";
 
 export const SCHEMA = `
@@ -144,4 +144,66 @@ CREATE VIEW current_entities AS
 CREATE VIEW current_chapters AS
   SELECT * FROM chapter_revisions c WHERE text IS NOT NULL
     AND rev = (SELECT MAX(rev) FROM chapter_revisions x WHERE x.book_id = c.book_id AND x.number = c.number);
+`;
+
+/**
+ * R2, only new tables, so a v2 database upgrades in place.
+ * Jobs hold drafts and model replies. None of this is a fact: facts still need a confirmed proposal.
+ */
+export const SCHEMA_V3 = `
+CREATE TABLE jobs (
+  seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, book_id TEXT NOT NULL REFERENCES books(id),
+  kind TEXT NOT NULL CHECK (kind IN ('foundation','chapter')), chapter INTEGER, spec TEXT NOT NULL CHECK (json_valid(spec)),
+  status TEXT NOT NULL CHECK (status IN ('running','interrupted','failed','ready','cancelled')),
+  -- Raised on every start and resume, so a late answer from an earlier run cannot write.
+  epoch INTEGER NOT NULL DEFAULT 1, error_code TEXT, error TEXT, proposal_id TEXT REFERENCES proposals(id),
+  created_at TEXT NOT NULL DEFAULT ${NOW}, updated_at TEXT NOT NULL DEFAULT ${NOW},
+  CHECK ((kind = 'chapter') = (chapter IS NOT NULL)), CHECK ((status = 'ready') = (proposal_id IS NOT NULL))
+) STRICT;
+CREATE UNIQUE INDEX one_unfinished_job_per_book ON jobs (book_id) WHERE status IN ('running','interrupted','failed');
+
+CREATE TABLE job_steps (
+  id INTEGER PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id), name TEXT NOT NULL, round INTEGER NOT NULL, input_hash TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('running','done','failed','interrupted','outcome_unknown')),
+  output TEXT CHECK (output IS NULL OR json_valid(output)), error TEXT, started_at TEXT NOT NULL DEFAULT ${NOW}, ended_at TEXT,
+  CHECK ((status = 'done') = (output IS NOT NULL))
+) STRICT;
+CREATE INDEX job_steps_by_job ON job_steps (job_id, name, input_hash);
+CREATE TRIGGER job_step_frozen BEFORE UPDATE ON job_steps
+WHEN OLD.status <> 'running' OR NEW.job_id IS NOT OLD.job_id OR NEW.name IS NOT OLD.name OR NEW.input_hash IS NOT OLD.input_hash
+BEGIN SELECT RAISE(ABORT, 'ARC_STEP_FROZEN'); END;
+
+-- One row per call, written before sending. Text stays in this file; errors are redacted.
+CREATE TABLE model_calls (
+  id INTEGER PRIMARY KEY, step_id INTEGER NOT NULL REFERENCES job_steps(id), backend TEXT NOT NULL, model TEXT, purpose TEXT NOT NULL,
+  request_hash TEXT NOT NULL, skill_hash TEXT NOT NULL, context_hash TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('sent','ok','refused','failed','unknown')),
+  estimate INTEGER NOT NULL, charged INTEGER NOT NULL CHECK (charged >= 0),
+  input INTEGER, output INTEGER, cache_write INTEGER, cache_read INTEGER, duration_ms INTEGER,
+  reply TEXT CHECK (reply IS NULL OR json_valid(reply)), error TEXT, started_at TEXT NOT NULL DEFAULT ${NOW},
+  CHECK ((status = 'ok') = (reply IS NOT NULL))
+) STRICT;
+CREATE INDEX model_calls_by_step ON model_calls (step_id);
+CREATE TRIGGER model_call_frozen BEFORE UPDATE ON model_calls WHEN OLD.status <> 'sent' BEGIN SELECT RAISE(ABORT, 'ARC_CALL_FROZEN'); END;
+
+-- What a model-written proposal was based on.
+CREATE TABLE proposal_evidence (
+  proposal_id TEXT PRIMARY KEY REFERENCES proposals(id), job_id TEXT NOT NULL REFERENCES jobs(id),
+  citations TEXT NOT NULL CHECK (json_valid(citations)), issues TEXT NOT NULL CHECK (json_valid(issues)), gaps TEXT NOT NULL CHECK (json_valid(gaps))
+) STRICT;
+
+-- Third kind of memory: material to quote. Versioned; removed = NULL text.
+CREATE TABLE reference_versions (
+  id TEXT NOT NULL, version INTEGER NOT NULL, book_id TEXT REFERENCES books(id), title TEXT NOT NULL, text TEXT,
+  created_at TEXT NOT NULL DEFAULT ${NOW}, PRIMARY KEY (id, version)
+) STRICT;
+CREATE VIEW current_references AS SELECT * FROM reference_versions r WHERE text IS NOT NULL
+  AND version = (SELECT MAX(version) FROM reference_versions x WHERE x.id = r.id);
+
+CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL CHECK (json_valid(value))) STRICT;
+
+${["jobs", "job_steps", "model_calls", "proposal_evidence", "reference_versions"].map((t) =>
+  `CREATE TRIGGER ${t}_no_delete BEFORE DELETE ON ${t} BEGIN SELECT RAISE(ABORT, 'ARC_APPEND_ONLY'); END;`).join("\n")}
+${["proposal_evidence", "reference_versions"].map((t) =>
+  `CREATE TRIGGER ${t}_no_update BEFORE UPDATE ON ${t} BEGIN SELECT RAISE(ABORT, 'ARC_APPEND_ONLY'); END;`).join("\n")}
 `;

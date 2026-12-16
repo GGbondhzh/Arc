@@ -27,7 +27,9 @@ export function estimateTokens(text: string): number {
  */
 export class Ledger {
   private readonly db: DatabaseSync;
-  private readonly cap: number;
+  readonly cap: number;
+  /** Optional ceiling per local calendar day, set from the author's settings. */
+  dayLimit = Number.POSITIVE_INFINITY;
   constructor(path = LEDGER_PATH, cap = TRIAL_CAP) {
     mkdirSync(dirname(path), { recursive: true });
     this.db = new DatabaseSync(path, { timeout: 5000 });
@@ -43,6 +45,7 @@ export class Ledger {
       ) STRICT;`);
   }
   used(): number { return (this.db.prepare("SELECT COALESCE(SUM(charged),0) n FROM calls").get() as { n: number }).n; }
+  today(): number { return (this.db.prepare("SELECT COALESCE(SUM(charged),0) n FROM calls WHERE date(at,'localtime')=date('now','localtime')").get() as { n: number }).n; }
   remaining(): number { return this.cap - this.used(); }
 
   reserve(backend: string, purpose: string, estimate: number): number {
@@ -51,6 +54,8 @@ export class Ledger {
     return tx(this.db, () => {
       const used = this.used();
       if (used + need > this.cap) throw new ModelError("QUOTA_CAP", `额度不足：已用 ${used}，本次最多 ${need}，上限 ${this.cap}`);
+      const today = this.today();
+      if (today + need > this.dayLimit) throw new ModelError("BUDGET", `今天已用 ${today}，这次最多 ${need}，超过当天上限 ${this.dayLimit}，没有发出`);
       return Number(this.db.prepare("INSERT INTO calls (backend,purpose,state,estimate,charged) VALUES (?,?,'reserved',?,?)").run(backend, purpose, need, need).lastInsertRowid);
     });
   }

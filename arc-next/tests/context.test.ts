@@ -1,0 +1,131 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Change } from "../src/shared/domain.ts";
+import { assembleContext } from "../src/engine/context/assemble.ts";
+import { bigrams, fullText, fuse, passages } from "../src/engine/context/search.ts";
+import { openWriter } from "../src/engine/db/open.ts";
+import { SCHEMA } from "../src/engine/db/schema.ts";
+import { createAgyCli, estimateAgyCall } from "../src/engine/models/agy-cli.ts";
+import { Ledger } from "../src/engine/models/ledger.ts";
+import type { RunRequest, RunResult } from "../src/engine/models/process.ts";
+import { SKILLS_DIR } from "../src/engine/skills/manifest.ts";
+import { loadSkillPacks } from "../src/engine/skills/packs.ts";
+import { Store } from "../src/engine/store.ts";
+import { chapter, character, commit, content, item, secret } from "./support/world.ts";
+
+let dir: string, db: DatabaseSync, store: Store, book: string;
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "arc-next-context-")); db = openWriter(join(dir, "arc.db")); store = new Store(db); book = store.createBook("烬火宗").id; });
+afterEach(() => { if (db.isOpen) db.close(); rmSync(dir, { recursive: true, force: true }); });
+const setting = (id: string, body: string, keywords: string[] = []): Change => ({ kind: "setting", id, expectVersion: 0, body: { title: id, body, keywords } });
+const hook = (id: string, status: "open" | "resolved", due: number | null): Change => ({ kind: "hook", id, expectVersion: 0, body: { description: `${id}的悬念`, status, plantedChapter: 1, dueByChapter: due, note: "" } });
+const pack = (query: string, extra: object = {}) => assembleContext(store, { bookId: book, chapter: 2, budget: 4000, query, ...extra });
+
+describe("search", () => {
+  it("finds two-character names", () => {
+    expect(bigrams("林烬握剑 HP3")).toEqual(["林烬", "烬握", "握剑", "hp3"]);
+    expect(fullText(["苏晚在账房算账", "林烬推开了门", "山路很长"], "林烬")).toEqual([1]);
+    expect(fullText(["a"], "！？")).toEqual([]);
+    expect(fullText(['引号 " OR 星号 *'], '" OR * NEAR(')).toEqual([0]);
+  });
+  it("prefers what several lists agree on, and splits without losing text", () => {
+    expect(fuse([[1, 2], [2, 3]])[0]).toBe(2);
+    const text = Array.from({ length: 30 }, (_, i) => `第${i}段`.repeat(20)).join("\n") + `\n${"长".repeat(2000)}`;
+    expect(passages(text).join("").replace(/\n/g, "")).toBe(text.replace(/\n/g, ""));
+  });
+});
+
+describe("context", () => {
+  const world = (more: Change[] = []) => commit(store, book, content([
+    setting("brief", "少年与火"), setting("rules", "不得御空飞行"),
+    { ...setting("volume-1", "第一卷任务", ["第1-5章"]) }, { ...setting("volume-2", "第二卷任务", ["第6-9章"]) },
+    character("linjin", "林烬"), character("suwan", "苏晚"), item("sword", "linjin"), secret("orphan"),
+    { kind: "knowledge", id: "suwan-orphan", expectVersion: 0, body: { characterId: "suwan", secretId: "orphan", sinceChapter: 0 } },
+    hook("letter", "open", 1), hook("done", "resolved", 1), ...more,
+  ], chapter(1, "林烬藏好了短剑。\n\n夜里下起了雨。")));
+
+  it("always carries rules, the current volume, who knows what, open hooks and the last chapter's end", () => {
+    world();
+    const p = pack("");
+    expect(p.text).toMatch(/不得御空飞行/);
+    expect(p.text).toMatch(/第一卷任务/);
+    expect(p.text).not.toMatch(/第二卷任务|done的悬念/);
+    expect(p.text).toMatch(/orphan：.*知情：苏晚；其余角色不知道/);
+    expect(p.text).toMatch(/letter：.*已逾期/);
+    expect(p.text).toMatch(/夜里下起了雨/);
+    expect(p.citations).toContainEqual(expect.objectContaining({ source: "chapter", id: "1", version: 1 }));
+    expect(p.citations.every((c) => c.version > 0 && c.hash.length === 64)).toBe(true);
+  });
+
+  it("drops only optional material when space is short, says what it dropped, and refuses to cut protected material", () => {
+    world(Array.from({ length: 30 }, (_, i) => setting(`town${i}`, `第${i}座城的来历，${"旧".repeat(60)}`, [`城${i}号`])));
+    const roomy = pack("", { budget: 9000 }), tight = pack("林烬去城7号", { budget: 1200 });
+    expect(roomy.omitted).toEqual([]);
+    expect(tight.tokens).toBeLessThanOrEqual(1200);
+    expect(tight.omitted.length).toBeGreaterThan(10);
+    expect(tight.text).toMatch(/第7座城/); // the one asked for outranks the rest
+    expect(tight.text).toMatch(/不得御空飞行/);
+    expect(() => pack("", { budget: 100 })).toThrow(/超过上下文上限 100/);
+  });
+
+  it("finds old passages and references, and names what nothing covers", () => {
+    world();
+    store.saveReference({ bookId: null, title: "兵器谱", text: "玄铁短剑遇水则鸣。" });
+    const other = store.createBook("别的书").id;
+    store.saveReference({ bookId: other, title: "秘本", text: "玄铁短剑是假的。" });
+    for (const n of [2, 3]) commit(store, book, content([], chapter(n, `第${n}章无关的内容。`)));
+    const p = assembleContext(store, { bookId: book, chapter: 4, budget: 4000, query: "林烬取出玄铁短剑", needs: ["玄铁短剑", "天机阁"] });
+    expect(p.text).toMatch(/遇水则鸣/);
+    expect(p.text).toMatch(/（第 1 章）林烬藏好了短剑/);
+    expect(p.text).not.toMatch(/是假的/);
+    expect(p.gaps).toEqual(["天机阁"]);
+  });
+});
+
+it("gives each step its own part of the method, marked as method only", () => {
+  const packs = loadSkillPacks(SKILLS_DIR);
+  expect(packs.extract.text).toMatch(/Hook identity and lifecycle/);
+  expect(packs.extract.text).not.toMatch(/Dialogue carries pressure/);
+  for (const p of Object.values(packs)) expect(p.text).toMatch(/InkOS（AGPL-3\.0）[\s\S]*不授予任何权限/);
+});
+
+it("upgrades an R1 database in place and keeps its data", () => {
+  const path = join(dir, "v2.db"), old = new DatabaseSync(path);
+  old.exec(`${SCHEMA}; PRAGMA user_version = 2;`);
+  old.exec("INSERT INTO books (id,title) VALUES ('b','旧书'); INSERT INTO preferences (topic,rule,status,source,evidence) VALUES ('max_sentence','{\"type\":\"max_sentence\",\"chars\":40}','candidate','author','x')");
+  old.close();
+  const now = openWriter(path), s = new Store(now);
+  expect([s.books()[0]!.title, s.preferences().length, s.jobs("b")]).toEqual(["旧书", 1, []]);
+  expect(commit(s, "b", content([secret("s")]))).toBe(1);
+  now.close();
+});
+
+describe("agy CLI adapter", () => {
+  const request = { purpose: "t", system: "系统", prompt: "提示", maxOutputTokens: 1000, jsonSchema: { type: "object" } };
+  const run = async (stdout: object | string, extra: Partial<RunResult> = {}) => {
+    const ledger = new Ledger(join(dir, `q${Math.random()}.db`)), seen: RunRequest[] = [];
+    const call = createAgyCli({ ledger, env: { PATH: "/bin", ANTHROPIC_API_KEY: "x" }, runner: async (r) => { seen.push(r); return { code: 0, stderr: "", ended: "exit", stdout: typeof stdout === "string" ? stdout : JSON.stringify(stdout), ...extra }; } }).call;
+    const outcome = await call(request).then((reply) => ({ reply, error: undefined }), (error: { code: string; outcomeUnknown: boolean }) => ({ reply: undefined, error }));
+    const used = ledger.used(); ledger.close();
+    return { ...outcome, used, seen: seen[0]! };
+  };
+  it("passes the schema, cannot approve tools, and charges actual usage", async () => {
+    const { reply, used, seen } = await run({ status: "SUCCESS", response: '{"a":1}', usage: { input_tokens: 10113, output_tokens: 175, cache_read_tokens: 100 } });
+    expect([reply?.text, used]).toEqual(['{"a":1}', 10288]);
+    expect(seen.args).toEqual(expect.arrayContaining(["--sandbox", "--disable-slash-commands", "--json-schema"]));
+    expect(seen.args).not.toContain("--dangerously-skip-permissions");
+    expect(seen.env.ANTHROPIC_API_KEY).toBeUndefined();
+  });
+  it.each([
+    [{ status: "ERROR", error: "invalid model selection" }, {}, "UNAVAILABLE", false, 0],
+    [{ status: "ERROR", error: "x" }, { stderr: "AGY_ERROR: RESOURCE_EXHAUSTED" }, "RATE_LIMITED", false, 0],
+    [{ status: "ERROR", error: "print timeout after 50ms", usage: { input_tokens: 0, output_tokens: 0 } }, { code: 3 }, "TIMEOUT", true, estimateAgyCall(request)],
+    ["", { code: 1 }, "FAILED", true, estimateAgyCall(request)],
+  ] as const)("maps %j to the right error and charge", async (stdout, extra, code, outcomeUnknown, charged) => {
+    const r = await run(stdout, extra);
+    expect(r.error).toMatchObject({ code, outcomeUnknown });
+    expect(r.used).toBe(charged);
+  });
+});

@@ -1,0 +1,97 @@
+import { z } from "zod";
+import { Id, type Body, type Change, type Kind } from "../../shared/domain.ts";
+import { keyOf, problemsWith, type EntityRow } from "../domain/changes.ts";
+
+const quote = z.string().min(4).max(300).describe("从正文逐字摘抄的连续原文，能证明这条变化");
+const s = (max: number) => z.string().trim().min(1).max(max);
+
+/** What the model may report. It names things by id; versions and statuses are the host's business. */
+export const Extraction = z.strictObject({
+  ops: z.array(z.discriminatedUnion("op", [
+    z.strictObject({ op: z.literal("character.new"), id: Id, name: s(80), traits: z.array(s(120)).max(8), notes: z.string().max(800), quote }),
+    z.strictObject({ op: z.literal("character.update"), id: Id, addTraits: z.array(s(120)).max(4), notes: s(800).describe("更新后的完整备注：处境、伤势、位置、关系"), quote }),
+    z.strictObject({ op: z.literal("knowledge.learn"), characterId: Id, secretId: Id, quote }),
+    z.strictObject({ op: z.literal("secret.new"), id: Id, description: s(600), knownBy: z.array(Id), quote }),
+    z.strictObject({ op: z.literal("item.new"), id: Id, name: s(80), holderId: Id.nullable(), quote }),
+    z.strictObject({ op: z.literal("item.move"), id: Id, holderId: Id.nullable().describe("新的持有者；丢失或毁坏为 null"), quote }),
+    z.strictObject({ op: z.literal("hook.plant"), id: Id, description: s(400), dueByChapter: z.int().nullable(), quote }),
+    z.strictObject({ op: z.literal("hook.advance"), id: Id, note: s(300).describe("读者或角色因此多知道了什么"), quote }),
+    z.strictObject({ op: z.literal("hook.resolve"), id: Id, note: s(300).describe("怎样回收的"), quote }),
+    z.strictObject({ op: z.literal("event.add"), id: Id, day: z.int().describe("故事内第几天"), description: s(400), flashback: z.boolean(), quote }),
+    z.strictObject({ op: z.literal("fact.set"), id: Id, subject: s(120), predicate: s(120), object: s(400), quote }),
+    z.strictObject({ op: z.literal("fact.end"), id: Id, quote }),
+  ])).max(60),
+  summary: z.strictObject({ events: s(1200).describe("本章发生了什么，按先后写"), changes: z.string().max(800).describe("章末与章初相比，什么不一样了") }),
+});
+export type Extraction = z.infer<typeof Extraction>;
+
+const flat = (t: string) => t.replace(/\s+/g, "");
+export const quoted = (text: string, q: string) => flat(text).includes(flat(q));
+
+/** Turn reported operations into versioned changes. problems go back to the model once, in plain language. */
+export function toChanges(x: Extraction, chapter: number, text: string, state: { current: ReadonlyMap<string, EntityRow>; versions: ReadonlyMap<string, number> }): { changes: Change[]; problems: string[] } {
+  const problems: string[] = [];
+  const next = new Map<string, { kind: Kind; id: string; body: Body; quote?: string }>();
+  const get = <K extends Kind>(kind: K, id: string) => (next.get(`${kind}/${id}`)?.body ?? state.current.get(`${kind}/${id}`)?.body) as Body<K> | undefined;
+  const put = <K extends Kind>(kind: K, id: string, body: Body<K>, q?: string) => {
+    const key = `${kind}/${id}`, earlier = next.get(key)?.quote ?? q;
+    next.set(key, { kind, id, body, ...(earlier ? { quote: earlier } : {}) });
+  };
+  const fresh = (kind: Kind, id: string) => { const taken = get(kind, id) !== undefined; if (taken) problems.push(`${kind}/${id} 已经存在，请换 id 或改用更新操作`); return !taken; };
+  const missing = (kind: Kind, id: string) => problems.push(`${kind}/${id} 不存在，只能使用清单里的 id`);
+  const learn = (characterId: string, secretId: string, q: string) => {
+    const known = [...state.current.values(), ...next.values()].some((e) => e.kind === "knowledge" && (e.body as Body<"knowledge">).characterId === characterId && (e.body as Body<"knowledge">).secretId === secretId);
+    if (!known) put("knowledge", `${characterId}-${secretId}`.slice(0, 64), { characterId, secretId, sinceChapter: chapter }, q);
+  };
+
+  for (const o of x.ops) {
+    if (!quoted(text, o.quote)) problems.push(`${o.op} 的引文在正文里找不到：“${o.quote.slice(0, 40)}”`);
+    switch (o.op) {
+      case "character.new": if (fresh("character", o.id)) put("character", o.id, { name: o.name, traits: o.traits, notes: o.notes }, o.quote); break;
+      case "character.update": {
+        const old = get("character", o.id);
+        if (old) put("character", o.id, { ...old, traits: [...new Set([...old.traits, ...o.addTraits])].slice(-30), notes: o.notes }, o.quote); else missing("character", o.id);
+        break;
+      }
+      case "knowledge.learn": learn(o.characterId, o.secretId, o.quote); break;
+      case "secret.new": if (fresh("secret", o.id)) { put("secret", o.id, { description: o.description }, o.quote); for (const id of new Set(o.knownBy)) learn(id, o.id, o.quote); } break;
+      case "item.new": if (fresh("item", o.id)) put("item", o.id, { name: o.name, holderId: o.holderId }, o.quote); break;
+      case "item.move": { const old = get("item", o.id); if (old) put("item", o.id, { ...old, holderId: o.holderId }, o.quote); else missing("item", o.id); break; }
+      case "hook.plant":
+        if (o.dueByChapter !== null && o.dueByChapter <= chapter) problems.push(`hook/${o.id} 的回收章必须晚于第 ${chapter} 章`);
+        if (fresh("hook", o.id)) put("hook", o.id, { description: o.description, status: "open", plantedChapter: chapter, dueByChapter: o.dueByChapter, note: "" }, o.quote);
+        break;
+      case "hook.advance": case "hook.resolve": {
+        const old = get("hook", o.id);
+        if (!old) missing("hook", o.id);
+        else if (old.status === "resolved" || old.status === "superseded") problems.push(`hook/${o.id} 已经结束，不能再变化`);
+        else put("hook", o.id, { ...old, status: o.op === "hook.resolve" ? "resolved" : "progressing", note: `第 ${chapter} 章：${o.note}` }, o.quote);
+        break;
+      }
+      case "event.add": if (fresh("event", o.id)) put("event", o.id, { day: o.day, chapter, description: o.description, flashback: o.flashback }, o.quote); break;
+      case "fact.set": put("fact", o.id, { subject: o.subject, predicate: o.predicate, object: o.object, fromChapter: chapter, untilChapter: null }, o.quote); break;
+      case "fact.end": { const old = get("fact", o.id); if (old) put("fact", o.id, { ...old, untilChapter: Math.max(chapter, old.fromChapter) }, o.quote); else missing("fact", o.id); break; }
+    }
+  }
+  put("summary", `ch-${chapter}`, { chapter, events: x.summary.events, changes: x.summary.changes });
+
+  // A report that repeats what is already recorded is harmless: drop it.
+  const changes = [...next.values()].filter((e) => JSON.stringify(state.current.get(keyOf(e))?.body) !== JSON.stringify(e.body))
+    .map((e) => ({ kind: e.kind, id: e.id, expectVersion: state.versions.get(keyOf(e)) ?? 0, body: e.body, ...(e.quote ? { quote: e.quote } : {}) }) as Change);
+  return { changes, problems: [...new Set([...problems, ...problemsWith(state.current, state.versions, changes)])] };
+}
+
+/** The complete list of ids the model may refer to, so it does not invent a second name for the same thing. */
+export function renderLedger(current: ReadonlyMap<string, EntityRow>, text: string): string {
+  const rows = [...current.values()], of = <K extends Kind>(kind: K) => rows.filter((e) => e.kind === kind).map((e) => ({ id: e.id, body: e.body as Body<K> }));
+  const knows = of("knowledge"), list = (title: string, lines: string[]) => `${title}：${lines.length ? `\n${lines.map((l) => `- ${l}`).join("\n")}` : "（无）"}`;
+  const lastDay = Math.max(...of("event").filter((e) => !e.body.flashback).map((e) => e.body.day), 0);
+  return [
+    list("角色", of("character").map((c) => `${c.id}「${c.body.name}」${c.body.traits.join("、")}。${text.includes(c.body.name) ? c.body.notes : ""}`)),
+    list("秘密", of("secret").map((x) => `${x.id}：${x.body.description}（知情：${knows.filter((k) => k.body.secretId === x.id).map((k) => k.body.characterId).join("、") || "无人"}）`)),
+    list("物品", of("item").map((i) => `${i.id}「${i.body.name}」持有者：${i.body.holderId ?? "无"}`)),
+    list("未结束的伏笔", of("hook").filter((h) => h.body.status !== "resolved" && h.body.status !== "superseded").map((h) => `${h.id}：${h.body.description}${h.body.dueByChapter ? `（第 ${h.body.dueByChapter} 章前回收）` : ""}`)),
+    list("仍有效的事实", of("fact").filter((f) => f.body.untilChapter === null && [f.body.subject, f.body.object].some((w) => text.includes(w))).map((f) => `${f.id}：${f.body.subject} ${f.body.predicate} ${f.body.object}`)),
+    `时间线：${lastDay ? `已写到第 ${lastDay} 天` : "还没有开始，本章第一天记为第 1 天"}`,
+  ].join("\n");
+}
