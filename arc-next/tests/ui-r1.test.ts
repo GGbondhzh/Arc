@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_SETTINGS, STAGES } from "../src/shared/domain.ts";
 import { ERROR_CODES, type Entity } from "../src/shared/ipc.ts";
 import {
+  DIMENSION_LABEL,
   KIND_LABEL,
+  LANGUAGE_LABEL,
+  STAGE_LABEL,
   entitySummary,
   entityTitle,
   extractHumanEdited,
@@ -99,5 +103,26 @@ describe("R1 UI Contract Helpers (arc-client)", () => {
       { source: "entity", id: "core_rule", label: "沉钟潮汐律", usedVersion: 1, currentVersion: 2 },
     ]);
     expect(extractStaleCitations({ citations: [] })).toBeUndefined();
+  });
+
+  it("covers all R3 stages, languages, four review dimensions, and blocking CONFLICT issues", () => {
+    for (const stage of STAGES) {
+      expect(STAGE_LABEL[stage].name.length).toBeGreaterThan(0);
+      expect(DEFAULT_SETTINGS.stages[stage]).toBeDefined();
+    }
+    expect(LANGUAGE_LABEL.zh.title).toBe("中文直写");
+    expect(LANGUAGE_LABEL["en-zh"].title).toBe("英文设定直出中文");
+    expect(Object.keys(DIMENSION_LABEL)).toEqual(["character", "hook", "timeline", "style"]);
+
+    const res = formatArcError({
+      code: "CONFLICT",
+      message: "存在阻断问题",
+      details: {
+        issues: [{ code: "HOOK_OVERDUE", message: "伏笔超期", quote: null, fact: "hook/old_map" }],
+      },
+    });
+    expect(res.title).toContain("放行理由");
+    expect(res.blockingIssues?.[0]?.code).toBe("HOOK_OVERDUE");
+    expect(res.blockingIssues?.[0]?.fact).toBe("hook/old_map");
   });
 });

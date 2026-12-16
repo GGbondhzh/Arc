@@ -1,9 +1,14 @@
 import type {
+  BackendName,
+  Dimension,
   JobStatus,
   Kind,
+  Language,
   PreferenceRule,
   ProposalStatus,
+  Review,
   Settings,
+  Stage,
   StepName,
   StepStatus,
 } from "../../shared/domain.ts";
@@ -23,7 +28,7 @@ export type JobItem = Output<"jobs.list">[number];
 export type JobDetail = Output<"jobs.get">;
 export type ReferenceItem = Output<"references.list">[number];
 export type ReferenceDetail = Output<"references.get">;
-export type { Settings };
+export type { BackendName, Dimension, Language, Review, Settings, Stage };
 
 export const KIND_LABEL: Record<Kind, string> = {
   character: "角色",
@@ -59,13 +64,47 @@ export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
 export const STEP_NAME_LABEL: Record<StepName, string> = {
   "foundation.frame": "建书框架",
   "foundation.cast": "建书角色与伏笔",
+  localize: "设定英译",
   plan: "章节备忘",
   context: "引用检索",
   draft: "正文草稿",
   extract: "事实抽取",
   verify: "规则核验",
   revise: "定向修订",
+  "review.character": "人设核验",
+  "review.hook": "伏笔核验",
+  "review.timeline": "时间线核验",
+  "review.style": "文风核验",
   propose: "生成提案",
+};
+
+export const STAGE_LABEL: Record<Stage, { name: string; desc: string }> = {
+  "foundation.frame": { name: "建书框架", desc: "世界观主线与分卷骨架" },
+  "foundation.cast": { name: "建书角色与伏笔", desc: "初始角色、书规与开篇伏笔" },
+  localize: { name: "设定英译", desc: "en-zh 模式下同步英文设定" },
+  plan: { name: "章节备忘", desc: "本章目标、冲突与伏笔推进" },
+  draft: { name: "正文草稿", desc: "长篇中文正文写作" },
+  extract: { name: "事实抽取", desc: "从正文抽取结构化事实变更" },
+  revise: { name: "定向修订", desc: "按核验问题定向修改草稿" },
+  review: { name: "四路并行核验", desc: "人设 / 伏笔 / 时间线 / 文风" },
+};
+
+export const LANGUAGE_LABEL: Record<Language, { title: string; desc: string }> = {
+  zh: {
+    title: "中文直写",
+    desc: "设定、提示词与正文全部使用中文。",
+  },
+  "en-zh": {
+    title: "英文设定直出中文",
+    desc: "英文指令/设定 + 中文人名术语对照表，正文直接输出中文（无回译损耗）。",
+  },
+};
+
+export const DIMENSION_LABEL: Record<Dimension, string> = {
+  character: "人设",
+  hook: "伏笔",
+  timeline: "时间线",
+  style: "文风",
 };
 
 export const STEP_STATUS_LABEL: Record<StepStatus, string> = {
@@ -131,6 +170,8 @@ export interface FormattedError {
   problems?: string[];
   staleCitations?: StaleCitationItem[];
   staleProposal?: { proposalId: string; contentHash: string };
+  blockingIssues?: Array<{ code: string; message: string; quote?: string | null; fact?: string | null }>;
+  blockingProposal?: { proposalId: string; contentHash: string };
 }
 
 export function extractHumanEdited(details?: Record<string, unknown>): HumanEditedDetails | undefined {
@@ -199,8 +240,24 @@ export function formatArcError(error: ArcFailure): FormattedError {
       }
       return base("真相库或章节已更新，已重新加载，请刷新提案或重看后再决定");
     }
-    case "CONFLICT":
+    case "CONFLICT": {
+      const rawIssues = error.details?.["issues"];
+      if (Array.isArray(rawIssues) && rawIssues.length > 0) {
+        const blockingIssues = rawIssues
+          .filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === "object")
+          .map((obj) => ({
+            code: typeof obj["code"] === "string" ? obj["code"] : "BLOCK",
+            message: typeof obj["message"] === "string" ? obj["message"] : JSON.stringify(obj),
+            quote: typeof obj["quote"] === "string" ? obj["quote"] : null,
+            fact: typeof obj["fact"] === "string" ? obj["fact"] : null,
+          }));
+        return {
+          ...base("存在阻断级核验问题，须填写放行理由后方可确认"),
+          blockingIssues,
+        };
+      }
       return base("提案涉及的事实已被后续提交改动，无法自动刷新");
+    }
     case "NOT_LATEST":
       return base("只能撤销最新一条未撤销的提交");
     case "NOT_AWAITING":

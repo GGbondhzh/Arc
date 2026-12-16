@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { Kind, PreferenceRule, ProposalContent, Settings } from "../shared/domain.ts";
+import {
+  DEFAULT_SETTINGS,
+  type Kind,
+  type Language,
+  type PreferenceRule,
+  type ProposalContent,
+  type Settings,
+} from "../shared/domain.ts";
 import type { ArcApi, Entity, Input, Method, Output } from "../shared/ipc.ts";
 import {
   ArcLogo,
@@ -83,6 +90,7 @@ function App() {
   const [dark, setDark] = useState<boolean>(getInitialDark);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
+  const [overrideReason, setOverrideReason] = useState("");
 
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -122,6 +130,10 @@ function App() {
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [activeView]);
 
   const callEngine = useCallback(
     async <M extends Method>(method: M, input: Input<M>): Promise<Output<M> | null> => {
@@ -243,9 +255,13 @@ function App() {
       ]);
       if (pList) {
         setProposals(pList);
-        setSelectedProposalId((prev) =>
-          prev && pList.some((p) => p.id === prev) ? prev : (pList[0]?.id ?? ""),
-        );
+        setSelectedProposalId((prev) => {
+          const awaiting = pList.find((p) => p.status === "awaiting_author");
+          const current = pList.find((p) => p.id === prev);
+          if (current && current.status === "awaiting_author") return current.id;
+          if (awaiting) return awaiting.id;
+          return current ? current.id : (pList[0]?.id ?? "");
+        });
       }
       if (cList) setCommits(cList);
     },
@@ -509,11 +525,19 @@ function App() {
     return true;
   }
 
-  async function handleStartChapterJob(instruction: string, targetChars: number) {
+  async function handleStartChapterJob(
+    instruction: string,
+    targetChars: number,
+    language?: Language,
+  ) {
     if (!activeBookId) return;
+    const spec =
+      language !== undefined
+        ? { kind: "chapter" as const, instruction, targetChars, language }
+        : { kind: "chapter" as const, instruction, targetChars };
     const job = await callEngine("jobs.start", {
       bookId: activeBookId,
-      spec: { kind: "chapter", instruction, targetChars },
+      spec,
     });
     if (job) {
       await loadJobs(activeBookId);
@@ -588,14 +612,20 @@ function App() {
     proposalId: string,
     contentHash: string,
     acknowledgeStale?: boolean,
+    overrideReasonText?: string,
   ) {
     if (!bridge?.request || !activeBookId) return;
-    const input =
-      acknowledgeStale !== undefined
-        ? { proposalId, contentHash, acknowledgeStale }
-        : { proposalId, contentHash };
+    const input: {
+      proposalId: string;
+      contentHash: string;
+      acknowledgeStale?: boolean;
+      overrideReason?: string;
+    } = { proposalId, contentHash };
+    if (acknowledgeStale !== undefined) input.acknowledgeStale = acknowledgeStale;
+    if (overrideReasonText?.trim()) input.overrideReason = overrideReasonText.trim();
     const res = await bridge.request("proposals.confirm", input);
     if (res.ok) {
+      setOverrideReason("");
       await reloadBookData(activeBookId);
       await loadProposalDetail(proposalId);
       setFeedback({
@@ -610,6 +640,9 @@ function App() {
     const formatted = formatArcError(res.error);
     if (formatted.staleCitations) {
       formatted.staleProposal = { proposalId, contentHash };
+    }
+    if (formatted.blockingIssues) {
+      formatted.blockingProposal = { proposalId, contentHash };
     }
     setFeedback({ tone: "error", ...formatted });
     if (
@@ -709,7 +742,7 @@ function App() {
     setFeedback({
       tone: "success",
       title: "运行设置已保存",
-      detail: `后端：${saved.backend}（${saved.effort}），单次/单任务/当日上限已生效。`,
+      detail: `语言：${saved.language === "en-zh" ? "英文设定直出中文" : "中文直写"}；正文 ${saved.stages.draft.backend}/${saved.stages.draft.effort}，核验 ${saved.stages.review.backend}/${saved.stages.review.effort}。`,
     });
     return true;
   }
@@ -813,7 +846,7 @@ function App() {
           <div className="flex items-center gap-1.5">
             <h1 className="truncate text-base font-semibold tracking-tight">Arc Next</h1>
             <span className="rounded-full border border-[var(--arc-border-strong)] px-1.5 py-0.2 text-[10px] font-medium opacity-75">
-              R2
+              R3
             </span>
           </div>
           <p className="truncate text-xs opacity-65">
@@ -1141,6 +1174,47 @@ function App() {
                   </div>
                 </div>
               )}
+              {/* R3: CONFLICT with blocking issues -> require written overrideReason */}
+              {feedback.tone === "error" && feedback.blockingIssues && feedback.blockingProposal && (
+                <div className="space-y-2.5 border-t border-rose-500/20 pt-3 text-xs">
+                  <p className="font-semibold text-rose-700 dark:text-rose-300">
+                    阻断级规则未通过（须填写放行理由，并随提案留档）：
+                  </p>
+                  <ul className="list-disc space-y-1 pl-5 opacity-90">
+                    {feedback.blockingIssues.map((iss, idx) => (
+                      <li key={idx}>
+                        <span className="font-mono text-[10px]">[{iss.code}]</span> {iss.message}
+                        {iss.fact ? `（依据：${iss.fact}）` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={overrideReason}
+                      onChange={(e) => setOverrideReason(e.target.value)}
+                      placeholder="填写作者放行理由（1–500 字）…"
+                      aria-label="阻断放行理由"
+                      className="min-w-[14rem] flex-1 rounded-full border border-rose-500/40 bg-[var(--arc-surface)] px-3.5 py-1.5 text-xs outline-none focus:border-[var(--arc-focus)]"
+                    />
+                    <button
+                      type="button"
+                      disabled={!overrideReason.trim()}
+                      onClick={() =>
+                        void handleConfirmProposal(
+                          feedback.blockingProposal!.proposalId,
+                          feedback.blockingProposal!.contentHash,
+                          undefined,
+                          overrideReason.trim(),
+                        )
+                      }
+                      className="arc-glass-pill-active rounded-full px-4 py-1.5 text-xs font-semibold disabled:opacity-45"
+                    >
+                      附原因放行并确认
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1193,6 +1267,7 @@ function App() {
                     selectedProposalId={selectedProposalId}
                     selectedDetail={selectedProposalDetail}
                     loadingDetail={loadingProposalDetail}
+                    defaultLanguage={settings?.language ?? DEFAULT_SETTINGS.language}
                     onSelectJob={setSelectedJobId}
                     onStartChapter={handleStartChapterJob}
                     onResumeJob={handleResumeJob}

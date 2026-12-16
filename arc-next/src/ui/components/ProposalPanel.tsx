@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { Change, ProposalContent, ProposalStatus } from "../../shared/domain.ts";
+import type { Change, Language, ProposalContent, ProposalStatus } from "../../shared/domain.ts";
 import type { Entity } from "../../shared/ipc.ts";
 import {
   KIND_LABEL,
@@ -15,6 +15,7 @@ import {
 } from "../lib/arc-client.ts";
 import { PlusIcon, UndoIcon } from "./ArcIcons.tsx";
 import { JobPipelineStrip } from "./JobPipelineStrip.tsx";
+import { VerifyIssuesView } from "./VerifyIssuesView.tsx";
 
 interface ProposalPanelProps {
   bookTitle: string;
@@ -30,8 +31,9 @@ interface ProposalPanelProps {
   selectedProposalId: string;
   selectedDetail: ProposalDetail | null;
   loadingDetail: boolean;
+  defaultLanguage: Language;
   onSelectJob: (jobId: string) => void;
-  onStartChapter: (instruction: string, targetChars: number) => Promise<void>;
+  onStartChapter: (instruction: string, targetChars: number, language?: Language) => Promise<void>;
   onResumeJob: (jobId: string, acknowledgeUnknown?: boolean) => Promise<void>;
   onStopJob: (jobId: string) => Promise<void>;
   onDiscardJob: (jobId: string) => Promise<void>;
@@ -76,6 +78,7 @@ export function ProposalPanel({
   selectedProposalId,
   selectedDetail,
   loadingDetail,
+  defaultLanguage,
   onSelectJob,
   onStartChapter,
   onResumeJob,
@@ -255,6 +258,7 @@ export function ProposalPanel({
         selectedJobDetail={selectedJobDetail}
         loadingJobDetail={loadingJobDetail}
         hasOpenProposal={pendingCount > 0}
+        defaultLanguage={defaultLanguage}
         onSelectJob={onSelectJob}
         onStartChapter={onStartChapter}
         onResumeJob={onResumeJob}
@@ -808,7 +812,7 @@ export function ProposalPanel({
                   </div>
 
                   {selectedDetail.evidence.citations.length > 0 && (
-                    <ul className="space-y-1.5 text-xs">
+                    <ul className="max-h-60 space-y-1.5 overflow-y-auto pr-1 text-xs">
                       {selectedDetail.evidence.citations.map((c, idx) => (
                         <li
                           key={`${c.source}:${c.id}:${idx}`}
@@ -850,18 +854,11 @@ export function ProposalPanel({
                     </div>
                   )}
 
-                  {selectedDetail.evidence.issues.length > 0 && (
-                    <div className="rounded-xl border border-amber-500/35 bg-amber-500/8 p-3 text-xs">
-                      <p className="font-semibold text-amber-800 dark:text-amber-200">遗留问题</p>
-                      <ul className="mt-1 space-y-1">
-                        {selectedDetail.evidence.issues.map((iss, i) => (
-                          <li key={i}>
-                            <span className="font-mono text-[10px]">[{iss.code}]</span> {iss.message}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
+                  <VerifyIssuesView
+                    issues={selectedDetail.evidence.issues}
+                    reviews={selectedDetail.evidence.reviews}
+                    title="四路核验结果"
+                  />
                 </div>
               )}
 

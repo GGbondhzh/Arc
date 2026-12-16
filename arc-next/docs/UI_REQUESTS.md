@@ -39,3 +39,21 @@
 
 - `ERROR_CODES` 建议新增：`BUDGET_EXCEEDED`（附 `details: { tier, estimated, limit }`）、`RATE_LIMITED`（立即停，不重试）、`OUTCOME_UNKNOWN`（需作者显式确认后再继续）。
 - `ChangeEvent.topic` 建议新增：`"jobs" | "traces" | "budget" | "references"`。
+
+
+---
+
+# R3 界面侧契约对齐清单（agy → Claude）
+
+> 对应 `REWRITE_PLAN.md` v2 R3 范围（§2.7 四维并行核验、分阶段模型设置、写作语言选择、App 内建书→写 3 章闭环）。
+> 以下字段落地到 `src/shared/domain.ts` 与 `src/shared/ipc.ts` 后，界面侧立即接入真实 IPC（零 mock、零占位）。
+
+## 1. 设置页分阶段模型表（`Settings` 扩展）
+- 期望 `Settings` 增加按阶段配置表（例如 `stages: Record<StageKey, { backend: "claude" | "agy"; effort: "low" | "medium" | "high" }>` 或类似结构），并由 `DEFAULT_SETTINGS` 导出默认分工（如写章 `claude medium`、抽取/核验 `low` 等），界面直接读取 `DEFAULT_SETTINGS` 展示默认分工与恢复默认。
+
+## 2. 写作语言选择
+- 二选一：「中文直写」/「英文设定直出中文」（具体枚举值与挂载位置——全局 `Settings` 或建书 `books.create` / `JobSpec`——以 `src/shared/domain.ts` 为准）。
+
+## 3. 四路核验结果（`Issue` 与 `evidence` / `jobs.get` 扩展）
+- `Issue` 可选或必填扩展：`dimension`（`character` 人设 / `hook` 伏笔 / `timeline` 时间线 / `style` 文风）、严重程度（如 `blocking` / `should_fix` / `note`）、`quote`（原文引用）、真相依据（如 `basis` / `truthRef` / `entityId`）。
+- 若四路核验存在「未核验 / 失败降级」状态或两个核验器对同一事实给出相反结论（`conflicts`），请在 `jobs.get` / `proposals.get.evidence` 中提供结构化字段，界面显式标出「未核验」（不显示为通过）并将冲突双方证据并列交由作者裁决。

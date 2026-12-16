@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
+import type { Language } from "../../shared/domain.ts";
 import {
   JOB_STATUS_LABEL,
+  LANGUAGE_LABEL,
   STEP_NAME_LABEL,
   STEP_STATUS_LABEL,
   type JobDetail,
   type JobItem,
 } from "../lib/arc-client.ts";
+import { VerifyIssuesView } from "./VerifyIssuesView.tsx";
 
 interface JobPipelineStripProps {
   jobs: JobItem[];
@@ -13,8 +16,9 @@ interface JobPipelineStripProps {
   selectedJobDetail: JobDetail | null;
   loadingJobDetail: boolean;
   hasOpenProposal: boolean;
+  defaultLanguage: Language;
   onSelectJob: (jobId: string) => void;
-  onStartChapter: (instruction: string, targetChars: number) => Promise<void>;
+  onStartChapter: (instruction: string, targetChars: number, language?: Language) => Promise<void>;
   onResumeJob: (jobId: string, acknowledgeUnknown?: boolean) => Promise<void>;
   onStopJob: (jobId: string) => Promise<void>;
   onDiscardJob: (jobId: string) => Promise<void>;
@@ -42,6 +46,7 @@ export function JobPipelineStrip({
   selectedJobDetail,
   loadingJobDetail,
   hasOpenProposal,
+  defaultLanguage,
   onSelectJob,
   onStartChapter,
   onResumeJob,
@@ -51,6 +56,7 @@ export function JobPipelineStrip({
 }: JobPipelineStripProps) {
   const [instruction, setInstruction] = useState("");
   const [targetChars, setTargetChars] = useState("2000");
+  const [chapterLanguage, setChapterLanguage] = useState<"" | Language>("");
   const [busy, setBusy] = useState<string | null>(null);
   const [ackUnknown, setAckUnknown] = useState(false);
 
@@ -71,7 +77,7 @@ export function JobPipelineStrip({
     if (!Number.isInteger(chars) || chars < 300 || chars > 8000) return;
     setBusy("start");
     try {
-      await onStartChapter(instruction.trim(), chars);
+      await onStartChapter(instruction.trim(), chars, chapterLanguage || undefined);
       setInstruction("");
     } finally {
       setBusy(null);
@@ -130,6 +136,19 @@ export function JobPipelineStrip({
             aria-label="目标字数"
             className="mt-1 w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface)] px-3 py-1.5 font-mono text-xs outline-none focus:border-[var(--arc-focus)]"
           />
+        </label>
+        <label className="w-40">
+          <span className="text-[11px] font-medium opacity-75">本章写作语言</span>
+          <select
+            aria-label="本章写作语言"
+            value={chapterLanguage}
+            onChange={(e) => setChapterLanguage(e.target.value as "" | Language)}
+            className="mt-1 w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface)] px-2.5 py-1.5 text-xs"
+          >
+            <option value="">跟随设置（{LANGUAGE_LABEL[defaultLanguage].title}）</option>
+            <option value="zh">{LANGUAGE_LABEL.zh.title}</option>
+            <option value="en-zh">{LANGUAGE_LABEL["en-zh"].title}</option>
+          </select>
         </label>
         <button
           type="submit"
@@ -337,6 +356,7 @@ export function JobPipelineStrip({
                                   <td className="px-3 py-1.5">
                                     {call.backend}
                                     {call.model ? ` / ${call.model}` : ""}
+                                    {call.effort ? ` (${call.effort})` : ""}
                                   </td>
                                   <td className="px-3 py-1.5">{call.status}</td>
                                   <td className="px-3 py-1.5">
@@ -378,22 +398,12 @@ export function JobPipelineStrip({
                       </div>
                     )}
 
-                    {/* Issues */}
-                    {selectedJobDetail.issues.length > 0 && (
-                      <div className="rounded-xl border border-amber-500/35 bg-amber-500/8 p-3 text-xs">
-                        <p className="font-semibold text-amber-800 dark:text-amber-200">
-                          核验提示（{selectedJobDetail.issues.length} 项）
-                        </p>
-                        <ul className="mt-1.5 space-y-1">
-                          {selectedJobDetail.issues.map((iss, idx) => (
-                            <li key={idx}>
-                              <span className="font-mono text-[10px] opacity-75">[{iss.code}]</span>{" "}
-                              {iss.message}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
+                    {/* Four-dimension review & issues */}
+                    <VerifyIssuesView
+                      issues={selectedJobDetail.issues}
+                      reviews={selectedJobDetail.reviews}
+                      title="四路核验结果"
+                    />
 
                     {/* Draft preview */}
                     {selectedJobDetail.draft && (
