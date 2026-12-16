@@ -86,3 +86,4 @@
 - [x] `docs/arc/REWRITE_PLAN.md`：保留 21 个内置 Skill 原文，只重写长篇核心，AGPL 不变；分 R0–R5
 - 原有的洁净室方案（agy，`e6618e49`）原文未改，改名为 `REWRITE_PLAN_CLEANROOM.md` 作备选
 - 等用户确认：许可证路线、伏笔截止语义、首版只做长篇。确认后从 R0 开始（可由 agy 接力）
+- [x] 重写计划 v2：以 CRM 九项要点为骨架，本机单用户新架构（Electron + 引擎进程 + SQLite + claude/agy CLI），不兼容 InkOS 数据/接口/测试，21 个 Skill 原文保留；R0–R5，R3 后止损。上面 v1 的三个待确认项已作废，只剩“真实试写额度上限”，默认 200 万 token。等用户说“开始 R0”
