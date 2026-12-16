@@ -1,0 +1,96 @@
+import type { SVGProps } from "react";
+
+type IconProps = SVGProps<SVGSVGElement>;
+
+export function ArcLogo(props: IconProps) {
+  return (
+    <svg viewBox="0 0 32 32" fill="none" aria-hidden="true" {...props}>
+      <rect width="32" height="32" rx="9" fill="currentColor" fillOpacity="0.1" />
+      <path
+        d="M8.5 22.5C9.4 14.8 13.6 9.5 19.5 9.5C21.5 9.5 23.1 10.1 24.2 11.1"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <path
+        d="M12.2 22.5C13.3 17.5 16.4 14.2 20.6 14.2C21.8 14.2 22.8 14.5 23.6 15"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeOpacity="0.58"
+      />
+      <circle cx="23.5" cy="21.5" r="2.2" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function ProposalIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M4.5 4.5h11a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14V6a1.5 1.5 0 0 1 1.5-1.5Z" />
+      <path d="m7 10.2 2 2 4-4.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function TruthIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M4.5 3.5h8.5a2 2 0 0 1 2 2v11l-5.25-2.6L4.5 16.5v-13Z" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function PreferenceIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M4 6h12M4 10h12M4 14h12" strokeLinecap="round" />
+      <circle cx="7.5" cy="6" r="1.6" fill="currentColor" />
+      <circle cx="13" cy="10" r="1.6" fill="currentColor" />
+      <circle cx="9.5" cy="14" r="1.6" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function ShieldIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M10 2.5 16 5v4.8c0 3.7-2.5 6.4-6 7.7-3.5-1.3-6-4-6-7.7V5l6-2.5Z" strokeLinejoin="round" />
+      <path d="m7.5 10 1.7 1.7 3.5-3.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function SunIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <circle cx="10" cy="10" r="3.5" />
+      <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function MoonIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M15.6 12.6A6.5 6.5 0 0 1 7.4 4.4a6.5 6.5 0 1 0 8.2 8.2Z" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function MenuIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" {...props}>
+      <path d="M3.5 6h13M3.5 10h13M3.5 14h13" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function UndoIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M6.5 7.5H3.5v-3" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M3.8 7.5A6.5 6.5 0 1 1 5.4 14.6" strokeLinecap="round" />
+    </svg>
+  );
+}
