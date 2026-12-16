@@ -1,0 +1,19 @@
+{
+  "name": "arc-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Arc Studio desktop shell (Electron) — Arc is a fork of InkOS by Narcooo, AGPL-3.0-only",
+  "license": "AGPL-3.0-only",
+  "main": "src/main.cjs",
+  "scripts": {
+    "bundle": "node scripts/bundle.mjs",
+    "icon": "node scripts/icon.mjs",
+    "package": "node scripts/package.mjs",
+    "start": "node scripts/bundle.mjs && electron ."
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.5.0",
+    "esbuild": "0.25.12"
+  }
+}
