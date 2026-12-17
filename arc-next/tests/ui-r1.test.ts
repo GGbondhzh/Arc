@@ -5,6 +5,8 @@ import {
   DIMENSION_LABEL,
   EVAL_GROUP_LABEL,
   JUDGE_ASPECT_LABEL,
+  KEY_CARD_STATE_LABEL,
+  KEY_TEST_ERROR_LABEL,
   KIND_LABEL,
   LANGUAGE_LABEL,
   STAGE_LABEL,
@@ -14,9 +16,11 @@ import {
   extractStaleCitations,
   formatArcError,
   formatBodyPreview,
+  formatCheckedAt,
   formatCny,
   formatPatchSummary,
   formatPreferenceRule,
+  getKeyCardState,
   locateQuoteRange,
 } from "../src/ui/lib/arc-client.ts";
 import { quotaPercent } from "../src/ui/components/SettingsPanel.tsx";
@@ -149,5 +153,44 @@ describe("R1 UI Contract Helpers (arc-client)", () => {
     expect(locateQuoteRange("旧港夜雾低垂", "不存在")).toBeNull();
     expect(Object.keys(EVAL_GROUP_LABEL)).toEqual(["regression", "backlog", "safety", "holdout"]);
     expect(Object.keys(JUDGE_ASPECT_LABEL)).toEqual(["plot", "character", "dialogue", "prose", "pace"]);
+  });
+
+  it("maps API key card states, error labels, and check timestamps", () => {
+    expect(getKeyCardState(false, null)).toBe("unconfigured");
+    expect(getKeyCardState(true, null)).toBe("untested");
+    expect(
+      getKeyCardState(true, {
+        provider: "deepseek",
+        ok: true,
+        checkedAt: "2026-12-17T05:30:00.000Z",
+        latencyMs: 120,
+        balance: "¥10.00",
+        costCny: 0,
+        errorKind: null,
+        message: "连接正常",
+      }),
+    ).toBe("ok");
+    expect(
+      getKeyCardState(true, {
+        provider: "gemini",
+        ok: false,
+        checkedAt: "2026-12-17T05:30:00.000Z",
+        latencyMs: 88,
+        balance: null,
+        costCny: 0,
+        errorKind: "invalid_key",
+        message: "Key 无效",
+      }),
+    ).toBe("failed");
+
+    expect(KEY_CARD_STATE_LABEL).toEqual({
+      unconfigured: "未配置",
+      untested: "已配置未检测",
+      ok: "连接正常",
+      failed: "连接失败",
+    });
+    expect(Object.keys(KEY_TEST_ERROR_LABEL)).toEqual(["invalid_key", "network", "rate_limit", "timeout", "other"]);
+    expect(formatCheckedAt("2026-12-17T05:30:15.000Z")).toMatch(/^\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    expect(formatCheckedAt("not-a-date")).toBe("not-a-date");
   });
 });

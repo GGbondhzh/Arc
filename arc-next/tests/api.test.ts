@@ -9,7 +9,7 @@ import { openWriter } from "../src/engine/db/open.ts";
 import { SCHEMA, SCHEMA_V3, SCHEMA_V4 } from "../src/engine/db/schema.ts";
 import { JobRunner } from "../src/engine/jobs/runner.ts";
 import { ApiLedger } from "../src/engine/models/api-ledger.ts";
-import { createApiBackend, type ApiOptions } from "../src/engine/models/api.ts";
+import { createApiBackend, testApiConnection, type ApiOptions } from "../src/engine/models/api.ts";
 import { ModelError, redact } from "../src/engine/models/errors.ts";
 import { isPeak, MICRO, priceMicro } from "../src/engine/models/pricing.ts";
 import { createScripted, scriptedAnswer } from "../src/engine/models/scripted.ts";
@@ -147,6 +147,124 @@ describe("DeepSeek and Gemini adapters", () => {
   });
 
   it("redacts both key shapes", () => { expect(redact(`x ${GEMINI_FAKE} AQ.Ab8RN6abcdefghij sk-0123456789abcdef`)).toBe("x [REDACTED] [REDACTED] [REDACTED]"); });
+});
+
+describe("API connection test (keys.test)", () => {
+  it("DeepSeek: validates saved key via /user/balance, reports latency & real balance, records in ledger, never leaks key", async () => {
+    const seen: Array<{ url: string; method?: string; headers: Record<string, string>; redirect?: string }> = [];
+    let tick = 1000;
+    const now = () => new Date((tick += 42));
+    const res = await testApiConnection({
+      provider: "deepseek",
+      ledger,
+      cnyPerUsd: 7.2,
+      key: async () => FAKE,
+      now,
+      fetch: (async (url: string, init: RequestInit) => {
+        seen.push({ url, method: init.method, headers: init.headers as Record<string, string>, redirect: init.redirect });
+        return new Response(JSON.stringify({ is_available: true, balance_infos: [{ currency: "CNY", total_balance: "18.50" }] }), { status: 200 });
+      }) as typeof fetch,
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ url: "https://api.deepseek.com/user/balance", method: "GET", redirect: "error", headers: { authorization: `Bearer ${FAKE}` } });
+    expect(res).toMatchObject({ provider: "deepseek", ok: true, latencyMs: 42, balance: "¥18.50", costCny: 0, errorKind: null });
+    expect(JSON.stringify(res)).not.toContain(FAKE);
+    expect(requests["keys.test"].output.safeParse(res).success).toBe(true);
+
+    // Empty balance_infos -> balance is null (never fabricated)
+    const noBal = await testApiConnection({
+      provider: "deepseek",
+      ledger,
+      cnyPerUsd: 7.2,
+      key: async () => FAKE,
+      fetch: (async () => new Response(JSON.stringify({ is_available: true, balance_infos: [] }), { status: 200 })) as typeof fetch,
+    });
+    expect(noBal).toMatchObject({ ok: true, balance: null });
+  });
+
+  it("Gemini: validates saved key via minimal generateContent, never fabricates balance, records usage in ledger", async () => {
+    const seen: Sent[] = [];
+    const res = await testApiConnection({
+      provider: "gemini",
+      ledger,
+      cnyPerUsd: 7.2,
+      key: async () => GEMINI_FAKE,
+      fetch: http(200, gm("OK"), seen),
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+      headers: { "x-goog-api-key": GEMINI_FAKE },
+      redirect: "error",
+    });
+    expect(res).toMatchObject({ provider: "gemini", ok: true, balance: null, costCny: 0, errorKind: null });
+    expect(JSON.stringify(res)).not.toContain(GEMINI_FAKE);
+    expect(requests["keys.test"].output.safeParse(res).success).toBe(true);
+  });
+
+  it("classifies invalid_key, rate_limit (429/503), timeout, and network failures without leaking keys", async () => {
+    // Missing key -> invalid_key, no network call
+    let called = 0;
+    const missing = await testApiConnection({
+      provider: "deepseek",
+      ledger,
+      cnyPerUsd: 7.2,
+      key: async () => null,
+      fetch: (async () => { called++; return new Response("", { status: 200 }); }) as typeof fetch,
+    });
+    expect(missing).toMatchObject({ ok: false, errorKind: "invalid_key", costCny: 0 });
+    expect(called).toBe(0);
+
+    // DeepSeek 401 with echoed key
+    const ds401 = await testApiConnection({
+      provider: "deepseek",
+      ledger,
+      cnyPerUsd: 7.2,
+      key: async () => FAKE,
+      fetch: (async () => new Response(JSON.stringify({ error: { message: `Invalid key ${FAKE}` } }), { status: 401 })) as typeof fetch,
+    });
+    expect(ds401).toMatchObject({ ok: false, errorKind: "invalid_key", balance: null });
+    expect(JSON.stringify(ds401)).not.toContain(FAKE);
+
+    // Gemini 400 API_KEY_INVALID
+    const gmBad = await testApiConnection({
+      provider: "gemini",
+      ledger,
+      cnyPerUsd: 7.2,
+      key: async () => GEMINI_FAKE,
+      fetch: http(400, { error: { message: `API key not valid: ${GEMINI_FAKE}`, status: "INVALID_ARGUMENT" } }),
+    });
+    expect(gmBad).toMatchObject({ ok: false, errorKind: "invalid_key" });
+    expect(JSON.stringify(gmBad)).not.toContain(GEMINI_FAKE);
+
+    // 429 & 503 -> rate_limit
+    const ds503 = await testApiConnection({
+      provider: "deepseek",
+      ledger,
+      cnyPerUsd: 7.2,
+      key: async () => FAKE,
+      fetch: (async () => new Response("Service Unavailable", { status: 503 })) as typeof fetch,
+    });
+    const gm429 = await testApiConnection({
+      provider: "gemini",
+      ledger,
+      cnyPerUsd: 7.2,
+      key: async () => GEMINI_FAKE,
+      fetch: http(429, {}),
+    });
+    expect(ds503).toMatchObject({ ok: false, errorKind: "rate_limit" });
+    expect(gm429).toMatchObject({ ok: false, errorKind: "rate_limit" });
+
+    // Network error
+    const dead = (async () => { throw Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("ENOTFOUND"), { code: "ENOTFOUND" }) }); }) as unknown as typeof fetch;
+    const net = await testApiConnection({ provider: "deepseek", ledger, cnyPerUsd: 7.2, key: async () => FAKE, fetch: dead });
+    expect(net).toMatchObject({ ok: false, errorKind: "network" });
+
+    // Timeout
+    const hang = ((_: string, init: RequestInit) => new Promise((_resolve, reject) => { init.signal!.addEventListener("abort", () => { reject(init.signal!.reason); }); })) as unknown as typeof fetch;
+    const timedOut = await testApiConnection({ provider: "gemini", ledger, cnyPerUsd: 7.2, key: async () => GEMINI_FAKE, fetch: hang, timeoutMs: 25 });
+    expect(timedOut).toMatchObject({ ok: false, errorKind: "timeout" });
+  });
 });
 
 describe("jobs on API backends", () => {
