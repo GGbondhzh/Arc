@@ -13,7 +13,7 @@ import { EvalStore } from "./eval/store.ts";
 import { JobRunner } from "./jobs/runner.ts";
 import { JobStore } from "./jobs/store.ts";
 import { createAgyCli } from "./models/agy-cli.ts";
-import { createApiBackend } from "./models/api.ts";
+import { createApiBackend, missingKey, testApiConnection } from "./models/api.ts";
 import { API_LEDGER_PATH, ApiLedger } from "./models/api-ledger.ts";
 import { createClaudeCli, estimateClaudeCall, type Backend } from "./models/claude-cli.ts";
 import { Ledger, LEDGER_PATH, TRIAL_CAP } from "./models/ledger.ts";
@@ -96,6 +96,26 @@ process.parentPort.on("message", ({ data }: { data: EngineRequest | KeyMessage |
     evalRunner.stop(); runner.shutdown(); // signals the CLI process groups; the next start marks the jobs as interrupted
     reader.close(); writer.close(); ledger.close(); apiLedger.close();
     process.exit(0);
+  }
+  if (data.method === "keys.test") {
+    const parsed = requests["keys.test"].input.safeParse(data.input);
+    if (!parsed.success) {
+      send({ id: data.id, ok: false, error: { code: "INVALID", message: "输入不合格", details: { problems: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) } } });
+      return;
+    }
+    const { provider } = parsed.data;
+    void (async () => {
+      try {
+        const result = scripted
+          ? saved[provider]
+            ? { provider, ok: true, checkedAt: new Date().toISOString(), latencyMs: 1, balance: null, costCny: 0, errorKind: null, message: "连接正常（脚本模式，未发起真实网络请求）" }
+            : { provider, ok: false, checkedAt: new Date().toISOString(), latencyMs: 0, balance: null, costCny: 0, errorKind: "invalid_key" as const, message: missingKey([provider]) }
+          : await testApiConnection({ provider, ledger: apiLedger, cnyPerUsd: reads.settings().api.cnyPerUsd, key: askKey });
+        emit({ topic: "engine" });
+        send({ id: data.id, ok: true, value: requests["keys.test"].output.parse(result) });
+      } catch (error) { send({ id: data.id, ok: false, error: toFailure(error) }); }
+    })();
+    return;
   }
   try {
     // A damaged database stays readable, but nothing may build on it.

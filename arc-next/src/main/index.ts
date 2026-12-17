@@ -84,7 +84,7 @@ ipcMain.handle("arc", async (event, method: unknown, input: unknown): Promise<Re
   if (event.senderFrame !== window?.webContents.mainFrame || !isMethod(method)) return failure("INVALID", "未知请求");
   const parsed = requests[method].input.safeParse(input);
   if (!parsed.success) return failure("INVALID", "输入不合格", { problems: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) });
-  if (method.startsWith("keys.")) return keyRequest(method, parsed.data);
+  if (method === "keys.status" || method === "keys.set" || method === "keys.remove") return keyRequest(method, parsed.data);
   if (!engine) return failure("ENGINE_RESTARTED", "引擎未运行");
   const id = nextId++;
   const result = await new Promise<Result<unknown>>((resolve) => {

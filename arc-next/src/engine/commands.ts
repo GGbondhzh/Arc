@@ -86,7 +86,7 @@ export function createCommands(store: Store, options: { caller: Caller; reads?: 
     authorize(options.caller, method);
     const parsed = requests[method].input.safeParse(input);
     if (!parsed.success) throw new ArcError("INVALID", "输入不合格", { problems: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) });
-    if (method === "keys.status" || method === "keys.set" || method === "keys.remove") throw new ArcError("FORBIDDEN", "API key 由主进程保管，引擎不处理");
+    if (method === "keys.status" || method === "keys.set" || method === "keys.remove" || method === "keys.test") throw new ArcError("FORBIDDEN", "API key 由主进程保管，引擎不处理");
     const output = (handlers[method as EngineMethod] as (i: unknown) => unknown)(parsed.data);
     return requests[method].output.parse(output) as Output<M>;
   };

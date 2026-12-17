@@ -44,6 +44,22 @@ const Job = z.strictObject({
 /** Whether a key is saved on this Mac. There is no way to read a key back, not even partly. */
 const KeyStatus = z.strictObject({ deepseek: z.boolean(), gemini: z.boolean() });
 export type KeyStatus = z.infer<typeof KeyStatus>;
+export const KeyTestErrorKind = z.enum(["invalid_key", "network", "rate_limit", "timeout", "other"]);
+export type KeyTestErrorKind = z.infer<typeof KeyTestErrorKind>;
+export const KeyTestResult = z.strictObject({
+  provider: ApiProvider,
+  ok: z.boolean(),
+  checkedAt: z.string(),
+  latencyMs: z.int().nonnegative(),
+  /** Only filled when the provider returns balance (e.g. DeepSeek). Never fabricated. */
+  balance: z.string().nullable(),
+  /** Honest API ledger cost in yuan for this connection check. */
+  costCny: z.number().nonnegative(),
+  errorKind: KeyTestErrorKind.nullable(),
+  /** Chinese status/error summary; never contains any key. */
+  message: z.string(),
+});
+export type KeyTestResult = z.infer<typeof KeyTestResult>;
 const Reference = z.strictObject({ id: z.string(), bookId: z.string().nullable(), title: z.string(), version: z.int(), chars: z.int(), updatedAt: z.string() });
 
 const EvalRun = z.strictObject({
@@ -184,6 +200,8 @@ export const requests = {
   "keys.status": method("read", z.strictObject({}), KeyStatus),
   "keys.set": method("critical", z.strictObject({ provider: ApiProvider, key: z.string().trim().regex(/^[\x21-\x7e]{16,512}$/, "key 格式不对：应是一整串没有空格的英文字符") }), KeyStatus),
   "keys.remove": method("critical", z.strictObject({ provider: ApiProvider }), KeyStatus),
+  /** Runs in the engine with the saved key fetched once from main; records honest cost in the API ledger. */
+  "keys.test": method("external", z.strictObject({ provider: ApiProvider }), KeyTestResult),
 
   "preferences.list": method("read", z.strictObject({}), z.array(Preference)),
   /** The author states a rule: confirmed at once, replacing a confirmed rule about the same thing. */

@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { BACKENDS, type ApiProvider, type BackendName, type Effort } from "../../shared/domain.ts";
+import type { KeyTestErrorKind, KeyTestResult } from "../../shared/ipc.ts";
 import type { ApiLedger } from "./api-ledger.ts";
 import type { Backend, ModelRequest } from "./claude-cli.ts";
 import { ModelError, redact, type ModelErrorCode } from "./errors.ts";
 import { estimateTokens, usageTotal, type Usage } from "./ledger.ts";
-import { isPeak, priceMicro } from "./pricing.ts";
+import { isPeak, MICRO, priceMicro } from "./pricing.ts";
 
 /**
  * Room for thinking on top of the answer: at both services the output limit covers the two together.
@@ -174,4 +175,193 @@ export function createApiBackend({ model, effort, ledger, cnyPerUsd, key: getKey
 function errorText(body: string): string {
   try { const { error } = JSON.parse(body) as { error?: { message?: unknown; status?: unknown; details?: unknown } }; if (typeof error?.message === "string") return `${error.message} ${JSON.stringify(error.details ?? "")}`; } catch { /* not JSON */ }
   return body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+const ZERO_USAGE: Usage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, thinking: 0 };
+const DeepSeekBalance = z.object({
+  is_available: z.boolean().optional(),
+  balance_infos: z.array(z.object({
+    currency: z.string().min(1),
+    total_balance: z.string().min(1),
+  })).default([]),
+});
+
+function formatBalance(parsed: z.infer<typeof DeepSeekBalance>): string | null {
+  if (parsed.balance_infos.length === 0) return null;
+  const parts = parsed.balance_infos.map((info) => {
+    const cur = info.currency.toUpperCase();
+    if (cur === "CNY") return `¥${info.total_balance}`;
+    if (cur === "USD") return `$${info.total_balance}`;
+    return `${info.total_balance} ${cur}`;
+  });
+  const text = parts.join(" / ");
+  return parsed.is_available === false ? `${text}（余额不足）` : text;
+}
+
+export interface ApiTestOptions {
+  provider: ApiProvider;
+  ledger: ApiLedger;
+  cnyPerUsd: number;
+  key: (provider: ApiProvider, signal?: AbortSignal) => Promise<string | null>;
+  fetch?: typeof fetch;
+  now?: () => Date;
+  timeoutMs?: number;
+}
+
+/**
+ * Minimal real connection check using the saved key.
+ * - DeepSeek: GET /user/balance (validates key, returns real balance if present, ¥0 cost, recorded honestly in ledger).
+ * - Gemini: minimal generateContent on gemini-3.5-flash-lite (validates key & endpoint, records actual usage & cost in ledger).
+ * Never exposes the key in any output or error message.
+ */
+export async function testApiConnection({
+  provider, ledger, cnyPerUsd, key: getKey, fetch: doFetch = fetch, now = () => new Date(), timeoutMs = 15_000,
+}: ApiTestOptions): Promise<KeyTestResult> {
+  const label = PROVIDER_LABEL[provider];
+  const started = now();
+  const fail = (errorKind: KeyTestErrorKind, message: string, ended = now(), costCny = 0): KeyTestResult => ({
+    provider,
+    ok: false,
+    checkedAt: ended.toISOString(),
+    latencyMs: Math.max(0, Math.round(ended.getTime() - started.getTime())),
+    balance: null,
+    costCny,
+    errorKind,
+    message,
+  });
+
+  let key: string | null;
+  try {
+    key = await getKey(provider);
+  } catch (error) {
+    return fail("other", `读不到 ${label} 的 API key：${redact((error as Error).message)}`);
+  }
+  if (!key) return fail("invalid_key", missingKey([provider]));
+
+  const secret = key;
+  const clean = (text: string) => redact(text.replaceAll(secret, "[REDACTED]")).slice(0, 240);
+  const backend: BackendName = provider === "deepseek" ? "deepseek-flash" : "gemini-3.5-flash-lite";
+  const ledgerId = ledger.reserve(backend, "keys.test", 0, cnyPerUsd);
+  const timeout = AbortSignal.timeout(timeoutMs);
+
+  let status: number;
+  let bodyText: string;
+  try {
+    const response = provider === "deepseek"
+      ? await doFetch("https://api.deepseek.com/user/balance", {
+          method: "GET",
+          headers: { authorization: `Bearer ${secret}`, accept: "application/json" },
+          redirect: "error",
+          signal: timeout,
+        })
+      : await doFetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": secret },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: "Reply OK." }] }],
+            generationConfig: { maxOutputTokens: 64, thinkingConfig: { thinkingLevel: "LOW" } },
+          }),
+          redirect: "error",
+          signal: timeout,
+        });
+    status = response.status;
+    bodyText = await response.text();
+  } catch (error) {
+    const ended = now();
+    const errno = errnoOf(error);
+    if (timeout.aborted || errno === "UND_ERR_CONNECT_TIMEOUT" || errno === "ETIMEDOUT") {
+      ledger.release(ledgerId, "timeout");
+      return fail("timeout", `${label} 在 ${Math.round(timeoutMs / 1000)} 秒内没有响应`, ended);
+    }
+    ledger.release(ledgerId, "network");
+    const suffix = errno ? `（${errno}）` : "";
+    return fail("network", `无法连接到 ${label}${suffix}，请检查网络或代理`, ended);
+  }
+
+  const ended = now();
+  const durationMs = Math.max(0, Math.round(ended.getTime() - started.getTime()));
+
+  if (status !== 200) {
+    const detail = clean(errorText(bodyText));
+    if (status === 401 || status === 403 || (provider === "gemini" && /api[ _]key not valid|API_KEY_INVALID/i.test(detail))) {
+      ledger.release(ledgerId, "invalid_key");
+      return fail("invalid_key", `${label} 不接受这个 API key，请检查后重新填写`, ended);
+    }
+    if (status === 429) {
+      ledger.release(ledgerId, "rate_limit");
+      return fail("rate_limit", provider === "gemini" ? "Gemini 免费额度已用完或请求过于频繁（429），请稍后重试" : "DeepSeek 请求过于频繁（429），请稍后重试", ended);
+    }
+    if (status === 503) {
+      ledger.release(ledgerId, "rate_limit");
+      return fail("rate_limit", `${label} 服务器繁忙（503），请稍后重试`, ended);
+    }
+    if (status === 408 || status === 504) {
+      ledger.release(ledgerId, "timeout");
+      return fail("timeout", `${label} 响应超时（${status}），请稍后重试`, ended);
+    }
+    if (provider === "deepseek" && status === 402) {
+      ledger.release(ledgerId, "other");
+      return fail("other", "DeepSeek 账户余额不足（402），请先充值", ended);
+    }
+    if (provider === "gemini" && /location is not supported/i.test(detail)) {
+      ledger.release(ledgerId, "other");
+      return fail("other", "Gemini API 不支持当前所在地区", ended);
+    }
+    if (provider === "gemini" && status === 404) {
+      ledger.release(ledgerId, "other");
+      return fail("other", "Gemini 未找到测试模型，或当前 key 无权访问", ended);
+    }
+    ledger.release(ledgerId, "other");
+    return fail("other", `${label} 返回异常（${status}）${detail ? `：${detail}` : ""}`, ended);
+  }
+
+  if (provider === "deepseek") {
+    let parsed: z.infer<typeof DeepSeekBalance>;
+    try {
+      parsed = DeepSeekBalance.parse(JSON.parse(bodyText));
+    } catch {
+      ledger.release(ledgerId, "other");
+      return fail("other", "DeepSeek 返回格式异常，无法确认连接状态", ended);
+    }
+    const balance = formatBalance(parsed);
+    ledger.settle(ledgerId, ZERO_USAGE, 0, durationMs, "ok");
+    return {
+      provider,
+      ok: true,
+      checkedAt: ended.toISOString(),
+      latencyMs: durationMs,
+      balance,
+      costCny: 0,
+      errorKind: null,
+      message: balance ? `连接正常 · 余额 ${balance}` : "连接正常",
+    };
+  }
+
+  let parsed: z.infer<typeof GeminiReply>;
+  try {
+    parsed = GeminiReply.parse(JSON.parse(bodyText));
+  } catch {
+    ledger.release(ledgerId, "other");
+    return fail("other", "Gemini 返回格式异常，无法确认连接状态", ended);
+  }
+  const u = parsed.usageMetadata;
+  const usage: Usage = {
+    input: Math.max(0, u.promptTokenCount - u.cachedContentTokenCount),
+    cacheRead: u.cachedContentTokenCount,
+    cacheWrite: 0,
+    output: u.candidatesTokenCount + u.thoughtsTokenCount,
+    thinking: u.thoughtsTokenCount,
+  };
+  const costMicro = priceMicro(backend, usage, false, cnyPerUsd);
+  ledger.settle(ledgerId, usage, costMicro, durationMs, "ok");
+  return {
+    provider,
+    ok: true,
+    checkedAt: ended.toISOString(),
+    latencyMs: durationMs,
+    balance: null,
+    costCny: costMicro / MICRO,
+    errorKind: null,
+    message: "连接正常",
+  };
 }
