@@ -106,7 +106,7 @@ function openWindow() {
   void (dev && !app.isPackaged ? window.loadURL(dev) : window.loadFile(join(import.meta.dirname, "../renderer/index.html")));
 }
 
-if (!app.requestSingleInstanceLock()) app.quit();
+if (!process.env.ARC_NEXT_DATA_DIR && !app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", () => { if (window?.isMinimized()) window.restore(); window?.focus(); });
   app.on("window-all-closed", () => app.quit());
