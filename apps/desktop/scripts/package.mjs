@@ -1,6 +1,7 @@
 // Build Arc.app (+ .dmg) into ~/Arc/release. Ad-hoc signed (no Developer ID).
 import { packager } from "@electron/packager";
 import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
 import { mkdtemp, rm, symlink, cp, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -26,6 +27,19 @@ const [appPath] = await packager({
   extendInfo: { NSHumanReadableCopyright: "Arc — based on InkOS · AGPL-3.0-only", LSMinimumSystemVersion: "12.0" },
 });
 const bundle = join(appPath, "Arc.app");
+const frameworksDir = join(bundle, "Contents", "Frameworks");
+if (existsSync(frameworksDir)) {
+  for (const entry of readdirSync(frameworksDir)) {
+    if (!entry.endsWith(".app")) continue;
+    const plist = join(frameworksDir, entry, "Contents", "Info.plist");
+    if (!existsSync(plist)) continue;
+    try {
+      execFileSync("/usr/libexec/PlistBuddy", ["-c", "Set :LSBackgroundOnly true", plist], { stdio: "ignore" });
+    } catch {
+      execFileSync("/usr/libexec/PlistBuddy", ["-c", "Add :LSBackgroundOnly bool true", plist], { stdio: "ignore" });
+    }
+  }
+}
 // Ad-hoc signature (no Apple Developer ID available): Gatekeeper will ask on first open.
 run("codesign", ["--force", "--deep", "--sign", "-", "--timestamp=none", bundle]);
 run("codesign", ["--verify", "--deep", "--strict", bundle]);
