@@ -1,6 +1,6 @@
 # R5 检查点（打包与收尾）
 
-更新：2026-12-17 02:06。分支 `arc/core`。
+更新：2026-12-17 13:58。分支 `arc/core`。**R5 已全部收官**，详报见 `R5_REPORT.md`。
 
 ## 已完成
 - [x] **dmg 打包与实机验收**（`b491c94f`）：
@@ -19,18 +19,13 @@
   - `npm run test:electron`（Electron Node 24.22.3）：**12 文件 / 202/202 通过**（57.33s）
   - `npm run build`：`electron-vite build` 通过
 
-## 未完成与阻塞原因（供 Claude / 用户接力）
-- [ ] **连续 10 章耐久测试（`deepseek-flash / low`）**：
-  - 脚本已就绪并提交：`arc-next/trials/r5-endurance.ts`（复制 `r3-trial`《死当》r4 副本到 `~/Library/Application Support/Arc Next/r5-trial/data`，不动真实书目；全阶段设为 `deepseek-flash / low`，不改正式创作默认分工；连续写 10 章逐章确认并验证修订号连续递增、三账一致、重启后数据一致、撤销最后一章再重确认）。
-  - **阻塞点**：2026-12-17 01:34 启动后，第 4 章 `localize` 调用在发出前停住超过 30 分钟；查库 `model_calls.id=39` 停在 `status='sent'`，查进程发现 macOS `SecurityAgent`（PID 8673，自 01:31 起）正在等待桌面钥匙串弹窗授权（另一个 agy 线程 01:31 也在运行桌面版 `Arc Next.app`）。已于 02:05 取消该挂起任务，无残留 `r5-trial` 进程。
-  - **接力步骤**：
-    1. 请用户在桌面点击 macOS 钥匙串弹窗的 **「始终允许」**；
-    2. 确认无其他线程占用 `Arc Next` 钥匙串后，运行：
-       ```bash
-       rm -rf "$HOME/Library/Application Support/Arc Next/r5-trial"
-       node ~/Arc/arc-next/trials/r5-endurance.ts "$HOME/Desktop/Arc Next.app/Contents/MacOS/Arc Next" "$HOME/Library/Application Support/Arc Next/r5-trial" 10
-       ```
-    3. 跑完后从 `~/Library/Application Support/Arc Next/r5-trial/verification.json` 取出逐章 10 章数据表，回填到 `Arc演示脚本_新版.md`、`Arc项目解析_新版.md` 并同步桌面，补写 `docs/arc/R5_REPORT.md` 即可收官 R5。
+## 已完成（续 · 2026-12-17 13:58 接力收官）
+- [x] **连续 10 章耐久测试（`deepseek-flash / low`）**：
+  - 在 `r5-trial` 隔离副本上断点续跑完成第 4–13 章（合计 24,347 字，均 2,435 字/章），修订号 `r4 → r14` 连续递增，实体增至 191，全程 `block=0`、`problems=[]`。
+  - 10 章成稿合计 **¥3.8082**（单章 ¥0.3029–¥0.4710，均 ¥0.3808，远低于 ¥5 上限）；含 4 次网络断连/重启重试共 **¥4.2967**（与 `verification.json` 一致）；当日总 API 花费 ¥5.4791（远低于 ¥20 上限）；套餐账本 `1,282,918` 零变动。
+  - Phase 2 验收通过：重启一致（`chapters=13 / rev=r14 / entities=191 / problems=[]`）、撤销第 13 章（`r14 → r15`，`chapters=12`）、重确认第 13 章（`r15 → r16`，`chapters=13`，正文逐字一致，`problems=[]`）。
+- [x] **实测数据回填与 `R5_REPORT.md`**：
+  - 已回填至 `Arc演示脚本_新版.md`、`Arc项目解析_新版.md`，撰写 `R5_REPORT.md`，全部同步至 `~/Desktop/AI Agent 学习/`。
 
 ## 注意事项
 - 工作区另有 2 个未提交改动（`arc-next/src/engine/eval/runner.ts`、`arc-next/tests/eval.test.ts`）属于并发的另一个 agy Judge 样本录入线程，本次未触碰、未提交。

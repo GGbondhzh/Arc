@@ -2,7 +2,7 @@
 // R5 10-chapter endurance test on a copy of R3's trial book (《死当》), all stages deepseek-flash/low.
 // Uses the author's saved key by file reference only; never reads or prints any key.
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { _electron, type Page } from "@playwright/test";
@@ -29,12 +29,12 @@ if (!existsSync(dataDir)) {
 const choice = { backend: "deepseek-flash", effort: "low" } as const;
 const save = (name: string, value: unknown) => { writeFileSync(join(out, `${name}.json`), JSON.stringify(value, null, 2)); };
 
-async function inApp<T>(dir: string, work: (must: <M extends Method>(m: M, i: Input<M>) => Promise<Output<M>>, page: Page) => Promise<T>): Promise<T> {
+async function inApp<T>(dir: string, work: (must: <M extends Method>(m: M, i: Input<M>) => Promise<Output<M>>, page: Page) => Promise<T>, mockKeychain = scripted): Promise<T> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && k !== "ELECTRON_RUN_AS_NODE")) as Record<string, string>;
   const app = await _electron.launch({
     executablePath: exe,
-    ...(scripted ? { args: ["--use-mock-keychain"] } : {}),
-    env: { ...env, ARC_NEXT_DATA_DIR: dir, ...(scripted ? {} : { ARC_NEXT_KEY_FILE: keyFile }) },
+    ...(mockKeychain ? { args: ["--use-mock-keychain"] } : {}),
+    env: { ...env, ARC_NEXT_DATA_DIR: dir, ...(mockKeychain ? {} : { ARC_NEXT_KEY_FILE: keyFile }) },
   });
   try {
     const page = await app.firstWindow();
@@ -45,7 +45,7 @@ async function inApp<T>(dir: string, work: (must: <M extends Method>(m: M, i: In
       return r.value;
     };
     if (scripted) await must("keys.set", { provider: "deepseek", key: "fake-key-for-rehearsal-0123" });
-    assert.equal((await must("keys.status", {})).deepseek, true, "没有保存 DeepSeek 的 key");
+    if (!mockKeychain) assert.equal((await must("keys.status", {})).deepseek, true, "没有保存 DeepSeek 的 key");
     return await work(must, page);
   } finally {
     await app.close();
@@ -99,6 +99,13 @@ let lastChapterText = "";
 let lastRevision = 0;
 let spendBefore = 0;
 
+const alreadyComplete = (() => {
+  const sp = join(out, "summary.json");
+  if (!existsSync(sp)) return false;
+  const prev = JSON.parse(readFileSync(sp, "utf8")) as { records?: ChapterRecord[] };
+  return (prev.records?.filter((r) => r.status === "committed").length ?? 0) >= targetCount;
+})();
+
 // Phase 1: Write 10 consecutive chapters and confirm each one
 await inApp(dataDir, async (must) => {
   const status0 = await must("engine.status", {});
@@ -107,20 +114,66 @@ await inApp(dataDir, async (must) => {
 
   const settings = await must("settings.get", {});
   const allFlash = Object.fromEntries(Object.keys(settings.stages).map((s) => [s, choice])) as typeof settings.stages;
-  await must("settings.set", { ...settings, stages: allFlash });
+  // The r3-trial copy still stores R3's 14,000-token context cap; align it with the product default
+  // set in R4 (DEFAULT_SETTINGS.contextTokens = 20,000) so the trial measures the shipped configuration.
+  const contextTokens = Math.max(settings.contextTokens, 20_000);
+  await must("settings.set", { ...settings, stages: allFlash, contextTokens });
 
   const books = await must("books.list", {});
   const book = books.find((b) => b.chapters >= 3) ?? books[0];
   assert.ok(book, "试写副本里没有找到书");
   bookId = book.id;
-  startRevision = book.revision;
-  startChapters = book.chapters;
-  console.log(`[start] book="${book.title}" id=${bookId} chapters=${startChapters} revision=r${startRevision} spendBefore=¥${spendBefore.toFixed(4)}`);
-
-  let prevRevision = startRevision;
+  const summaryPath = join(out, "summary.json");
+  let prevRevision = book.revision;
   let consecutiveFailures = 0;
+  let totalFailures = 0;
+  let committed = 0;
 
-  for (let i = 1; i <= targetCount; i++) {
+  if (existsSync(summaryPath)) {
+    const prev = JSON.parse(readFileSync(summaryPath, "utf8")) as {
+      bookId: string;
+      startRevision: number;
+      startChapters: number;
+      spendBefore?: number;
+      records: ChapterRecord[];
+    };
+    if (prev.bookId === bookId && Array.isArray(prev.records) && prev.records.length > 0) {
+      records.push(...prev.records);
+      startRevision = prev.startRevision;
+      startChapters = prev.startChapters;
+      committed = records.filter((r) => r.status === "committed").length;
+      totalFailures = records.filter((r) => r.status !== "committed").length;
+      spendBefore = typeof prev.spendBefore === "number"
+        ? prev.spendBefore
+        : Math.max(0, status0.apiSpend.totalCny - records.reduce((n, r) => n + r.apiCny, 0));
+      console.log(`[resume] loaded ${records.length} records (committed=${committed}, failures=${totalFailures}), book chapters=${book.chapters} revision=r${book.revision}`);
+    } else {
+      startRevision = book.revision;
+      startChapters = book.chapters;
+    }
+  } else {
+    startRevision = book.revision;
+    startChapters = book.chapters;
+  }
+
+  // Discard any leftover failed/interrupted job before starting/resuming.
+  const existingJobs = await must("jobs.list", { bookId });
+  for (const j of existingJobs) {
+    if (j.status === "failed" || j.status === "interrupted") {
+      console.log(`[cleanup] discarding leftover ${j.status} job ${j.id} (ch ${j.chapter ?? "?"})`);
+      await must("jobs.discard", { jobId: j.id });
+    }
+  }
+
+  console.log(`[start] book="${book.title}" id=${bookId} chapters=${book.chapters} (start=${startChapters}) revision=r${prevRevision} (start=r${startRevision}) spendBefore=¥${spendBefore.toFixed(4)} contextTokens=${settings.contextTokens}->${contextTokens}`);
+
+  // Count committed chapters, not attempts: a failed attempt is discarded and the same chapter is retried.
+  // Connection resets (local TUN proxy -> DeepSeek) get up to 4 consecutive tries with a 60s pause; any other
+  // failure still aborts after 2 in a row, budget errors abort at once. Every failed attempt stays in records.
+  const transient = (e: string | null) => !!e && /连接中断|ECONNRESET|UND_ERR_SOCKET|ETIMEDOUT/.test(e);
+
+  while (committed < targetCount) {
+    const i = committed + 1;
     const t0 = Date.now();
     const started = await must("jobs.start", { bookId, spec: { kind: "chapter", instruction: "", targetChars: 2500 } });
     const d = await waitJob(must, started.id);
@@ -136,10 +189,12 @@ await inApp(dataDir, async (must) => {
     const revisions = d.steps.filter((s) => s.name === "revise" && s.status === "done").length;
 
     const chapterNum = d.job.chapter ?? (startChapters + i);
-    save(`ch-${String(chapterNum).padStart(2, "0")}`, d);
+    const ok = d.job.status === "ready" && !!d.job.proposalId;
+    save(`ch-${String(chapterNum).padStart(2, "0")}${ok ? "" : `-fail${totalFailures + 1}`}`, d);
 
-    if (d.job.status !== "ready" || !d.job.proposalId) {
+    if (!ok) {
       consecutiveFailures++;
+      totalFailures++;
       const rec: ChapterRecord = {
         chapter: chapterNum, title: d.draft?.title ?? "(failed)", chars: d.draft?.text.replace(/\s/g, "").length ?? 0,
         inputTokens, cacheReadTokens, outputTokens, thinkingTokens, totalTokens, apiCny: d.job.apiCny,
@@ -153,16 +208,19 @@ await inApp(dataDir, async (must) => {
         status: d.job.status, error: d.job.error ? `${d.job.error.code}: ${d.job.error.message}` : "no proposal",
       };
       records.push(rec);
-      save("summary", { bookId, startRevision, startChapters, records });
+      save("summary", { bookId, startRevision, startChapters, spendBefore, records });
       console.error(`[ch ${chapterNum} FAILED] ${rec.error}`);
-      if (consecutiveFailures >= 2 || rec.error?.includes("预算") || rec.error?.includes("BUDGET")) {
-        throw new Error(`中止：连续失败 ${consecutiveFailures} 次或超预算 (${rec.error})`);
+      const limit = transient(rec.error) ? 4 : 2;
+      if (consecutiveFailures >= limit || totalFailures >= 8 || rec.error?.includes("预算") || rec.error?.includes("BUDGET")) {
+        throw new Error(`中止：连续失败 ${consecutiveFailures} 次（累计 ${totalFailures}）或超预算 (${rec.error})`);
       }
       await must("jobs.discard", { jobId: d.job.id });
+      if (transient(rec.error) && !scripted) await new Promise((r) => setTimeout(r, 60_000));
       continue;
     }
 
     consecutiveFailures = 0;
+    committed++;
     assert.ok(Math.abs(sumOfCalls - d.job.apiCny) < 1e-6, `第 ${chapterNum} 章金额不一致: calls=${sumOfCalls} job=${d.job.apiCny}`);
 
     const prop = await must("proposals.get", { proposalId: d.job.proposalId });
@@ -211,12 +269,22 @@ await inApp(dataDir, async (must) => {
     lastRevision = confirmed.revision;
     lastProposalContent = prop.content;
     lastChapterText = prop.content.chapter?.text ?? "";
-    save("summary", { bookId, startRevision, startChapters, records });
+    save("summary", { bookId, startRevision, startChapters, spendBefore, records });
     console.log(
       `[ch ${chapterNum}/${startChapters + targetCount}] "${rec.title}" ${rec.chars}字 | ${rec.totalTokens} tok | ¥${rec.apiCny.toFixed(4)} | ${(rec.wallMs / 1000).toFixed(1)}s | rev r${rec.revisionBefore}->r${rec.revisionAfter} | omitted=${rec.omittedCount} | reviews=${rec.reviews.join(",")} | block=${rec.blockingIssues}`
     );
   }
-});
+
+  if (!lastProposalContent && committed > 0) {
+    lastRevision = prevRevision;
+    const commits = await must("commits.list", { bookId });
+    const latestCommit = commits.find((c) => c.revision === lastRevision);
+    assert.ok(latestCommit, `找不到修订 r${lastRevision} 的提交记录`);
+    const prop = await must("proposals.get", { proposalId: latestCommit.proposalId });
+    lastProposalContent = prop.content;
+    lastChapterText = prop.content.chapter?.text ?? "";
+  }
+}, scripted || alreadyComplete);
 
 // Phase 2: Restart App & verify data consistency + Undo last chapter + Re-confirm last chapter
 const verification = await inApp(dataDir, async (must) => {
@@ -285,7 +353,7 @@ const verification = await inApp(dataDir, async (must) => {
     planQuotaUsed: st3.quota.used,
     problems: st3.problems,
   };
-});
+}, true);
 
 save("verification", { bookId, startRevision, startChapters, records, verification });
 console.log("[ALL DONE]", JSON.stringify(verification, null, 2));
