@@ -14,11 +14,18 @@ import {
 } from "../../shared/domain.ts";
 import {
   API_PROVIDER_LABEL,
+  API_PROVIDER_META,
+  KEY_CARD_STATE_LABEL,
+  KEY_TEST_ERROR_LABEL,
   LANGUAGE_LABEL,
   STAGE_LABEL,
+  formatCheckedAt,
   formatCny,
+  getKeyCardState,
   type EngineStatus,
+  type KeyCardState,
   type KeyStatus,
+  type KeyTestResult,
   type PreferenceItem,
 } from "../lib/arc-client.ts";
 import { PreferencesPanel } from "./PreferencesPanel.tsx";
@@ -27,10 +34,12 @@ interface SettingsPanelProps {
   engineStatus: EngineStatus | null;
   settings: Settings | null;
   keyStatus: KeyStatus;
+  keyTestResults: Partial<Record<ApiProvider, KeyTestResult>>;
   preferences: PreferenceItem[];
   onSaveSettings: (next: Settings) => Promise<boolean>;
   onSaveKey: (provider: ApiProvider, key: string) => Promise<boolean>;
   onRemoveKey: (provider: ApiProvider) => Promise<boolean>;
+  onTestKey: (provider: ApiProvider) => Promise<KeyTestResult | null>;
   onDecidePreference: (id: number, decision: "confirm" | "reject") => Promise<void>;
   onAddPreference: (rule: PreferenceRule) => Promise<boolean>;
 }
@@ -48,14 +57,35 @@ const API_BACKENDS = (Object.entries(BACKENDS) as Array<[BackendName, (typeof BA
 );
 const PROVIDERS: ApiProvider[] = ["deepseek", "gemini"];
 
+const KEY_BADGE_STYLE: Record<KeyCardState, { badge: string; dot: string }> = {
+  unconfigured: {
+    badge: "border-[var(--arc-border-strong)] bg-[var(--arc-accent-soft)] opacity-75",
+    dot: "bg-slate-400 dark:bg-slate-500",
+  },
+  untested: {
+    badge: "border-sky-500/40 bg-sky-500/12 text-sky-800 dark:text-sky-200",
+    dot: "bg-sky-500 dark:bg-sky-400",
+  },
+  ok: {
+    badge: "border-emerald-500/45 bg-emerald-500/12 text-emerald-800 dark:text-emerald-200",
+    dot: "bg-emerald-500 dark:bg-emerald-400",
+  },
+  failed: {
+    badge: "border-rose-500/45 bg-rose-500/12 text-rose-700 dark:text-rose-200",
+    dot: "bg-rose-500 dark:bg-rose-400",
+  },
+};
+
 export function SettingsPanel({
   engineStatus,
   settings,
   keyStatus,
+  keyTestResults,
   preferences,
   onSaveSettings,
   onSaveKey,
   onRemoveKey,
+  onTestKey,
   onDecidePreference,
   onAddPreference,
 }: SettingsPanelProps) {
@@ -76,6 +106,10 @@ export function SettingsPanel({
     gemini: "",
   });
   const [keyBusy, setKeyBusy] = useState<ApiProvider | null>(null);
+  const [testingProvider, setTestingProvider] = useState<Record<ApiProvider, boolean>>({
+    deepseek: false,
+    gemini: false,
+  });
 
   useEffect(() => {
     if (!settings) return;
@@ -145,6 +179,16 @@ export function SettingsPanel({
     } finally {
       setKeyInputs((prev) => ({ ...prev, [provider]: "" }));
       setKeyBusy(null);
+    }
+  }
+
+  async function handleTestKeyClick(provider: ApiProvider) {
+    if (!keyStatus[provider] || testingProvider[provider]) return;
+    setTestingProvider((prev) => ({ ...prev, [provider]: true }));
+    try {
+      await onTestKey(provider);
+    } finally {
+      setTestingProvider((prev) => ({ ...prev, [provider]: false }));
     }
   }
 
@@ -320,65 +364,162 @@ export function SettingsPanel({
         </div>
       </div>
 
-      {/* API Keys (macOS Keychain) */}
+      {/* API Keys (macOS Keychain) — Provider Cards with Connection Test */}
       <div className="arc-surface-card space-y-4 p-5" aria-label="API 密钥管理">
-        <div>
-          <h3 className="text-sm font-semibold tracking-tight">API Key（本机钥匙串存储）</h3>
-          <p className="mt-1 text-xs leading-relaxed opacity-75">
-            用 macOS 钥匙串加密后存在这台电脑上，只在调用模型时取用。macOS 可能弹窗询问是否允许访问钥匙串，这是正常的。保存后不回显明文或末四位，也不做联网验证。
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold tracking-tight">API 密钥与连接检测（本机钥匙串存储）</h3>
+            <p className="mt-1 text-xs leading-relaxed opacity-75">
+              密钥通过 macOS 钥匙串加密保存在本机，永不回显明文或末四位。点击「检测连接」会使用已保存密钥发送最小真实请求，并将本次检测费用如实记入 API 账本。
+            </p>
+          </div>
+          <span className="arc-glass-capsule shrink-0 px-3 py-1 text-[11px] font-medium opacity-80">
+            本机钥匙串加密
+          </span>
         </div>
 
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {PROVIDERS.map((provider) => {
             const saved = keyStatus[provider];
-            const label = API_PROVIDER_LABEL[provider];
+            const meta = API_PROVIDER_META[provider];
             const busy = keyBusy === provider;
+            const testing = testingProvider[provider];
+            const lastResult = saved ? (keyTestResults[provider] ?? null) : null;
+            const cardState = getKeyCardState(saved, lastResult);
+            const badgeStyle = KEY_BADGE_STYLE[cardState];
+            const cardAccent =
+              cardState === "ok"
+                ? "border-emerald-500/35"
+                : cardState === "failed"
+                  ? "border-rose-500/40"
+                  : "border-[var(--arc-border)]";
+
             return (
               <div
                 key={provider}
-                className="arc-surface-subtle flex flex-wrap items-center gap-3 p-3.5 text-xs"
+                data-testid={`api-card-${provider}`}
+                className={`arc-surface-subtle flex flex-col justify-between gap-4 rounded-[18px] border p-4 transition ${cardAccent}`}
               >
-                <div className="flex w-44 shrink-0 items-center justify-between gap-2">
-                  <span className="font-semibold">{label}</span>
+                {/* Card Header: Provider + Status Badge */}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="text-sm font-semibold tracking-tight">{meta.name}</h4>
+                      <span className="rounded-md bg-[var(--arc-accent-soft)] px-1.5 py-0.5 font-mono text-[10px] opacity-70">
+                        {meta.endpoint}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] opacity-70">{meta.hint}</p>
+                  </div>
                   <span
-                    className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-medium ${
-                      saved
-                        ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-800 dark:text-emerald-200"
-                        : "border-[var(--arc-border-strong)] opacity-70"
-                    }`}
+                    data-testid={`api-status-${provider}`}
+                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badgeStyle.badge}`}
                   >
-                    {saved ? "已保存在本机" : "未填写"}
+                    <span className={`h-1.5 w-1.5 rounded-full ${badgeStyle.dot}`} aria-hidden="true" />
+                    <span>{testing ? "检测中…" : KEY_CARD_STATE_LABEL[cardState]}</span>
                   </span>
                 </div>
-                <input
-                  type="password"
-                  autoComplete="off"
-                  value={keyInputs[provider]}
-                  onChange={(e) =>
-                    setKeyInputs((prev) => ({ ...prev, [provider]: e.target.value }))
-                  }
-                  placeholder={`输入 ${label} API Key（只存本机钥匙串）…`}
-                  aria-label={`${label} API Key`}
-                  className="min-w-[14rem] flex-1 rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface)] px-3 py-1.5 font-mono text-xs outline-none focus:border-[var(--arc-focus)]"
-                />
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={busy || !keyInputs[provider].trim()}
-                    onClick={() => void handleSaveKeyClick(provider)}
-                    className="arc-glass-pill-active rounded-full px-3.5 py-1.5 text-xs font-semibold disabled:opacity-45"
-                  >
-                    {busy ? "处理中…" : "保存"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy || !saved}
-                    onClick={() => void handleRemoveKeyClick(provider)}
-                    className="rounded-full border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-700 disabled:opacity-40 dark:text-rose-300"
-                  >
-                    删除
-                  </button>
+
+                {/* Password Input + Actions */}
+                <div className="space-y-2.5">
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={keyInputs[provider]}
+                    onChange={(e) =>
+                      setKeyInputs((prev) => ({ ...prev, [provider]: e.target.value }))
+                    }
+                    placeholder={
+                      saved
+                        ? `已保存（输入新 ${meta.name} API Key 可覆盖，绝不回显）`
+                        : `输入 ${meta.name} API Key（仅存本机钥匙串）…`
+                    }
+                    aria-label={`${meta.name} API Key`}
+                    className="w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface)] px-3 py-2 font-mono text-xs outline-none transition focus:border-[var(--arc-focus)]"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy || testing || !keyInputs[provider].trim()}
+                      onClick={() => void handleSaveKeyClick(provider)}
+                      className="arc-glass-pill-active rounded-full px-3.5 py-1.5 text-xs font-semibold transition hover:opacity-90 disabled:opacity-40"
+                    >
+                      {busy ? "处理中…" : "保存"}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid={`api-test-${provider}`}
+                      disabled={busy || testing || !saved}
+                      onClick={() => void handleTestKeyClick(provider)}
+                      className="arc-glass-capsule px-3.5 py-1.5 text-xs font-semibold transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {testing ? "检测中…" : "检测连接"}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid={`api-clear-${provider}`}
+                      disabled={busy || testing || !saved}
+                      onClick={() => void handleRemoveKeyClick(provider)}
+                      className="ml-auto rounded-full border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/15 disabled:opacity-35 dark:text-rose-300"
+                    >
+                      清除
+                    </button>
+                  </div>
+                </div>
+
+                {/* Last Test Time & Result */}
+                <div
+                  data-testid={`api-result-${provider}`}
+                  className="rounded-xl border border-[var(--arc-border)] bg-[var(--arc-surface)]/85 p-3 text-xs"
+                >
+                  {testing ? (
+                    <div className="flex items-center gap-2 opacity-80">
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-sky-500" aria-hidden="true" />
+                      <span>正在使用已保存密钥向 {meta.name} 发送最小真实请求…</span>
+                    </div>
+                  ) : lastResult ? (
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] opacity-75">
+                        <span>上次检测：{formatCheckedAt(lastResult.checkedAt)}</span>
+                        <div className="flex items-center gap-1.5 font-mono">
+                          <span className="rounded-full bg-[var(--arc-accent-soft)] px-2 py-0.5">
+                            {lastResult.latencyMs} ms
+                          </span>
+                          <span className="rounded-full bg-[var(--arc-accent-soft)] px-2 py-0.5">
+                            费用 {formatCny(lastResult.costCny)}
+                          </span>
+                        </div>
+                      </div>
+                      {lastResult.ok ? (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                            连接正常
+                          </span>
+                          {lastResult.balance && (
+                            <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-medium text-emerald-800 dark:text-emerald-200">
+                              余额：{lastResult.balance}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-start gap-2 pt-0.5">
+                          <span className="shrink-0 rounded-full border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-200">
+                            {KEY_TEST_ERROR_LABEL[lastResult.errorKind ?? "other"]}
+                          </span>
+                          <span className="leading-relaxed text-rose-700 dark:text-rose-200">
+                            {lastResult.message}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="leading-relaxed opacity-65">
+                      {saved
+                        ? "尚未检测连接。点击「检测连接」使用已保存密钥验证可用性。"
+                        : "尚未配置密钥。保存后可点击「检测连接」发送最小真实请求验证。"}
+                    </p>
+                  )}
                 </div>
               </div>
             );

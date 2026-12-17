@@ -19,7 +19,7 @@ import type {
   StepName,
   StepStatus,
 } from "../../shared/domain.ts";
-import type { ArcFailure, Entity, ErrorCode, EvalRun, KeyStatus, Output } from "../../shared/ipc.ts";
+import type { ArcFailure, Entity, ErrorCode, EvalRun, KeyStatus, KeyTestErrorKind, KeyTestResult, Output } from "../../shared/ipc.ts";
 
 export type Book = Output<"books.list">[number];
 export type ProposalSummary = Output<"proposals.list">[number];
@@ -51,6 +51,8 @@ export type {
   EvalRun,
   EvalStage,
   KeyStatus,
+  KeyTestErrorKind,
+  KeyTestResult,
   Language,
   Patch,
   Review,
@@ -143,6 +145,49 @@ export const API_PROVIDER_LABEL: Record<ApiProvider, string> = {
   deepseek: "DeepSeek",
   gemini: "Gemini",
 };
+
+export const API_PROVIDER_META: Record<ApiProvider, { name: string; endpoint: string; hint: string }> = {
+  deepseek: {
+    name: "DeepSeek",
+    endpoint: "api.deepseek.com",
+    hint: "按量计费 · 检测时查询账户余额",
+  },
+  gemini: {
+    name: "Gemini",
+    endpoint: "generativelanguage.googleapis.com",
+    hint: "免费层按 ¥0 记账 · 最小请求验证",
+  },
+};
+
+export const KEY_TEST_ERROR_LABEL: Record<KeyTestErrorKind, string> = {
+  invalid_key: "Key 无效",
+  network: "网络异常",
+  rate_limit: "限流 / 503",
+  timeout: "请求超时",
+  other: "连接异常",
+};
+
+export type KeyCardState = "unconfigured" | "untested" | "ok" | "failed";
+
+export const KEY_CARD_STATE_LABEL: Record<KeyCardState, string> = {
+  unconfigured: "未配置",
+  untested: "已配置未检测",
+  ok: "连接正常",
+  failed: "连接失败",
+};
+
+export function getKeyCardState(saved: boolean, result: KeyTestResult | null | undefined): KeyCardState {
+  if (!saved) return "unconfigured";
+  if (!result) return "untested";
+  return result.ok ? "ok" : "failed";
+}
+
+export function formatCheckedAt(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
 
 export function formatCny(
   cny: number,

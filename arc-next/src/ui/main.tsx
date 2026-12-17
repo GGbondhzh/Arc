@@ -56,6 +56,7 @@ import {
   type JudgeSample,
   type JudgeSamplesResponse,
   type KeyStatus,
+  type KeyTestResult,
   type PreferenceItem,
   type ProposalDetail,
   type ProposalSummary,
@@ -117,6 +118,7 @@ function App() {
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [keyStatus, setKeyStatus] = useState<KeyStatus>({ deepseek: false, gemini: false });
+  const [keyTestResults, setKeyTestResults] = useState<Partial<Record<ApiProvider, KeyTestResult>>>({});
   const [books, setBooks] = useState<Book[]>([]);
   const [activeBookId, setActiveBookId] = useState<string>("");
   const [newBookTitle, setNewBookTitle] = useState("");
@@ -844,10 +846,15 @@ function App() {
     const status = await callEngine("keys.set", { provider, key });
     if (!status) return false;
     setKeyStatus(status);
+    setKeyTestResults((prev) => {
+      const next = { ...prev };
+      delete next[provider];
+      return next;
+    });
     setFeedback({
       tone: "success",
       title: `已保存 ${API_PROVIDER_LABEL[provider]} API Key`,
-      detail: "已通过 macOS 钥匙串加密保存在本机，界面不回显明文。",
+      detail: "已通过 macOS 钥匙串加密保存在本机，界面不回显明文；可点击「检测连接」验证可用性。",
     });
     return true;
   }
@@ -856,12 +863,25 @@ function App() {
     const status = await callEngine("keys.remove", { provider });
     if (!status) return false;
     setKeyStatus(status);
+    setKeyTestResults((prev) => {
+      const next = { ...prev };
+      delete next[provider];
+      return next;
+    });
     setFeedback({
       tone: "success",
-      title: `已删除 ${API_PROVIDER_LABEL[provider]} API Key`,
+      title: `已清除 ${API_PROVIDER_LABEL[provider]} API Key`,
       detail: "已从本机钥匙串移除；已选该后端的阶段不会自动切回套餐。",
     });
     return true;
+  }
+
+  async function handleTestKey(provider: ApiProvider): Promise<KeyTestResult | null> {
+    const res = await callEngine("keys.test", { provider });
+    if (!res) return null;
+    setKeyTestResults((prev) => ({ ...prev, [provider]: res }));
+    await loadEngineStatus();
+    return res;
   }
 
   async function handleDecidePreference(id: number, decision: "confirm" | "reject") {
@@ -1525,10 +1545,12 @@ function App() {
                 engineStatus={engineStatus}
                 settings={settings}
                 keyStatus={keyStatus}
+                keyTestResults={keyTestResults}
                 preferences={preferences}
                 onSaveSettings={handleSaveSettings}
                 onSaveKey={handleSaveKey}
                 onRemoveKey={handleRemoveKey}
+                onTestKey={handleTestKey}
                 onDecidePreference={handleDecidePreference}
                 onAddPreference={handleAddPreference}
               />
