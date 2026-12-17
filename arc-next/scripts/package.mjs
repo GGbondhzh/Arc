@@ -3,13 +3,28 @@
 // ACLs for "Arc Next Safe Storage" stay valid across rebuilds), falling back to ad-hoc ("-").
 // Override with ARC_NEXT_SIGN_IDENTITY="..." (or "-" to force ad-hoc). See docs/SIGNING.md.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const DEFAULT_SIGN_IDENTITY = "Arc Next Local Signing";
+
+function markHelpersBackgroundOnly(bundlePath) {
+  const frameworksDir = join(bundlePath, "Contents", "Frameworks");
+  if (!existsSync(frameworksDir)) return;
+  for (const entry of readdirSync(frameworksDir)) {
+    if (!entry.endsWith(".app")) continue;
+    const plist = join(frameworksDir, entry, "Contents", "Info.plist");
+    if (!existsSync(plist)) continue;
+    try {
+      execFileSync("/usr/libexec/PlistBuddy", ["-c", "Set :LSBackgroundOnly true", plist], { stdio: "ignore" });
+    } catch {
+      execFileSync("/usr/libexec/PlistBuddy", ["-c", "Add :LSBackgroundOnly bool true", plist], { stdio: "ignore" });
+    }
+  }
+}
 
 function resolveSignIdentity() {
   const override = process.env.ARC_NEXT_SIGN_IDENTITY?.trim();
@@ -44,6 +59,7 @@ try {
     extraResource: [join(root, "assets", "inkos-skills"), join(root, "LICENSE")], appCopyright: "Arc Next — AGPL-3.0-only. Writing Skills from InkOS (Narcooo)",
   });
   const bundle = join(out, `${productName}.app`);
+  markHelpersBackgroundOnly(bundle);
   console.log(`[package] codesign identity: ${signIdentity}`);
   execFileSync("codesign", ["--force", "--deep", "--sign", signIdentity, "--timestamp=none", bundle], { stdio: "inherit" });
   execFileSync("codesign", ["--verify", "--deep", "--strict", bundle], { stdio: "inherit" });
