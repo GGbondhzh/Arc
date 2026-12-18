@@ -20,17 +20,17 @@ export function engine(path: string, o: EngineOptions = {}) {
   mkdirSync(dirname(path), { recursive: true });
   const raw = openWriter(path), db = o.wrap?.(raw) ?? raw, reader = openReader(path);
   const ledger = new Ledger(join(dirname(path), "quota.db"), o.cap);
-  const sent: string[] = [];
+  const sent: string[] = [], sentRequests: ModelRequest[] = [];
   const backend = (_: StageChoice, s: Settings): Backend => {
     ledger.dayLimit = s.limits.day;
-    return createScripted({ ledger, ...(o.answer ? { answer: o.answer } : {}), ...(o.delayMs ? { delayMs: o.delayMs } : {}), onSend: (r) => { sent.push(r.purpose); o.onSend?.(r); } });
+    return createScripted({ ledger, ...(o.answer ? { answer: o.answer } : {}), ...(o.delayMs ? { delayMs: o.delayMs } : {}), onSend: (r) => { sent.push(r.purpose); sentRequests.push(r); o.onSend?.(r); } });
   };
   const store = new Store(db), jobs = new JobStore(db, store), reads = new Queries(reader), runner = new JobRunner({ jobs, reads, backend, skills });
   const run = async (book: string, spec: JobSpec) => { const { id } = runner.start(book, spec); await runner.settled(id); return jobs.jobDetail(id); };
   const resume = async (id: string, acknowledge = false) => { runner.resume(id, acknowledge); await runner.settled(id); return jobs.jobDetail(id); };
   const accept = (proposalId: string) => store.confirm(proposalId, store.proposalDetail(proposalId).contentHash).revision;
   const limits = (l: Partial<Settings["limits"]>) => store.saveSettings({ ...DEFAULT_SETTINGS, limits: { ...DEFAULT_SETTINGS.limits, ...l } });
-  return { db, raw, store, jobs, reads, runner, ledger, sent, run, resume, accept, limits, close: () => { reader.close(); raw.close(); ledger.close(); } };
+  return { db, raw, store, jobs, reads, runner, ledger, sent, sentRequests, run, resume, accept, limits, close: () => { reader.close(); raw.close(); ledger.close(); } };
 }
 export const FOUNDATION: JobSpec = { kind: "foundation", premise: "渡口少年与沉船", chapters: 10 };
 export const CHAPTER: JobSpec = { kind: "chapter", instruction: "林烬去账房找苏晚", targetChars: 800 };

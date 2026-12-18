@@ -16,6 +16,7 @@ export function parseJsonText(text: string): unknown {
 export async function submitJson<T>(call: ModelCall, request: Omit<ModelRequest, "jsonSchema">, options: {
   schema: z.ZodType<T>; mode: SubmitMode;
   check?: (value: T, attempt: number) => string[];
+  repair?: ((value: T) => T) | undefined;
 }): Promise<SubmitResult<T>> {
   const jsonSchema = z.toJSONSchema(options.schema, { target: "draft-7" }) as object;
   const problems: string[] = [];
@@ -32,8 +33,9 @@ export async function submitJson<T>(call: ModelCall, request: Omit<ModelRequest,
       raw = options.mode === "schema" && reply.structured !== undefined ? reply.structured : parseJsonText(reply.text);
       const parsed = options.schema.safeParse(raw);
       if (parsed.success) {
-        const failed = options.check?.(parsed.data, attempt) ?? [];
-        if (failed.length === 0) return { value: parsed.data, attempts: attempt, tokens, durationMs, problems };
+        const value = options.repair ? options.repair(parsed.data) : parsed.data;
+        const failed = options.check?.(value, attempt) ?? [];
+        if (failed.length === 0) return { value, attempts: attempt, tokens, durationMs, problems };
         problem = failed.join("；");
       } else problem = parsed.error.issues.slice(0, 5).map((i) => `${i.path.join(".") || "根"}: ${i.message}`).join("；");
     } catch (error) { problem = `JSON 无法解析：${(error as Error).message}`; }

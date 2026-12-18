@@ -7,6 +7,7 @@ import { ModelError } from "../src/engine/models/errors.ts";
 import { scriptedAnswer } from "../src/engine/models/scripted.ts";
 import { findInconsistencies } from "../src/engine/consistency.ts";
 import { countChars } from "../src/engine/steps/checks.ts";
+import { tidyPlan } from "../src/engine/steps/prompts.ts";
 import { CHAPTER, engine, FOUNDATION, founded, product, type EngineOptions } from "./support/jobs.ts";
 
 let dir: string, n = 0;
@@ -140,6 +141,49 @@ describe("continuing after a failure", () => {
     e.sent.length = 0;
     expect((await e.resume(failed.job.id)).job.status).toBe("ready");
     expect(e.sent.slice(0, 3)).toEqual(["plan", "draft", "extract"]);
+  });
+});
+
+describe("planning", () => {
+  it("fixes unknown ids and extra scenes itself instead of paying for a second plan", async () => {
+    const answer = (r: ModelRequest) => {
+      const a = scriptedAnswer(r);
+      if (r.purpose !== "plan") return a;
+      const p = a.structured as { title: string; scenes: Array<{ place: string; characterIds: string[]; objective: string; obstacle: string; turn: string }>; hooks: Array<{ id: string; action: string; how: string }> };
+      const extra = { place: "码头", characterIds: ["linjin", "stranger"], objective: "追上黑衣人", obstacle: "人太多", turn: "跟丢了" };
+      const plan = { ...p, scenes: [...p.scenes.map((x) => ({ ...x, characterIds: [...x.characterIds, "ghost"] })), extra, { ...extra, place: "船坞" }], hooks: [...p.hooks, { id: "new_mystery", action: "advance", how: "黑衣人留下铜钱" }] };
+      return { text: JSON.stringify(plan), structured: plan };
+    };
+    const e = make({ answer }), book = await founded(e);
+    e.sent.length = 0;
+    const done = await e.run(book, CHAPTER);
+    expect(done.job.error).toBe(null);
+    expect(e.sent.filter((s) => s === "plan")).toHaveLength(1);
+    const draft = e.sentRequests.find((r) => r.purpose === "draft")!.prompt;
+    expect(draft).toContain("跟丢了；");
+    expect(draft).not.toContain("ghost");
+    expect(draft).not.toContain("new_mystery");
+  });
+
+  it("takes the outline's working title when the plan's title is not Chinese", () => {
+    const base = { title: "The Corner", goal: "g", scenes: [{ place: "p", characterIds: ["a"], objective: "o", obstacle: "b", turn: "t" }], hooks: [], endState: "e", needs: [], avoid: [] };
+    expect(tidyPlan(base, { maxScenes: 3, known: () => true, title: "缺角" }).title).toBe("缺角");
+    expect(tidyPlan(base, { maxScenes: 3, known: () => true }).title).toBe("The Corner");
+  });
+
+  it("still asks again when no character in a scene is known", async () => {
+    let plans = 0;
+    const answer = (r: ModelRequest) => {
+      const a = scriptedAnswer(r);
+      if (r.purpose !== "plan" || plans++ > 0) return a;
+      const p = a.structured as { scenes: Array<{ characterIds: string[] }> };
+      const plan = { ...p, scenes: p.scenes.map((x) => ({ ...x, characterIds: ["ghost"] })) };
+      return { text: JSON.stringify(plan), structured: plan };
+    };
+    const e = make({ answer }), book = await founded(e);
+    e.sent.length = 0;
+    expect((await e.run(book, CHAPTER)).job.status).toBe("ready");
+    expect(e.sent.filter((s) => s === "plan")).toHaveLength(2);
   });
 });
 
