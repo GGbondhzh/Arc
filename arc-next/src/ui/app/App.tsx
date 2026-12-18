@@ -12,6 +12,7 @@ import type { ArcApi, Entity, Input, Method, Output } from "../../shared/ipc.ts"
 import { MenuIcon, MoonIcon, SunIcon } from "../components/ArcIcons.tsx";
 import { ChaptersPanel } from "../pages/ChaptersPanel.tsx";
 import { MarketPanel } from "../pages/MarketPanel.tsx";
+import { WorksPanel } from "../pages/WorksPanel.tsx";
 import { NewBookPanel } from "../pages/NewBookPanel.tsx";
 import { ProposalPanel } from "../pages/ProposalPanel.tsx";
 import { SettingsPanel } from "../pages/SettingsPanel.tsx";
@@ -898,6 +899,13 @@ export function App() {
                 activeBook={activeBook}
                 settings={settings}
                 onNewBookFromCards={(premise, cards) => { setNewBookDraft({ premise, cards, at: Date.now() }); navigate("new-book"); }}
+                onReviewProposal={(bookId, proposalId) => { setActiveBookId(bookId); setSelectedProposalId(proposalId); navigate("proposals"); }}
+              />
+            ) : activeView === "works" ? (
+              <WorksPanel
+                activeBook={activeBook}
+                settings={settings}
+                onNewBookFromCards={(cards) => { setNewBookDraft({ premise: "", cards, at: Date.now() }); navigate("new-book"); }}
                 onReviewProposal={(bookId, proposalId) => { setActiveBookId(bookId); setSelectedProposalId(proposalId); navigate("proposals"); }}
               />
             ) : activeView === "new-book" ? (

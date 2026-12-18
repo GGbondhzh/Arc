@@ -67,6 +67,19 @@ const MARKET = (prompt: string) => {
   };
 };
 
+const WORKS = (prompt: string) => {
+  const body = prompt.split(/【样本】[^\n]*\n/)[1] ?? "";
+  const lines = body.split(/\n+/).map((l) => l.trim()).filter((l) => l.length >= 6 && !l.startsWith("第") && !l.startsWith("【") && !l.startsWith("请写") && !l.startsWith("-"));
+  const quote = (n: number) => (lines[n % Math.max(1, lines.length)] ?? "").split(/[。！？]/)[0]!.slice(0, 30);
+  return {
+    style: "第三人称近距离跟着主角走。短句多，动作和对话推着场景走，少用形容词；情绪不直接说出来，落在手上的小动作里。",
+    structure: "开篇第一章就让主角撞上麻烦；每章两到三个场景，章末停在一个没解决的问题上；大约每五章一次小的翻转。",
+    world: "沿海渡口小城，潮期决定一切买卖。商会掌握渡契，渡口人靠潮信表吃饭。名词：潮信表（记录潮期的册子）；渡契（过渡的凭证）。",
+    evidence: [{ card: "style", quote: quote(0), point: "短句和动作开场" }, { card: "structure", quote: quote(1), point: "麻烦来得早" }, { card: "world", quote: quote(2), point: "潮期和渡口的规矩" }],
+    gaps: ["样本里看不出全书的结局是怎么收的"],
+  };
+};
+
 export function scriptedAnswer(r: ModelRequest): { text: string; structured?: unknown } {
   const n = Number(/【本章】第 (\d+) 章/.exec(r.prompt)?.[1] ?? 0), target = Number(/目标 (\d+) 字/.exec(r.prompt)?.[1] ?? 1000);
   const json = (structured: unknown) => ({ text: JSON.stringify(structured), structured });
@@ -96,6 +109,7 @@ export function scriptedAnswer(r: ModelRequest): { text: string; structured?: un
     case "review.hook": case "review.timeline": return json({ checks: [] });
     case "extract": return json(EXTRACT(n));
     case "market": return json(MARKET(r.prompt));
+    case "works": return json(WORKS(r.prompt));
     default: throw new ModelError("FAILED", `脚本模型没有准备 ${r.purpose} 的回答`);
   }
 }

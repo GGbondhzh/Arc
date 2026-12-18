@@ -150,3 +150,12 @@ export function RadarIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function QuillIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M16.5 3.5c-5 .5-9 4.5-10 10l-1.5 3" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M8 11.5h4.5M10 8.5h4" strokeLinecap="round" strokeOpacity="0.6" />
+    </svg>
+  );
+}

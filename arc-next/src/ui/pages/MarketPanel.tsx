@@ -19,7 +19,8 @@ const ORIGINS: Array<{ id: MarketOrigin; label: string }> = [
   { id: "report", label: "行业报告" },
 ];
 const TIER_LABEL: Record<MarketSource["tier"], string> = { user_pasted: "粘贴", user_url: "链接", observed: "公开榜单" };
-const CARD_FIELDS: Array<{ key: keyof BookCards; label: string; layer: string }> = [
+type MarketCard = keyof MarketReport["findings"]["cards"];
+const CARD_FIELDS: Array<{ key: MarketCard; label: string; layer: string }> = [
   { key: "positioning", label: "市场定位与卖点", layer: "用于大纲和分卷" },
   { key: "tropes", label: "套路", layer: "用于大纲和分卷" },
   { key: "structure", label: "结构方法", layer: "用于大纲和分卷" },
@@ -244,7 +245,7 @@ export function MarketPanel({ activeBook, settings, onNewBookFromCards, onReview
 
 function ReportView({ report, activeBook, onNewBookFromCards, onReviewProposal }: { report: MarketReport } & Pick<MarketPanelProps, "activeBook" | "onNewBookFromCards" | "onReviewProposal">) {
   const f = report.findings;
-  const [cards, setCards] = useState<Record<keyof BookCards, string>>({ ...f.cards });
+  const [cards, setCards] = useState<Record<MarketCard, string>>({ ...f.cards });
   const [error, setError] = useState<ArcFailure | null>(null);
   const [applying, setApplying] = useState(false);
   const sourceName = useMemo(() => new Map(report.sources.map((s, i) => [`S${i + 1}`, s.title])), [report.sources]);

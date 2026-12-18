@@ -59,14 +59,14 @@ describe("market radar isolation", () => {
   it("keeps writing steps and context assembly away from market research", () => {
     const writing = ["src/engine/context", "src/engine/steps", "src/engine/jobs"].flatMap(files);
     const bad = writing.flatMap((f) => [
-      ...imports(f).map((spec) => target(f, spec)).filter((t) => t.startsWith("src/engine/market/")).map((t) => `${f} -> ${t}`),
-      ...(/market_(sources|reports|links|hidden)/.test(source(f)) ? [`${f} reads market tables`] : []),
+      ...imports(f).map((spec) => target(f, spec)).filter((t) => t.startsWith("src/engine/market/") || t.startsWith("src/engine/works/")).map((t) => `${f} -> ${t}`),
+      ...(/market_(sources|reports|links|hidden)|work_(profiles|links)/.test(source(f)) ? [`${f} reads market or work-profile tables`] : []),
     ]);
     expect(bad).toEqual([]);
   });
 
   it("lets market research change the story only through an author proposal", () => {
-    const market = files("src/engine/market").map(source).join("\n");
+    const market = [...files("src/engine/market"), ...files("src/engine/works")].map(source).join("\n");
     expect(market).not.toMatch(/INSERT INTO (entity_versions|chapter_revisions|commits|preferences|reference_versions|proposals)/);
     expect(market).not.toMatch(/suggestPreference|insertCandidate|addPreference|saveReference/);
     expect(market).toContain('createProposal(i.bookId');

@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { SCHEMA, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_VERSION } from "./schema.ts";
+import { SCHEMA, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_VERSION } from "./schema.ts";
 
 export function tx<T>(db: DatabaseSync, fn: () => T): T {
   db.exec("BEGIN IMMEDIATE");
@@ -37,6 +37,7 @@ export function openWriter(path: string): DatabaseSync {
         if (db.prepare("PRAGMA foreign_key_check").all().length) throw new Error("ARC_MIGRATION_BROKE_REFERENCES");
       }
       if (version < 8) db.exec(SCHEMA_V8);
+      if (version < 9) db.exec(SCHEMA_V9);
       if (version < SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION};`);
     });
     db.exec("PRAGMA foreign_keys = ON");

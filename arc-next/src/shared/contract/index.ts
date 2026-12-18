@@ -10,6 +10,7 @@ import { jobsMethods } from "./jobs.ts";
 import { judgeMethods } from "./judge.ts";
 import { keysMethods } from "./keys.ts";
 import { marketMethods } from "./market.ts";
+import { worksMethods } from "./works.ts";
 import { preferencesMethods } from "./preferences.ts";
 import { proposalsMethods } from "./proposals.ts";
 import { referencesMethods } from "./references.ts";
@@ -33,6 +34,7 @@ export const requests = {
   ...tuningMethods,
   ...judgeMethods,
   ...marketMethods,
+  ...worksMethods,
 } as const satisfies MethodGroup<string>;
 
 export type Requests = typeof requests;
@@ -91,5 +93,6 @@ export { Preference } from "./preferences.ts";
 export { ProposalSummary } from "./proposals.ts";
 export { Reference } from "./references.ts";
 export { TuningVersion } from "./tuning.ts";
+export { WorkCardKey, WorkCards, WorkCheck, WorkEvidence, WorkProfile, WorkProfileSummary, WorkStats } from "./works.ts";
 export type { Host, MethodSpec } from "./define.ts";
 export { TOPICS, type Topic } from "./topics.ts";

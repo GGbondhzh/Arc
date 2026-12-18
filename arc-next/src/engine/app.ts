@@ -15,6 +15,8 @@ import { JobStore } from "./jobs/store.ts";
 import { MarketService } from "./market/service.ts";
 import { MarketStore } from "./market/store.ts";
 import type { Fetch } from "./market/page.ts";
+import { WorkService } from "./works/service.ts";
+import { WorkStore } from "./works/store.ts";
 import { missingKey, testApiConnection } from "./models/api.ts";
 import { API_LEDGER_PATH, ApiLedger } from "./models/api-ledger.ts";
 import { Ledger, LEDGER_PATH, TRIAL_CAP } from "./models/ledger.ts";
@@ -82,6 +84,7 @@ export function createEngine({ dataDir, skillsDir, scriptedDelayMs, emit, key, f
   const evalRunner = new EvalRunner({ store: evalStore, reads, skills: packs, scripted, hasKey, emit,
     backend: scripted ? () => createScripted({ ledger: rehearsal, answer: (r) => scriptedEval(r) ?? scriptedAnswer(r) }) : backend });
   if (!problems.length) { jobs.recover(); evalStore.recover(); }
+  const works = new WorkService({ works: new WorkStore(writer, emit), store, reads, backend, hasKey });
   const market = new MarketService({ market: new MarketStore(writer, emit), store, reads, skill: () => packs.zh.market, fetch: fetcher, backend, hasKey, emit });
 
   const testKey = async (provider: ApiProvider): Promise<KeyTestResult> => {
@@ -100,6 +103,7 @@ export function createEngine({ dataDir, skillsDir, scriptedDelayMs, emit, key, f
     evals: { store: evalStore, runner: evalRunner, scripted, emit, cases: { casesHash: CASES_HASH, cases: CASES.map(({ id, title, group, stage }) => ({ id, title, group, stage })) } },
     keys: { test: testKey },
     market,
+    works,
     blockWrites: () => (problems.length ? "启动检查发现数据不一致，已停止写入" : null),
   });
 

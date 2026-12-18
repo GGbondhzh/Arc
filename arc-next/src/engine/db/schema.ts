@@ -1,5 +1,5 @@
 import { DEFAULT_TUNING } from "../../shared/domain.ts";
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 const NOW = "(strftime('%Y-%m-%dT%H:%M:%fZ','now'))";
 
 export const SCHEMA = `
@@ -277,4 +277,25 @@ CREATE TRIGGER market_link_matches_report BEFORE INSERT ON market_links BEGIN
   SELECT RAISE(ABORT, 'ARC_WRONG_BOOK') WHERE (SELECT book_id FROM proposals WHERE id = NEW.proposal_id) IS NOT NEW.book_id;
 END;
 ${MARKET_TABLES.flatMap((t) => ["UPDATE", "DELETE"].map((op) => `CREATE TRIGGER ${t}_no_${op.toLowerCase()} BEFORE ${op} ON ${t} BEGIN SELECT RAISE(ABORT, 'ARC_APPEND_ONLY'); END;`)).join("\n")}
+`;
+
+const WORK_TABLES = ["work_profiles", "work_links"];
+export const SCHEMA_V9 = `
+CREATE TABLE work_profiles (
+  seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+  text_hash TEXT NOT NULL CHECK (length(text_hash) = 64), stats TEXT NOT NULL CHECK (json_valid(stats)),
+  cards TEXT NOT NULL CHECK (json_valid(cards)), evidence TEXT NOT NULL CHECK (json_valid(evidence)), gaps TEXT NOT NULL CHECK (json_valid(gaps)),
+  checks TEXT NOT NULL CHECK (json_valid(checks)), backend TEXT NOT NULL, tokens INTEGER NOT NULL CHECK (tokens >= 0),
+  cost_micro INTEGER NOT NULL CHECK (cost_micro >= 0), content_hash TEXT NOT NULL CHECK (length(content_hash) = 64),
+  created_at TEXT NOT NULL DEFAULT ${NOW}
+) STRICT;
+CREATE TABLE work_links (
+  proposal_id TEXT PRIMARY KEY REFERENCES proposals(id), profile_id TEXT NOT NULL REFERENCES work_profiles(id),
+  profile_hash TEXT NOT NULL, book_id TEXT NOT NULL REFERENCES books(id), created_at TEXT NOT NULL DEFAULT ${NOW}
+) STRICT;
+CREATE TRIGGER work_link_matches_profile BEFORE INSERT ON work_links BEGIN
+  SELECT RAISE(ABORT, 'ARC_HASH_MISMATCH') WHERE (SELECT content_hash FROM work_profiles WHERE id = NEW.profile_id) IS NOT NEW.profile_hash;
+  SELECT RAISE(ABORT, 'ARC_WRONG_BOOK') WHERE (SELECT book_id FROM proposals WHERE id = NEW.proposal_id) IS NOT NEW.book_id;
+END;
+${WORK_TABLES.flatMap((t) => ["UPDATE", "DELETE"].map((op) => `CREATE TRIGGER ${t}_no_${op.toLowerCase()} BEFORE ${op} ON ${t} BEGIN SELECT RAISE(ABORT, 'ARC_APPEND_ONLY'); END;`)).join("\n")}
 `;

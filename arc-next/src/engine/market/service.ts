@@ -1,11 +1,11 @@
-import { BACKENDS, BookCards, CARD_IDS, type ApiProvider, type Body, type Change, type Settings, type StageChoice } from "../../shared/domain.ts";
+import { BACKENDS, BookCards, CARD_IDS, type ApiProvider, type Body, type Settings, type StageChoice } from "../../shared/domain.ts";
+import { cardChanges } from "../domain/cards.ts";
 import type { ChangeEvent, Input, MarketCheck, MarketReport, Output } from "../../shared/ipc.ts";
 import { ArcError } from "../errors.ts";
 import { missingKey } from "../models/api.ts";
-import { ModelError } from "../models/errors.ts";
-import { usageTotal } from "../models/ledger.ts";
+import { withSpend } from "../models/spend.ts";
 import { submitJson } from "../models/submit.ts";
-import type { Backend, ModelCall } from "../models/types.ts";
+import type { Backend } from "../models/types.ts";
 import type { Queries } from "../queries.ts";
 import type { SkillPack } from "../skills/packs.ts";
 import type { Store } from "../store.ts";
@@ -18,7 +18,6 @@ import type { MarketStore, StoredSource } from "./store.ts";
 const SOURCE_BUDGET = 24_000;
 const TIER_LABEL = { user_pasted: "作者粘贴", user_url: "作者给的链接", observed: "公开榜单" } as const;
 const ORIGIN_LABEL = { first_party: "平台页面", third_party: "第三方整理", report: "行业报告" } as const;
-const CARD_TITLES: Record<keyof BookCards, string> = { positioning: "市场定位与卖点", tropes: "套路", structure: "作者结构卡", style: "文风卡" };
 
 export interface MarketOptions {
   market: MarketStore; store: Store; reads: Queries; skill: () => SkillPack; fetch: Fetch;
@@ -87,17 +86,7 @@ export class MarketService {
       const prompts: PromptSource[] = keyed.map(({ key, source }) => ({ key, label: label(source), body: sourceBody(source.text, source.entries, per) }));
       const checkSources: CheckSource[] = keyed.map(({ key, source }, n) => ({ key, text: prompts[n]!.body, titles: source.entries.map((e) => e.title), windowEnd: source.windowEnd, fetchedAt: source.fetchedAt }));
       const book = i.scope === "book" && i.bookId ? bookBrief(reads, i.bookId) : null;
-      const skill = this.o.skill(), backend = this.o.backend(choice, settings), spend = { tokens: 0, costMicro: 0 };
-      const call: ModelCall = async (request) => {
-        try {
-          const reply = await backend.call(request);
-          spend.tokens += usageTotal(reply.usage); spend.costMicro += reply.costMicro ?? 0;
-          return reply;
-        } catch (error) {
-          if (error instanceof ModelError) { spend.tokens += error.charged; spend.costMicro += error.costMicro; }
-          throw error;
-        }
-      };
+      const skill = this.o.skill(), { call, spend } = withSpend(this.o.backend(choice, settings));
       const keys = new Set(keyed.map((k) => k.key));
       let final: MarketCheck[] = [];
       const { value } = await submitJson(call, {
@@ -118,12 +107,7 @@ export class MarketService {
 
   apply(i: Input<"market.apply">): Output<"market.apply"> {
     const { store, market } = this.o, report = market.report(i.reportId), cards = BookCards.parse(i.cards);
-    const { current, versions } = store.entityMap(i.bookId);
-    const changes: Change[] = (Object.keys(CARD_TITLES) as Array<keyof BookCards>).flatMap((k) => {
-      const text = cards[k]?.trim(), id = CARD_IDS[k], key = `setting/${id}`;
-      if (!text || (current.get(key)?.body as Body<"setting"> | undefined)?.body === text) return [];
-      return [{ kind: "setting", id, expectVersion: versions.get(key) ?? 0, body: { title: CARD_TITLES[k], body: text, keywords: [] } }];
-    });
+    const changes = cardChanges(store.entityMap(i.bookId), cards);
     if (!changes.length) throw new ArcError("INVALID", "卡片和这本书现在的一样，没有要更新的");
     return store.createProposal(i.bookId, { title: `按市场雷达更新卡片（${report.createdAt.slice(0, 10)}）`, changes, chapter: null }, "author", (proposalId) => market.link(report.id, proposalId, i.bookId));
   }

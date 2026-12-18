@@ -6,6 +6,7 @@ import type { EvalStore } from "../eval/store.ts";
 import type { JobRunner } from "../jobs/runner.ts";
 import type { JobStore } from "../jobs/store.ts";
 import type { MarketService } from "../market/service.ts";
+import type { WorkService } from "../works/service.ts";
 import type { Queries } from "../queries.ts";
 import type { Store } from "../store.ts";
 
@@ -21,6 +22,7 @@ export interface Services {
   evals?: { store: EvalStore; runner: EvalRunner; scripted: boolean; cases: Output<"evals.cases">; emit: (event: ChangeEvent) => void };
   keys?: { test: (provider: ApiProvider) => Promise<KeyTestResult> };
   market?: MarketService;
+  works?: WorkService;
 }
 
 export type Parsed<M extends EngineMethod> = z.output<Requests[M]["input"]>;
