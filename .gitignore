@@ -30,6 +30,7 @@ _*.md
 .inkos/
 books/
 works/
+!arc-next/src/engine/works/
 worlds/
 dramas/
 storyboards/
