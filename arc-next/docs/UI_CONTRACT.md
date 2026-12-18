@@ -1,6 +1,6 @@
 # R1 界面接口与分工
 
-契约以 `src/shared/ipc.ts`（方法、错误码、事件）和 `src/shared/domain.ts`（事实类型、提案内容）为准。
+契约以 `src/shared/contract/<前缀>.ts`（各方法定义，经 `src/shared/ipc.ts` 统一导出，含错误码与事件）和 `src/shared/domain.ts`（事实类型、提案内容）为准。代码组织与扩展步骤见 [`../AGENTS.md`](../AGENTS.md)。
 
 ## 分工（避免同文件冲突）
 - **引擎侧（Claude）**：`src/shared/`、`src/engine/`、`src/main/`、`src/preload/`、`tests/`、`scripts/`、`package.json`、构建配置。
