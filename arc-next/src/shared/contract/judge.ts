@@ -17,10 +17,16 @@ export const JudgeSample = z.strictObject({
 export const judgeMethods = {
   "judge.samples": method("read", empty, z.strictObject({
     samples: z.array(JudgeSample),
-    calibration: z.strictObject({ labelled: z.int(), compared: z.int(), exact: z.int(), opposite: z.int(), ready: z.boolean(), needed: z.string() }),
+    calibration: z.strictObject({
+      labelled: z.int(), compared: z.int(), exact: z.int(), opposite: z.int(), kappa: z.number().nullable(),
+      perScore: z.array(z.int()).length(3), confusion: z.array(z.array(z.int()).length(3)).length(3),
+      holdout: z.strictObject({ compared: z.int(), exact: z.int(), opposite: z.int(), kappa: z.number().nullable() }),
+      ready: z.boolean(), needed: z.string(),
+    }),
   }), { refreshOn: ["evals"] }),
   "judge.text": method("read", z.strictObject({ id: z.int() }), z.strictObject({ text: z.string() }), { refreshOn: ["evals"] }),
   "judge.add": method("reversible", z.strictObject({ title: z.string().trim().min(1).max(120), text: z.string().trim().min(200).max(20_000), writer: JudgeSample.shape.writer }), JudgeSample),
+  "judge.seed": method("reversible", empty, z.strictObject({ added: z.int() })),
   "judge.label": method("critical", z.strictObject({ id: z.int(), score: Score }), JudgeSample),
   "judge.run": method("external", z.strictObject({ choice: StageChoice }), EvalRun),
 } as const;

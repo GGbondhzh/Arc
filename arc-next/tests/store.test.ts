@@ -208,7 +208,7 @@ describe("command levels", () => {
     const refused = (Object.keys(requests) as Method[]).filter((m) => code(() => authorize("step", m)) === "FORBIDDEN");
     expect(refused).toEqual(["books.create", "proposals.refresh", "proposals.reject", "proposals.confirm", "commits.undo", "chapters.edit",
       "jobs.start", "jobs.resume", "jobs.stop", "jobs.discard", "references.save", "references.remove", "settings.set", "keys.set", "keys.remove", "keys.test", "preferences.add", "preferences.decide",
-      "evals.run", "evals.replay", "evals.improve", "evals.stop", "tuning.decide", "tuning.rollback", "judge.add", "judge.label", "judge.run",
+      "evals.run", "evals.replay", "evals.improve", "evals.stop", "tuning.decide", "tuning.rollback", "judge.add", "judge.seed", "judge.label", "judge.run",
       "market.sources.paste", "market.sources.fetch", "market.sources.hide", "market.charts.refresh", "market.analyze", "market.apply",
       "works.extract", "works.apply"]);
     const reader = openReader(join(dir, "arc.db"));

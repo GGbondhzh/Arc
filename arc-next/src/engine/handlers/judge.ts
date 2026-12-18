@@ -8,6 +8,7 @@ export const judgeHandlers = (s: Services): Handlers<"judge"> => {
     "judge.samples": () => evals().store.judge(),
     "judge.text": (i) => ({ text: evals().store.sampleText(i.id) }),
     "judge.add": (i) => changed(evals().store.addSample(i)),
+    "judge.seed": () => changed(evals().store.seedCalibration()),
     "judge.label": (i) => changed(evals().store.label(i.id, i.score)),
     "judge.run": (i) => evals().runner.judge(i.choice),
   };
