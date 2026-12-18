@@ -1,15 +1,22 @@
 import { useState } from "react";
-import type { Change, ProposalContent } from "../../shared/domain.ts";
+import type { BookCards, Change, ProposalContent } from "../../shared/domain.ts";
 import { PlusIcon } from "../components/ArcIcons.tsx";
 
 interface NewBookPanelProps {
   scripted: boolean;
-  onStartFoundationBook: (title: string, premise: string, chapters: number) => Promise<boolean>;
+  onStartFoundationBook: (title: string, premise: string, chapters: number, cards: BookCards) => Promise<boolean>;
   onCreateBookWithFoundation: (
     title: string,
     foundationProposal: ProposalContent | null,
   ) => Promise<boolean>;
 }
+
+const CARD_FIELDS: Array<{ key: keyof BookCards; label: string; placeholder: string }> = [
+  { key: "positioning", label: "市场定位与卖点", placeholder: "例如：男频悬疑，读者群偏爱烧脑反转；卖点是每卷一次以弱胜强的反杀" },
+  { key: "tropes", label: "想用的套路", placeholder: "例如：扮猪吃虎、身世之谜、师门背叛" },
+  { key: "structure", label: "结构方法", placeholder: "例如：每卷三幕，卷中小高潮，卷末大反转；每三章一个钩子" },
+  { key: "style", label: "文风", placeholder: "例如：短句为主，冷峻克制，少用形容词，对话推动情节" },
+];
 
 export function NewBookPanel({
   scripted,
@@ -20,6 +27,8 @@ export function NewBookPanel({
   const [premise, setPremise] = useState("");
   const [chapters, setChapters] = useState("30");
   const [startingAi, setStartingAi] = useState(false);
+  const [showCards, setShowCards] = useState(false);
+  const [cards, setCards] = useState<Record<keyof BookCards, string>>({ positioning: "", tropes: "", structure: "", style: "" });
 
   const [showManual, setShowManual] = useState(false);
   const [manualTitle, setManualTitle] = useState("");
@@ -37,10 +46,12 @@ export function NewBookPanel({
     if (!t || !p || !Number.isInteger(ch) || ch < 3 || ch > 2000) return;
     setStartingAi(true);
     try {
-      const ok = await onStartFoundationBook(t, p, ch);
+      const filled = Object.fromEntries(Object.entries(cards).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v)) as BookCards;
+      const ok = await onStartFoundationBook(t, p, ch, filled);
       if (ok) {
         setTitle("");
         setPremise("");
+        setCards({ positioning: "", tropes: "", structure: "", style: "" });
       }
     } finally {
       setStartingAi(false);
@@ -148,6 +159,39 @@ export function NewBookPanel({
               className="mt-1.5 w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] p-3.5 text-sm leading-7 outline-none focus:border-[var(--arc-focus)]"
             />
           </label>
+
+          <div className="rounded-xl border border-[var(--arc-border)]">
+            <button
+              type="button"
+              onClick={() => setShowCards((v) => !v)}
+              aria-expanded={showCards}
+              className="flex w-full items-center justify-between px-4 py-3 text-left text-sm"
+            >
+              <span>
+                <span className="font-medium">市场定位与文风</span>
+                <span className="ml-2 text-xs opacity-60">可选。定位、卖点和套路用来排大纲和分卷章纲，文风用在每章正文</span>
+              </span>
+              <span className="text-xs opacity-60">{showCards ? "收起" : "展开"}</span>
+            </button>
+            {showCards && (
+              <div className="grid grid-cols-1 gap-3 border-t border-[var(--arc-border)] p-4 md:grid-cols-2">
+                {CARD_FIELDS.map((f) => (
+                  <label key={f.key} className="block">
+                    <span className="text-xs font-medium">{f.label}</span>
+                    <textarea
+                      rows={3}
+                      maxLength={2000}
+                      value={cards[f.key]}
+                      onChange={(e) => setCards((c) => ({ ...c, [f.key]: e.target.value }))}
+                      placeholder={f.placeholder}
+                      aria-label={f.label}
+                      className="mt-1 w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] p-2.5 text-sm leading-6 outline-none focus:border-[var(--arc-focus)]"
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--arc-border)] pt-4">
             <p className="text-xs opacity-65">

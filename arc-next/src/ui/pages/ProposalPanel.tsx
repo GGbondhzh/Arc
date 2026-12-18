@@ -8,6 +8,7 @@ import { JobPipelineStrip } from "../components/JobPipelineStrip.tsx";
 import { ProposalReview } from "../components/ProposalReview.tsx";
 
 interface ProposalPanelProps {
+  bookId: string;
   proposals: ProposalSummary[];
   entities: Entity[];
   commits: CommitItem[];
@@ -19,6 +20,7 @@ interface ProposalPanelProps {
   loadingDetail: boolean;
   onSelectJob: (jobId: string) => void;
   onStartChapter: (instruction: string, targetChars: number, language?: Language) => Promise<void>;
+  onStartVolume: (volume: number, instruction: string) => Promise<void>;
   onResumeJob: (jobId: string, acknowledgeUnknown?: boolean) => Promise<void>;
   onStopJob: (jobId: string) => Promise<void>;
   onDiscardJob: (jobId: string) => Promise<void>;
@@ -37,6 +39,7 @@ function formatWhen(iso: string): string {
 }
 
 export function ProposalPanel({
+  bookId,
   entities,
   proposals,
   commits,
@@ -48,6 +51,7 @@ export function ProposalPanel({
   loadingDetail,
   onSelectJob,
   onStartChapter,
+  onStartVolume,
   onResumeJob,
   onStopJob,
   onDiscardJob,
@@ -120,12 +124,14 @@ export function ProposalPanel({
       )}
 
       <JobPipelineStrip
+        bookId={bookId}
         jobs={jobs}
         selectedJobId={selectedJobId}
         selectedJobDetail={selectedJobDetail}
         hasOpenProposal={awaitingCount > 0}
         onSelectJob={onSelectJob}
         onStartChapter={onStartChapter}
+        onStartVolume={onStartVolume}
         onResumeJob={onResumeJob}
         onStopJob={onStopJob}
         onDiscardJob={onDiscardJob}

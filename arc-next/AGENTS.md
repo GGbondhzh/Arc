@@ -44,9 +44,10 @@ src/engine/
   handlers/<area>.ts   每个前缀一个文件，只做“方法 → 服务”的薄映射
   handlers/types.ts    Services（处理器可用的依赖）与 Handlers<area> 类型
   store.ts / queries.ts  唯一写入口 / 只读查询；db/ 下是表结构、触发器、备份
-  jobs/kinds.ts        写作任务类型注册表（foundation / chapter → 阶段与执行函数）
+  jobs/kinds.ts        写作任务类型注册表（foundation / volume / chapter → 阶段与执行函数）
   jobs/runner.ts       可恢复长任务、步骤缓存、预算熔断；StepContext 定义在此
-  steps/               各写作步骤（建书、章节、抽取、核验、润色、提示词）
+  steps/               各写作步骤（建书、分卷章纲、章节、抽取、核验、润色、提示词）
+  context/             上下文组装（assemble.ts）、分卷与下一章查询（volumes.ts）、术语本地化、检索
   models/types.ts      Backend / ModelCall / ModelRequest / ModelReply
   models/registry.ts   后端注册表 BACKEND_FACTORIES：后端名 → 创建函数
   models/*.ts          claude / agy CLI、DeepSeek / Gemini API、额度账本、计价
@@ -98,3 +99,13 @@ src/ui/
 - 代码里不写解释性注释，只保留编译器指令（如 `/// <reference>`）；命名与文件位置本身要能说明用途。
 - 模型步骤只拿只读连接；事实与章节只能经“提案 → 作者确认”写入，数据库触发器兜底。
 - 联调、评测、耐久测试用 `deepseek-flash / low`，不得擅自改正式创作默认的全 `claude` 配置。
+
+## 7. 分层生成：大纲 → 分卷章纲 → 章节
+
+| 层 | 任务 | 读到的卡片 | 产出（都要作者确认） |
+|---|---|---|---|
+| 全书大纲 | `foundation` | 市场定位与卖点、套路、结构方法（`JobSpec.cards`，可选） | 纲领、书规、分卷、人物伏笔；卡片存为 `setting/card-*` |
+| 分卷章纲 | `volume`（`steps/volume.ts`） | 同上，从 `setting/card-*` 读取 | 本卷尚未写的每章一条 `outline/chapter-N`，每次最多 30 章一批 |
+| 章节 | `chapter` | 只有文风卡 `setting/card-style` | 规划把本章章纲细化成场景；上下文带本章和下一章章纲 |
+
+`OUTLINE_LAYER_CARDS` 决定哪些卡片不进章节上下文。界面通过 `chapters.next` 知道下一章属于哪一卷、有没有章纲。
