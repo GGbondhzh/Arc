@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { cliEnv, type Backend, type ModelRequest } from "./claude-cli.ts";
+import { cliEnv } from "./claude-cli.ts";
+import type { Backend, ModelRequest } from "./types.ts";
 import { classify, ModelError, redact } from "./errors.ts";
 import { estimateTokens, usageTotal, type Ledger, type Usage } from "./ledger.ts";
 import { runProcess, type Runner } from "./process.ts";

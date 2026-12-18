@@ -1,14 +1,8 @@
 import { useEffect, useState } from "react";
 import type { Language } from "../../shared/domain.ts";
-import {
-  JOB_STATUS_LABEL,
-  LANGUAGE_LABEL,
-  STEP_NAME_LABEL,
-  STEP_STATUS_LABEL,
-  formatCny,
-  type JobDetail,
-  type JobItem,
-} from "../lib/arc-client.ts";
+import type { JobDetail, JobItem } from "../lib/types.ts";
+import { JOB_STATUS_LABEL, LANGUAGE_LABEL, STEP_NAME_LABEL, STEP_STATUS_LABEL } from "../lib/labels.ts";
+import { formatCny } from "../lib/format.ts";
 import { VerifyIssuesView } from "./VerifyIssuesView.tsx";
 
 interface JobPipelineStripProps {

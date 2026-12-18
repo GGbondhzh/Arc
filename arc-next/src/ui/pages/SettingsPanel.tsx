@@ -12,22 +12,9 @@ import {
   type Settings,
   type Stage,
 } from "../../shared/domain.ts";
-import {
-  API_PROVIDER_LABEL,
-  API_PROVIDER_META,
-  KEY_CARD_STATE_LABEL,
-  KEY_TEST_ERROR_LABEL,
-  LANGUAGE_LABEL,
-  STAGE_LABEL,
-  formatCheckedAt,
-  formatCny,
-  getKeyCardState,
-  type EngineStatus,
-  type KeyCardState,
-  type KeyStatus,
-  type KeyTestResult,
-  type PreferenceItem,
-} from "../lib/arc-client.ts";
+import type { EngineStatus, KeyStatus, KeyTestResult, PreferenceItem } from "../lib/types.ts";
+import { API_PROVIDER_LABEL, API_PROVIDER_META, KEY_CARD_STATE_LABEL, KEY_TEST_ERROR_LABEL, LANGUAGE_LABEL, STAGE_LABEL, type KeyCardState } from "../lib/labels.ts";
+import { formatCheckedAt, formatCny, getKeyCardState } from "../lib/format.ts";
 import { PreferencesPanel } from "./PreferencesPanel.tsx";
 
 interface SettingsPanelProps {

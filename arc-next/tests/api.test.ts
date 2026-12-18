@@ -150,7 +150,7 @@ describe("DeepSeek and Gemini adapters", () => {
 
 describe("API connection test (keys.test)", () => {
   it("DeepSeek: validates saved key via /user/balance, reports latency & real balance, records in ledger, never leaks key", async () => {
-    const seen: Array<{ url: string; method?: string; headers: Record<string, string>; redirect?: string }> = [];
+    const seen: Array<{ url: string; method: string | undefined; headers: Record<string, string>; redirect: string | undefined }> = [];
     let tick = 1000;
     const now = () => new Date((tick += 42));
     const res = await testApiConnection({

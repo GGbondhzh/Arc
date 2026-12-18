@@ -8,7 +8,7 @@ import { openWriter } from "../src/engine/db/open.ts";
 import { SCHEMA, SCHEMA_V3 } from "../src/engine/db/schema.ts";
 import type { EntityRow } from "../src/engine/domain/changes.ts";
 import { JobRunner } from "../src/engine/jobs/runner.ts";
-import type { ModelRequest } from "../src/engine/models/claude-cli.ts";
+import type { ModelRequest } from "../src/engine/models/types.ts";
 import { ModelError } from "../src/engine/models/errors.ts";
 import { createScripted, scriptedAnswer } from "../src/engine/models/scripted.ts";
 import { Store } from "../src/engine/store.ts";

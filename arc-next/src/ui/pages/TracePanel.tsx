@@ -1,12 +1,7 @@
 import { useMemo } from "react";
-import {
-  JOB_STATUS_LABEL,
-  STEP_NAME_LABEL,
-  STEP_STATUS_LABEL,
-  formatCny,
-  type JobDetail,
-  type JobItem,
-} from "../lib/arc-client.ts";
+import type { JobDetail, JobItem } from "../lib/types.ts";
+import { JOB_STATUS_LABEL, STEP_NAME_LABEL, STEP_STATUS_LABEL } from "../lib/labels.ts";
+import { formatCny } from "../lib/format.ts";
 
 interface TracePanelProps {
   bookTitle: string;

@@ -1,18 +1,100 @@
-# AGENTS.md — `arc-next/` 子目录说明
+# AGENTS.md — `arc-next/` 代码地图
 
-本目录是 Arc Next 重写版主开发目录。项目铁律、贡献边界、当前状态、开发/打包/密钥/额度规则与完整文档地图请先阅读仓库根目录的唯一入口 [`../AGENTS.md`](../AGENTS.md)；后续规划与待拍板项见 [`../docs/arc/ROADMAP.md`](../docs/arc/ROADMAP.md)，阶段实测记录见 [`../docs/arc/PROGRESS.md`](../docs/arc/PROGRESS.md)。
+本目录是 Arc Next 主开发目录。项目定位、铁律、贡献边界与当前状态见仓库根目录 [`../AGENTS.md`](../AGENTS.md)；规划见 [`../docs/arc/ROADMAP.md`](../docs/arc/ROADMAP.md)。本文件只讲**代码怎么组织、改动从哪里下手**。
 
-## 常用命令（在 `~/Arc/arc-next` 执行）
+## 1. 四个进程层
 
-- 类型检查：`npm run typecheck`
+| 层 | 目录 | 职责 | 允许依赖 |
+|---|---|---|---|
+| 共享契约 | `src/shared/` | 领域类型（`domain.ts`）、全部请求方法（`contract/*.ts`）、进程间消息（`ipc.ts`） | 只有 `zod` |
+| 引擎 | `src/engine/` | SQLite、写作任务、模型调用、评测；运行在 `utilityProcess` | `shared`、Node |
+| 主进程 | `src/main/` | 窗口、API key 保管（`keys.ts`）、把界面请求转给引擎 | `shared`、Electron |
+| 界面 | `src/ui/` | React 页面，只通过 `window.arc` 发请求 | `shared`、React |
+
+`tests/architecture.test.ts` 会检查这些依赖边界、契约与处理器一一对应，以及代码里没有解释性注释。
+
+## 2. 一次请求怎么走
+
+```
+界面 call("facts.list", input)            src/ui/lib/bridge.ts
+  → preload  window.arc.request           src/preload/index.ts
+  → 主进程   按 requests[m].host 分流      src/main/index.ts
+       host = "main" → keys.ts 处理（API key 永不进引擎）
+       host = "engine" → postMessage 给引擎
+  → 引擎外壳 parentPort 收发               src/engine/main.ts
+  → 引擎核心 createEngine().dispatch       src/engine/app.ts
+  → 分发器   权限 + 输入校验 + 输出校验     src/engine/commands.ts
+  → 处理器   handlers/facts.ts             src/engine/handlers/*.ts
+  → Store（写）/ Queries（只读连接）        src/engine/store.ts / queries.ts
+写入后 Store 发出 ChangeEvent{topic, bookId} → 界面按 refreshOn 自动重新拉取
+```
+
+## 3. 目录速查
+
+```
+src/shared/
+  domain.ts            事实实体、提案、任务、设置、后端清单 BACKENDS 等 zod 模型
+  contract/<area>.ts   area = 方法名前缀；每个方法声明 level / input / output / host / async / refreshOn
+  contract/index.ts    合并成 requests，导出 Method / Input / Output / ErrorCode / ChangeEvent
+  ipc.ts               对外统一入口：转出 contract，并定义引擎 ↔ 主进程消息
+src/engine/
+  main.ts              进程外壳：只做 parentPort 消息收发和 key 请求转发
+  app.ts               createEngine()：打开数据库、组装 Store / 任务 / 评测 / 模型后端，返回 dispatch
+  commands.ts          createCommands()：调用方权限、输入输出 zod 校验、启动不一致时拒绝写入
+  handlers/<area>.ts   每个前缀一个文件，只做“方法 → 服务”的薄映射
+  handlers/types.ts    Services（处理器可用的依赖）与 Handlers<area> 类型
+  store.ts / queries.ts  唯一写入口 / 只读查询；db/ 下是表结构、触发器、备份
+  jobs/kinds.ts        写作任务类型注册表（foundation / chapter → 阶段与执行函数）
+  jobs/runner.ts       可恢复长任务、步骤缓存、预算熔断；StepContext 定义在此
+  steps/               各写作步骤（建书、章节、抽取、核验、润色、提示词）
+  models/types.ts      Backend / ModelCall / ModelRequest / ModelReply
+  models/registry.ts   后端注册表 BACKEND_FACTORIES：后端名 → 创建函数
+  models/*.ts          claude / agy CLI、DeepSeek / Gemini API、额度账本、计价
+  eval/                评测用例、受限自改进、Judge 校准
+  skills/              写作 Skill 加载与启动 SHA-256 校验
+src/ui/
+  main.tsx             挂载入口
+  app/App.tsx          外壳与当前全部页面状态
+  app/pages.ts         页面注册表 PAGES（id、名称、图标、受众 writer/developer、是否需要选中书）
+  pages/*Panel.tsx     各页面
+  components/          跨页面复用组件（图标、任务进度条、核验问题视图）
+  lib/bridge.ts        call() / onChange()：唯一接触 window.arc 的地方
+  lib/use-arc.ts       useArcQuery(method, input)：拉取并按契约 refreshOn 自动刷新；useArcAction
+  lib/types.ts         由契约推导的界面类型别名
+  lib/labels.ts        枚举 → 中文名称
+  lib/format.ts        错误、金额、实体摘要等格式化
+```
+
+## 4. 常见扩展怎么做
+
+**新增一个请求方法 `foo.bar`**
+1. 在 `src/shared/contract/foo.ts` 加 `"foo.bar": method(level, input, output, options)`；新前缀要在 `contract/index.ts` 合并。
+2. 在 `src/engine/handlers/foo.ts` 实现同名处理器；新前缀要在 `handlers/index.ts` 合并。漏写会编译失败。
+3. 读方法必须写 `refreshOn`（数据随哪些事件变化）；写方法在 Store 里 `emit` 对应 topic。
+4. 界面直接 `useArcQuery("foo.bar", input)` 或 `call("foo.bar", input)`，无需改 preload 与主进程。
+
+`level` 含义：`read` 只读；`reversible` 可撤回；`external` 会花钱或访问网络；`critical` 改变已确认事实或安全设置。写作步骤（`caller: "step"`）只能调用 `read` 与 `proposals.create`。
+
+**新增一个模型后端**：`domain.ts` 的 `BackendName` 与 `BACKENDS` 加一项，`models/registry.ts` 的 `BACKEND_FACTORIES` 加创建函数（漏写会编译失败）。API 类后端复用 `createApiBackend`，在 `models/api.ts` 补服务配置与计价。
+
+**新增一种写作任务**：`domain.ts` 的 `JobSpec` 加一个 `kind`，`jobs/kinds.ts` 的 `JOB_KINDS` 声明它用到的阶段和执行函数，执行函数放在 `steps/`，通过 `StepContext` 调模型、存步骤、出提案。
+
+**新增一个页面**：`ui/app/pages.ts` 的 `PAGES` 加一项，页面放进 `ui/pages/`，数据用 `useArcQuery` 自取，不往 `App.tsx` 堆状态。
+
+**换一个运行宿主**（如云端服务）：`createEngine()` 不依赖 Electron，只需另写一个外壳，提供 `emit` 与 `key` 两个回调，把请求交给 `dispatch`。
+
+## 5. 常用命令（在 `arc-next/` 执行）
+
+- 类型检查：`npm run typecheck`（开启 `noUnusedLocals` / `noUnusedParameters`）
 - 构建：`npm run build`
-- 系统 Node 测试：`npm test`
-- Electron Node 测试：用 Electron 二进制配合 `ELECTRON_RUN_AS_NODE=1` 运行 Vitest（与系统 Node 双运行时均需全过，基线 12 文件 / 202 项）
-- 打包 `.app`：`npm run package`（自动使用 `Arc Next Local Signing` 证书并设置 Helper `LSBackgroundOnly`；详见 `docs/SIGNING.md`）
-- 打包 `.dmg`：`npm run dmg`
+- 系统 Node 测试：`npm test`；Electron Node 测试：`npm run test:electron`（两个运行时都要全过）
+- 脚本模型联调（不花额度）：`ARC_NEXT_DATA_DIR=$(mktemp -d) ARC_NEXT_SCRIPTED=1 npm run dev`
+- 打包：`npm run package`、`npm run dmg`（签名见 `docs/SIGNING.md`）
 
-## 子目录硬约束
+## 6. 硬约束
 
 - 不引用仓库根 `packages/*` 旧代码。
-- 严禁修改 `assets/inkos-skills/` 下任何上游 Skill 原文（启动时有 SHA-256 校验）。
-- 联调/评测/耐久测试使用 `deepseek-flash / low`，不得擅自更改正式创作默认全 `claude` 配置。
+- 严禁修改 `assets/inkos-skills/` 下任何上游 Skill 原文（启动时有 SHA-256 校验）；保留 AGPL 署名（About 面板、`package.json`、`LICENSE`）。
+- 代码里不写解释性注释，只保留编译器指令（如 `/// <reference>`）；命名与文件位置本身要能说明用途。
+- 模型步骤只拿只读连接；事实与章节只能经“提案 → 作者确认”写入，数据库触发器兜底。
+- 联调、评测、耐久测试用 `deepseek-flash / low`，不得擅自改正式创作默认的全 `claude` 配置。

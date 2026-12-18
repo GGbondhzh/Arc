@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Change, ProposalContent } from "../../shared/domain.ts";
-import { PlusIcon } from "./ArcIcons.tsx";
+import { PlusIcon } from "../components/ArcIcons.tsx";
 
 interface NewBookPanelProps {
   scripted: boolean;

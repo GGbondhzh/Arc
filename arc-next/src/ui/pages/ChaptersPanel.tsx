@@ -1,10 +1,6 @@
 import { useEffect, useState } from "react";
-import {
-  SOURCE_KIND_LABEL,
-  type AffectedChapter,
-  type ChapterDetail,
-  type ChapterListItem,
-} from "../lib/arc-client.ts";
+import type { AffectedChapter, ChapterDetail, ChapterListItem } from "../lib/types.ts";
+import { SOURCE_KIND_LABEL } from "../lib/labels.ts";
 
 interface ChaptersPanelProps {
   bookTitle: string;

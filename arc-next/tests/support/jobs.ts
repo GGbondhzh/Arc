@@ -5,7 +5,7 @@ import { DEFAULT_SETTINGS, type JobSpec, type Settings, type StageChoice } from 
 import { openReader, openWriter } from "../../src/engine/db/open.ts";
 import { JobRunner } from "../../src/engine/jobs/runner.ts";
 import { JobStore } from "../../src/engine/jobs/store.ts";
-import type { Backend, ModelRequest } from "../../src/engine/models/claude-cli.ts";
+import type { Backend, ModelRequest } from "../../src/engine/models/types.ts";
 import { Ledger } from "../../src/engine/models/ledger.ts";
 import { createScripted } from "../../src/engine/models/scripted.ts";
 import { Queries } from "../../src/engine/queries.ts";

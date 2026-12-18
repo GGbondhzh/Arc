@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell, safeStorage, utilityProcess, type UtilityProcess } from "electron";
-import { isMethod, requests, type ArcFailure, type EngineMessage, type EngineRequest, type Input, type KeyMessage, type KeyStatus, type Method, type Result } from "../shared/ipc.ts";
+import { invalidInput, isMethod, requests, type ArcFailure, type MainMethod, type EngineMessage, type EngineRequest, type Input, type KeyMessage, type KeyStatus, type Result } from "../shared/ipc.ts";
 import { KeyStore } from "./keys.ts";
 
 app.setName("Arc Next");
@@ -21,7 +21,7 @@ const keys = new KeyStore(process.env.ARC_NEXT_KEY_FILE ?? join(dataDir, "api-ke
   decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
 });
 const tellEngine = (message: KeyMessage) => { engine?.postMessage(message); };
-async function keyRequest(method: Method, input: unknown): Promise<Result<KeyStatus>> {
+async function keyRequest(method: MainMethod, input: unknown): Promise<Result<KeyStatus>> {
   try {
     if (method === "keys.status") return { ok: true, value: keys.status() };
     const i = input as Input<"keys.set">, value = method === "keys.set" ? await keys.set(i.provider, i.key) : keys.remove(i.provider);
@@ -78,8 +78,8 @@ async function recover() {
 ipcMain.handle("arc", async (event, method: unknown, input: unknown): Promise<Result<unknown>> => {
   if (event.senderFrame !== window?.webContents.mainFrame || !isMethod(method)) return failure("INVALID", "未知请求");
   const parsed = requests[method].input.safeParse(input);
-  if (!parsed.success) return failure("INVALID", "输入不合格", { problems: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) });
-  if (method === "keys.status" || method === "keys.set" || method === "keys.remove") return keyRequest(method, parsed.data);
+  if (!parsed.success) return failure("INVALID", "输入不合格", invalidInput(parsed.error.issues));
+  if (requests[method].host === "main") return keyRequest(method as MainMethod, parsed.data);
   if (!engine) return failure("ENGINE_RESTARTED", "引擎未运行");
   const id = nextId++;
   const result = await new Promise<Result<unknown>>((resolve) => {

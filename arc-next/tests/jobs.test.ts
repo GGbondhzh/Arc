@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ModelRequest } from "../src/engine/models/claude-cli.ts";
+import type { ModelRequest } from "../src/engine/models/types.ts";
 import { ModelError } from "../src/engine/models/errors.ts";
 import { scriptedAnswer } from "../src/engine/models/scripted.ts";
 import { findInconsistencies } from "../src/engine/consistency.ts";

@@ -83,7 +83,7 @@
 ### 6.1 开发与模型规则
 1. **小步提交，绝不 `git push`**：按逻辑拆小 commit，提交前只 `git add` 本次任务涉及的文件，不混入工作区无关改动；除非用户明确要求，禁止 `push`。
 2. **测试一律 `deepseek-flash / low`**：联调、评测、耐久测试一律使用 `deepseek-flash / low`（不消耗套餐额度）；正式创作默认分工保持全 `claude`，**未经用户批准不得修改默认分阶段模型**。
-3. **双 Node 全量回归**：代码变更阶段必须通过 `npm run typecheck`、`npm run build`，并在**系统 Node（26.14.0）与 Electron 内置 Node（24.22.3）**两个运行时分别跑通全量测试（当前基线：12 文件 / 202 项）。
+3. **双 Node 全量回归**：代码变更阶段必须通过 `npm run typecheck`、`npm run build`，并在**系统 Node（26.14.0）与 Electron 内置 Node（24.22.3）**两个运行时分别跑通全量测试（当前基线：14 文件 / 218 项，含 `tests/architecture.test.ts` 与 `tests/engine-app.test.ts`）。
 4. **数字口径与诚实**：文档每个关键结论须标明来源与日期；数字只写本机实测，估算必须显式标「【估算】」并附依据；未验证或存在局限的能力如实注明。
 5. **只改需求范围**：需求明确「只写文档 / 只出方案 / 不改代码」时，零改动业务代码。
 
@@ -113,11 +113,11 @@
 ~/Arc/
   AGENTS.md                     【唯一入口】本文件
   arc-next/                     【主开发目录】重写版独立项目（零引用 packages/*）
-    AGENTS.md                   子目录命令速查与硬约束
+    AGENTS.md                   代码地图：分层、请求链路、目录速查、扩展步骤、命令与硬约束
     src/{main,preload,shared,engine,ui}/
     assets/inkos-skills/        21 个上游 Skill 原文 + SHA-256 清单（只读禁改）
     scripts/                    package.mjs / dmg.mjs / app-smoke.ts / quota.ts
-    tests/ & trials/            12 测试文件（202 项）& R0–R5 实测/耐久脚本
+    tests/ & trials/            14 测试文件（含架构约束与引擎核心测试）& R0–R5 实测/耐久脚本
     docs/                       UI_CONTRACT.md / UI_REQUESTS.md / SIGNING.md
   docs/arc/                     【文档正本中心】规划、进度、报告、方案、新版四件套、CRM 对照
     ROADMAP.md                  后续规划、协作规则、待拍板项（D1–D7）、工程待办

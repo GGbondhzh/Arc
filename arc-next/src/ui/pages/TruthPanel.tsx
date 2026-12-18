@@ -1,16 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { KINDS, type Kind } from "../../shared/domain.ts";
 import type { Entity } from "../../shared/ipc.ts";
-import {
-  KIND_LABEL,
-  entitySummary,
-  entityTitle,
-  formatBodyPreview,
-  type FactHistoryItem,
-  type ReferenceDetail,
-  type ReferenceItem,
-} from "../lib/arc-client.ts";
-import { PlusIcon } from "./ArcIcons.tsx";
+import type { FactHistoryItem, ReferenceDetail, ReferenceItem } from "../lib/types.ts";
+import { KIND_LABEL } from "../lib/labels.ts";
+import { entitySummary, entityTitle, formatBodyPreview } from "../lib/format.ts";
+import { PlusIcon } from "../components/ArcIcons.tsx";
 
 interface TruthPanelProps {
   bookId: string;

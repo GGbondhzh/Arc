@@ -2,15 +2,9 @@ import { z } from "zod";
 import { classify, ModelError, redact } from "./errors.ts";
 import { estimateTokens, usageTotal, type Ledger, type Usage } from "./ledger.ts";
 import { runProcess, type Runner } from "./process.ts";
+import type { ModelCall, ModelRequest } from "./types.ts";
 
-export interface ModelRequest {
-  purpose: string; system: string; prompt: string;
-  jsonSchema?: object;
-  maxOutputTokens: number; timeoutMs?: number; signal?: AbortSignal;
-}
-export interface ModelReply { text: string; structured?: unknown; usage: Usage; durationMs: number; turns: number; model: string; costMicro?: number }
-export type ModelCall = (request: ModelRequest) => Promise<ModelReply>;
-export interface Backend { name: string; call: ModelCall; estimate: (request: ModelRequest) => number; estimateMicro?: (request: ModelRequest) => number }
+export type { Backend, ModelCall, ModelReply, ModelRequest } from "./types.ts";
 
 export const CLI_ATTEMPTS = 4;
 export const CLAUDE_FIXED_INPUT = 1500;

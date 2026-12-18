@@ -7,17 +7,10 @@ import {
   type Score,
   type StageChoice,
 } from "../../shared/domain.ts";
-import {
-  JUDGE_ASPECT_LABEL,
-  JUDGE_SCORE_LABEL,
-  WRITER_LABEL,
-  locateQuoteRange,
-  type ChapterDetail,
-  type ChapterListItem,
-  type JudgeSample,
-  type JudgeSamplesResponse,
-} from "../lib/arc-client.ts";
-import { PlusIcon } from "./ArcIcons.tsx";
+import type { ChapterDetail, ChapterListItem, JudgeSample, JudgeSamplesResponse } from "../lib/types.ts";
+import { JUDGE_ASPECT_LABEL, JUDGE_SCORE_LABEL, WRITER_LABEL } from "../lib/labels.ts";
+import { locateQuoteRange } from "../lib/format.ts";
+import { PlusIcon } from "../components/ArcIcons.tsx";
 
 interface JudgePanelProps {
   data: JudgeSamplesResponse | null;

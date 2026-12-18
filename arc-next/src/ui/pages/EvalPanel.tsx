@@ -8,20 +8,9 @@ import {
   type EvalStage,
   type StageChoice,
 } from "../../shared/domain.ts";
-import {
-  EVAL_GROUP_LABEL,
-  EVAL_KIND_LABEL,
-  EVAL_STAGE_LABEL,
-  EVAL_STATUS_LABEL,
-  TUNING_STATUS_LABEL,
-  formatCny,
-  formatPatchSummary,
-  type EvalCasesResponse,
-  type EvalDetail,
-  type EvalRun,
-  type KeyStatus,
-  type TuningVersion,
-} from "../lib/arc-client.ts";
+import type { EvalCasesResponse, EvalDetail, EvalRun, KeyStatus, TuningVersion } from "../lib/types.ts";
+import { EVAL_GROUP_LABEL, EVAL_KIND_LABEL, EVAL_STAGE_LABEL, EVAL_STATUS_LABEL, TUNING_STATUS_LABEL } from "../lib/labels.ts";
+import { formatCny, formatPatchSummary } from "../lib/format.ts";
 
 interface EvalPanelProps {
   casesInfo: EvalCasesResponse | null;
