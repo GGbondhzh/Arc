@@ -1,5 +1,5 @@
 import { DEFAULT_TUNING } from "../../shared/domain.ts";
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 const NOW = "(strftime('%Y-%m-%dT%H:%M:%fZ','now'))";
 
 export const SCHEMA = `
@@ -231,4 +231,20 @@ CREATE TABLE judge_scores (id INTEGER PRIMARY KEY, sample INTEGER NOT NULL REFER
 INSERT INTO tuning_versions (id,parent,patch,reason,value) VALUES (1,NULL,NULL,'App 自带的设置','${JSON.stringify(DEFAULT_TUNING)}');
 INSERT INTO tuning_events (version,kind) VALUES (1,'activate');
 ${R4_TABLES.flatMap((t) => ["UPDATE", "DELETE"].map((op) => `CREATE TRIGGER ${t}_no_${op.toLowerCase()} BEFORE ${op} ON ${t} BEGIN SELECT RAISE(ABORT, 'ARC_APPEND_ONLY'); END;`)).join("\n")}
+`;
+
+export const SCHEMA_V7 = `
+CREATE TABLE jobs_v7 (
+  seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, book_id TEXT NOT NULL REFERENCES books(id),
+  kind TEXT NOT NULL CHECK (kind IN ('foundation','volume','chapter')), chapter INTEGER, spec TEXT NOT NULL CHECK (json_valid(spec)),
+  status TEXT NOT NULL CHECK (status IN ('running','interrupted','failed','ready','cancelled')),
+  epoch INTEGER NOT NULL DEFAULT 1, error_code TEXT, error TEXT, proposal_id TEXT REFERENCES proposals(id),
+  created_at TEXT NOT NULL DEFAULT ${NOW}, updated_at TEXT NOT NULL DEFAULT ${NOW},
+  CHECK ((kind = 'chapter') = (chapter IS NOT NULL)), CHECK ((status = 'ready') = (proposal_id IS NOT NULL))
+) STRICT;
+INSERT INTO jobs_v7 SELECT * FROM jobs;
+DROP TABLE jobs;
+ALTER TABLE jobs_v7 RENAME TO jobs;
+CREATE UNIQUE INDEX one_unfinished_job_per_book ON jobs (book_id) WHERE status IN ('running','interrupted','failed');
+CREATE TRIGGER jobs_no_delete BEFORE DELETE ON jobs BEGIN SELECT RAISE(ABORT, 'ARC_APPEND_ONLY'); END;
 `;

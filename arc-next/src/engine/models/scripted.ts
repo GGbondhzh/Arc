@@ -56,6 +56,12 @@ export function scriptedAnswer(r: ModelRequest): { text: string; structured?: un
   switch (r.purpose) {
     case "foundation.frame": return json(FRAME(Number(/全书约 (\d+) 章/.exec(r.prompt)?.[1] ?? 10)));
     case "foundation.cast": return json(CAST);
+    case "outline": {
+      const [, a, b] = /请为第 (\d+) 到第 (\d+) 章/.exec(r.prompt) ?? ["", "1", "1"];
+      return json({ chapters: Array.from({ length: Number(b) - Number(a) + 1 }, (_, i) => Number(a) + i).map((chapter) => ({
+        chapter, title: `潮声之${chapter}`, goal: `林烬在第 ${chapter} 章离沉船更近一步`, events: [`林烬在渡口发现第 ${chapter} 条线索`, "苏晚帮他认出海图上的古字"],
+        hooks: chapter % 2 === 0 ? [{ id: "bell", action: "advance", how: "退潮时又听见钟声" }] : [], endState: `林烬拿到第 ${chapter} 条线索` })) });
+    }
     case "plan": return json(PLAN(n));
     case "draft": return { text: prose(n, n === 2 ? target * 0.5 : target) };
     case "revise": {

@@ -8,6 +8,7 @@ import type { ModelReply } from "../models/types.ts";
 import { ModelError } from "../models/errors.ts";
 import { yuan } from "../models/pricing.ts";
 import { Queries, type JobRow } from "../queries.ts";
+import { nextChapter, volumes } from "../context/volumes.ts";
 import type { Store } from "../store.ts";
 
 type Arg = string | number | null;
@@ -41,7 +42,12 @@ export class JobStore extends Queries {
       if (this.one("SELECT 1 FROM jobs j JOIN proposals p ON p.id=j.proposal_id WHERE j.book_id=? AND p.status='awaiting_author'", bookId)) throw new ArcError("NOT_AWAITING", "上一份写作提案还在等你决定");
       const founded = this.entityMap(bookId).current.has("setting/brief");
       if (spec.kind === "foundation" && founded) throw new ArcError("INVALID", "这本书已经有建书设定了");
-      if (spec.kind === "chapter" && !founded) throw new ArcError("INVALID", "还没有建书设定，请先完成建书并确认");
+      if (spec.kind !== "foundation" && !founded) throw new ArcError("INVALID", "还没有建书设定，请先完成建书并确认");
+      if (spec.kind === "volume") {
+        const next = nextChapter(this, bookId), volume = volumes(this.entityMap(bookId).current).find((v) => v.number === spec.volume);
+        if (!volume) throw new ArcError("INVALID", `没有第 ${spec.volume} 卷`);
+        if (volume.toChapter < next.chapter) throw new ArcError("INVALID", `第 ${spec.volume} 卷已经写完了`);
+      }
       const chapter = spec.kind === "chapter" ? (this.chapters(bookId).at(-1)?.number ?? 0) + 1 : null;
       this.run("INSERT INTO jobs (id,book_id,kind,chapter,spec,status) VALUES (?,?,?,?,?,'running')", id, bookId, spec.kind, chapter, JSON.stringify(spec.kind === "chapter" ? { ...spec, language: spec.language ?? this.settings().language } : spec));
     });

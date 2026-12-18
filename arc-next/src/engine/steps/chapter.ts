@@ -7,6 +7,7 @@ import { declarationProblems, extractAsk, Extraction, toChanges } from "./extrac
 import { localize } from "./localize.ts";
 import { applyEdits, chapterPlan, draftAsk, Edits, paragraphs, planAsk, reviseAsk, type ChapterBrief } from "./prompts.ts";
 import { runReviews } from "./review.ts";
+import { outlineOf } from "../context/volumes.ts";
 
 export const cleanProse = (text: string) => text.trim().replace(/^```\w*\n|\n```$/g, "").replace(/^#{1,3}\s.*\n+/, "").replace(/^第[\d一二三四五六七八九十百]+章[^\n。！？]{0,40}\n+/, "").trim();
 const merge = (...lists: Citation[][]) => [...new Map(lists.flat().map((c) => [`${c.source}/${c.id}/${c.version}`, c])).values()];
@@ -20,11 +21,12 @@ export async function runChapter(ctx: StepContext, spec: Extract<JobSpec, { kind
   const brief = (skill: string, about: string): ChapterBrief => ({ language, number, targetChars, skill, direction: spec.instruction.trim(),
     names: renderGlossary(terms.length <= MAX_NAMES ? terms : terms.filter((t) => about.includes(t.name) || spec.instruction.includes(t.name)).slice(0, MAX_NAMES)) });
 
-  const before = assembleContext(q, { bookId, chapter: number, budget, query: spec.instruction, language, maxPassages });
-  const known = q.entityMap(bookId).current;
+  const known = q.entityMap(bookId).current, outline = outlineOf(known, number);
+  const query = [spec.instruction, outline?.goal ?? "", ...(outline?.events ?? [])].join("\n").trim();
+  const before = assembleContext(q, { bookId, chapter: number, budget, query, language, maxPassages });
   const maxScenes = Math.min(5, Math.max(2, Math.round(targetChars / 900)));
   const plan = await ctx.submit("plan", 0, {
-    ...planAsk(brief(skills.plan.text, before.text), { material: before.text, maxScenes }), skillHash: skills.plan.hash, maxOutputTokens: 5000, schema: chapterPlan(language),
+    ...planAsk(brief(skills.plan.text, before.text), { material: before.text, maxScenes, outlined: outline !== undefined }), skillHash: skills.plan.hash, maxOutputTokens: 5000, schema: chapterPlan(language),
     check: (p) => [
       ...(p.scenes.length > maxScenes ? [`${targetChars} 字最多写 ${maxScenes} 个场景，现在是 ${p.scenes.length} 个；合并或留到下一章`] : []),
       ...(/[一-鿿]/.test(p.title) ? [] : ["title 必须是中文章名"]),
@@ -36,7 +38,7 @@ export async function runChapter(ctx: StepContext, spec: Extract<JobSpec, { kind
   const planText = JSON.stringify(plan);
   const pack = await ctx.local<Pack & { preferences: string[] }>("context", 0, [before.citations, plan, budget], () => {
     const about = plan.hooks.map((h) => (known.get(`hook/${h.id}`)?.body as Body<"hook"> | undefined)?.description ?? "").join("\n");
-    const p = assembleContext(q, { bookId, chapter: number, budget, query: `${spec.instruction}\n${planText}\n${about}`, characterIds: plan.scenes.flatMap((x) => x.characterIds), needs: plan.needs, language, maxPassages });
+    const p = assembleContext(q, { bookId, chapter: number, budget, query: `${query}\n${planText}\n${about}`, characterIds: plan.scenes.flatMap((x) => x.characterIds), needs: plan.needs, language, maxPassages });
     const own = q.promptPreferences(600, language);
     return {
       ...p, preferences: own.lines,

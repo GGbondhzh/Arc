@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { SCHEMA, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_VERSION } from "./schema.ts";
+import { SCHEMA, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_VERSION } from "./schema.ts";
 
 export function tx<T>(db: DatabaseSync, fn: () => T): T {
   db.exec("BEGIN IMMEDIATE");
@@ -21,6 +21,8 @@ export function openWriter(path: string): DatabaseSync {
   try {
     db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA recursive_triggers = ON;");
     db.exec("PRAGMA fullfsync = ON; PRAGMA checkpoint_fullfsync = ON;");
+    const { user_version: before } = db.prepare("PRAGMA user_version").get() as { user_version: number };
+    if (before < 7) db.exec("PRAGMA foreign_keys = OFF");
     tx(db, () => {
       const { user_version: version } = db.prepare("PRAGMA user_version").get() as { user_version: number };
       if (version > SCHEMA_VERSION) throw new Error(`ARC_SCHEMA_TOO_NEW: ${version}`);
@@ -29,8 +31,14 @@ export function openWriter(path: string): DatabaseSync {
       if (version < 3) db.exec(SCHEMA_V3);
       if (version < 4) db.exec(SCHEMA_V4);
       if (version < 5) db.exec(SCHEMA_V5);
-      if (version < 6) db.exec(`${SCHEMA_V6}; PRAGMA user_version = ${SCHEMA_VERSION};`);
+      if (version < 6) db.exec(SCHEMA_V6);
+      if (version < 7) {
+        db.exec(SCHEMA_V7);
+        if (db.prepare("PRAGMA foreign_key_check").all().length) throw new Error("ARC_MIGRATION_BROKE_REFERENCES");
+        db.exec(`PRAGMA user_version = ${SCHEMA_VERSION};`);
+      }
     });
+    db.exec("PRAGMA foreign_keys = ON");
     return db;
   } catch (error) {
     db.close();

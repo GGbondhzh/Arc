@@ -7,7 +7,7 @@ export const Kinds = z.enum(KINDS as [Kind, ...Kind[]]);
 const entity = <K extends Kind>(kind: K) => z.strictObject({ kind: z.literal(kind), id: Id, version: z.int(), revision: z.int(), body: bodies[kind] });
 export const Entity = z.discriminatedUnion("kind", [
   entity("character"), entity("setting"), entity("secret"), entity("knowledge"), entity("item"),
-  entity("hook"), entity("event"), entity("fact"), entity("summary"),
+  entity("hook"), entity("event"), entity("fact"), entity("summary"), entity("outline"),
 ]);
 export type Entity = z.infer<typeof Entity>;
 

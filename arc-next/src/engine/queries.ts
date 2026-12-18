@@ -13,7 +13,7 @@ export interface ChapterRow { number: number; rev: number; origin: "proposal" | 
 interface PreferenceRow { id: number; rule: string; status: "candidate" | "confirmed" | "rejected" | "superseded"; source: "author" | "edits" | "model"; evidence: string; supersedes: number | null; created_at: string }
 
 export interface JobRow {
-  seq: number; id: string; book_id: string; kind: "foundation" | "chapter"; chapter: number | null; spec: string; status: JobStatus;
+  seq: number; id: string; book_id: string; kind: JobSpec["kind"]; chapter: number | null; spec: string; status: JobStatus;
   error_code: string | null; error: string | null; proposal_id: string | null; created_at: string; updated_at: string;
 }
 export interface ReferenceRow { id: string; version: number; book_id: string | null; title: string; text: string; created_at: string }
@@ -148,7 +148,7 @@ export class Queries {
     if (!row) return DEFAULT_SETTINGS;
     const value = JSON.parse(row.value) as Record<string, unknown>;
     if (!value.stages) { const { limits, contextTokens } = value; return Settings.parse({ ...DEFAULT_SETTINGS, limits, contextTokens }); }
-    return Settings.parse({ api: DEFAULT_SETTINGS.api, ...value });
+    return Settings.parse({ api: DEFAULT_SETTINGS.api, ...value, stages: { ...DEFAULT_SETTINGS.stages, ...(value.stages as object) } });
   }
 
   activeTuning(): { id: number; value: Tuning } {
