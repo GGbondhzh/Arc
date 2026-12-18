@@ -1,6 +1,24 @@
-# Arc 阶段进度（仓库内副本）
+# Arc 阶段进度（仓库正本）
 
-主进度文件：`~/Desktop/AI Agent 学习/Arc进度.md`。
+> **文档归属**：仓库正本（`~/Arc/docs/arc/PROGRESS.md`）；桌面副本为 `~/Desktop/AI Agent 学习/Arc进度.md`。修改以本文件为准。
+> **更新日期**：2026-12-18。后续规划与待拍板项见 [`ROADMAP.md`](./ROADMAP.md)。
+
+## 当前总览（R0–R5 实测里程碑速查）
+
+| 阶段 | 状态 | 核心交付与实测数据 | 报告与日期 |
+|---|---|---|---|
+| 阶段 A–Q（旧魔改版） | **已冻结** | `packages/core/src/arc/` + Studio + `Arc.app`；仅作对照与回滚，R0 起不再改动 | `PACKAGING.md`（2026-12-16） |
+| R0 | **已完成** | `arc-next/` 骨架 + 21 Skill SHA-256 + claude 53/53、并发 20/20；39 项测试双 Node 通过 | [`R0_REPORT.md`](./R0_REPORT.md)（2026-12-16） |
+| R1 | **已完成** | 版本化事实库 + 触发器 + HITL 同事务确认/撤销；81 强杀点×2 + 200 轮随机强杀 0 损坏；90/90 | [`R1_REPORT.md`](./R1_REPORT.md)（2026-12-16） |
+| R2 | **已完成** | 可恢复写作链路 + 引用版本失效 + 四级预算熔断；103 强杀点×2 续跑一致；120/120 | [`R2_REPORT.md`](./R2_REPORT.md)（2026-12-16） |
+| R3 | **已完成** | 四路并行核验 + 分阶段模型/语言 + 8 页 UI；《死当》3 章盲评 **新版 2:1 胜出**；套餐 1,282,918/2,000,000 | [`R3_REPORT.md`](./R3_REPORT.md)（2026-12-16） |
+| API + R4 | **已完成（Judge 待补样本）** | DeepSeek/Gemini API + 钥匙串隔离 + 资料压缩（20,000 上限）+ 40 例评测（安全集 36/36、留出 8/8）+ 受限 RSI 拒绝退化补丁；双 Node 202/202 | [`R4_REPORT.md`](./R4_REPORT.md)（2026-12-16） |
+| R5 | **已完成** | `.dmg`（135 MB）实机验收；《死当》`deepseek-flash/low` 连续 10 章（24,347 字，成稿 ¥3.8082，0 硬冲突，0 套餐消耗，重启/撤销/重确认逐字一致）；新版四件套回填 | [`R5_REPORT.md`](./R5_REPORT.md)（2026-12-17） |
+| R5 收官后加固 | **已完成** | 稳定本地证书 `Arc Next Local Signing`（`8509bb3e`）、Helper `LSBackgroundOnly=true`（`77577c23`、`e46a094f`）、市场雷达方案（`731c81d7`）、文档自包含重组（2026-12-18） | `git log` / [`ROADMAP.md`](./ROADMAP.md)（2026-12-17–18） |
+
+---
+
+## 阶段 A–C（旧魔改版历史记录，已冻结）
 
 - 阶段 A：架构映射 `docs/arc/ARCHITECTURE_MAPPING.md`
 - 阶段 B：核心闭环 `packages/core/src/arc/`（d68041d1）
@@ -133,8 +151,14 @@
 - [ ] 作者给至少 10 个样本打分，Judge 才能校准
 - 报告 `docs/arc/R4_REPORT.md`。套餐账本 1,282,918 / 2,000,000 未动，API 已结算 ¥1.46
 
-## 重写 R5（打包与文档完成，10 章耐久测试待钥匙串授权 · 检查点见 `docs/arc/R5_CHECKPOINT.md`）
-- [x] dmg 打包与验收（`b491c94f`）：`~/Desktop/AI Agent 学习/Arc-Next-0.0.1-arm64.dmg`（135 MB，ad-hoc 签名），挂载启动 0 监听端口、干净退出 0 残留进程
-- [x] 演示脚本与三篇新版文档写入 `docs/arc/` 并同步至 `~/Desktop/AI Agent 学习/`（`*_新版.md`，不覆盖旧版）
-- [x] 双 Node 全量回归各 202/202、`typecheck`、`build` 通过
-- [ ] 连续 10 章耐久测试（`arc-next/trials/r5-endurance.ts` 已就绪，阻塞于 macOS `SecurityAgent` 钥匙串授权弹窗；点「始终允许」后可一键重跑并回填数据）
+## 重写 R5（已收官 · 报告见 `docs/arc/R5_REPORT.md`）
+- [x] dmg 打包与验收（`b491c94f`）：`~/Arc/arc-next/release/Arc-Next-0.0.1-arm64.dmg` 与桌面副本（135 MB，启动 0 监听端口、干净退出 0 残留进程）
+- [x] 连续 10 章耐久测试（《死当》副本，全阶段 `deepseek-flash / low`，上下文 20,000）：第 4–13 章全部落盘（24,347 字，均 2,435 字/章），修订号 `r4 → r14` 连续递增，实体 191；10 章成稿 ¥3.8082（均 ¥0.3808/章），含 4 次断连/重启重试总增量 ¥4.2967，当日总计 ¥5.4791，套餐账本 `1,282,918 / 2,000,000` 零变动；重启一致 + 撤销（`r14→r15`）+ 重确认（`r15→r16`）正文逐字一致、`problems=[]`
+- [x] 演示脚本与三篇新版文档写入 `docs/arc/` 并同步至 `~/Desktop/AI Agent 学习/`（`*_新版.md`，已回填 10 章实测数据，不覆盖旧版）
+- [x] 双 Node 全量回归各 202/202、`typecheck`、`build` 通过；`R5_REPORT.md` 已同步桌面（commit `c798b843`，2026-12-17）
+
+## R5 收官后加固与文档重组（2026-12-17 – 2026-12-18）
+- [x] 稳定本地签名证书：`8509bb3e` 切换至 `Arc Next Local Signing`（见 `arc-next/docs/SIGNING.md`），根治重打包钥匙串弹窗
+- [x] Electron Helper 后台属性：`77577c23`（`arc-next`）与 `e46a094f`（旧版 `apps/desktop`）为 Helper 子应用写入 `LSBackgroundOnly=true`
+- [x] 市场雷达设计方案：`731c81d7` 新增 `docs/arc/Arc市场雷达方案.md`（纯方案不改代码，含五平台 2026-12-17 实测与 §10 五项待拍板）
+- [x] 仓库文档自包含重组（2026-12-18）：根 `AGENTS.md` 升级为唯一入口，确立 `docs/arc/ROADMAP.md`、`docs/arc/PROGRESS.md`、`docs/arc/Arc市场雷达方案.md`、`docs/arc/crm/*` 为仓库正本，桌面同步为副本并标明正本来源
