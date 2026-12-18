@@ -1,6 +1,6 @@
 # AGENTS.md — `arc-next/` 子目录说明
 
-本目录是 Arc Next 重写版主开发目录。项目铁律、贡献边界、开发/打包/密钥/额度规则与完整文档索引请先阅读仓库根目录的 [`../AGENTS.md`](../AGENTS.md)。
+本目录是 Arc Next 重写版主开发目录。项目铁律、贡献边界、当前状态、开发/打包/密钥/额度规则与完整文档地图请先阅读仓库根目录的唯一入口 [`../AGENTS.md`](../AGENTS.md)；后续规划与待拍板项见 [`../docs/arc/ROADMAP.md`](../docs/arc/ROADMAP.md)，阶段实测记录见 [`../docs/arc/PROGRESS.md`](../docs/arc/PROGRESS.md)。
 
 ## 常用命令（在 `~/Arc/arc-next` 执行）
 
