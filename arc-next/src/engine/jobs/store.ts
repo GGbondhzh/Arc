@@ -4,7 +4,7 @@ import type { Citation, Issue, JobSpec, ProposalContent, Review, StepName, StepS
 import type { ChangeEvent, Output } from "../../shared/ipc.ts";
 import { tx } from "../db/open.ts";
 import { ArcError } from "../errors.ts";
-import type { ModelReply } from "../models/claude-cli.ts";
+import type { ModelReply } from "../models/types.ts";
 import { ModelError } from "../models/errors.ts";
 import { yuan } from "../models/pricing.ts";
 import { Queries, type JobRow } from "../queries.ts";

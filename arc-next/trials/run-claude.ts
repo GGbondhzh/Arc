@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
-import { createClaudeCli, type ModelCall } from "../src/engine/models/claude-cli.ts";
+import { createClaudeCli } from "../src/engine/models/claude-cli.ts";
+import type { ModelCall } from "../src/engine/models/types.ts";
 import { ModelError, STOP_ALL } from "../src/engine/models/errors.ts";
 import { Ledger } from "../src/engine/models/ledger.ts";
 import { submitJson } from "../src/engine/models/submit.ts";

@@ -1,7 +1,7 @@
 import type { Cast, Frame } from "../steps/foundation.ts";
 import { paragraphs, type ChapterPlan, type Edits } from "../steps/prompts.ts";
 import type { Extraction } from "../steps/extraction.ts";
-import type { Backend, ModelRequest } from "./claude-cli.ts";
+import type { Backend, ModelRequest } from "./types.ts";
 import { ModelError } from "./errors.ts";
 import { estimateTokens, type Ledger, type Usage } from "./ledger.ts";
 

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { BACKENDS, type ApiProvider, type BackendName, type Effort } from "../../shared/domain.ts";
 import type { KeyTestErrorKind, KeyTestResult } from "../../shared/ipc.ts";
 import type { ApiLedger } from "./api-ledger.ts";
-import type { Backend, ModelRequest } from "./claude-cli.ts";
+import type { Backend, ModelRequest } from "./types.ts";
 import { ModelError, redact, type ModelErrorCode } from "./errors.ts";
 import { estimateTokens, usageTotal, type Usage } from "./ledger.ts";
 import { isPeak, MICRO, priceMicro } from "./pricing.ts";

@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { BACKENDS, STAGES, type ApiProvider, type JobSpec, type ProposalContent, type Settings, type Stage, type StageChoice, type StepName, type Tuning } from "../../shared/domain.ts";
+import { BACKENDS, type ApiProvider, type JobSpec, type ProposalContent, type Settings, type Stage, type StageChoice, type StepName, type Tuning } from "../../shared/domain.ts";
 import type { Output } from "../../shared/ipc.ts";
 import { ContextError } from "../context/assemble.ts";
 import { ArcError } from "../errors.ts";
-import type { Backend, ModelCall, ModelReply, ModelRequest } from "../models/claude-cli.ts";
+import type { Backend, ModelCall, ModelReply, ModelRequest } from "../models/types.ts";
 import { missingKey } from "../models/api.ts";
 import { ModelError, redact, STOP_ALL } from "../models/errors.ts";
 import { usageTotal } from "../models/ledger.ts";
@@ -12,8 +12,7 @@ import { submitJson } from "../models/submit.ts";
 import type { JobRow, Queries } from "../queries.ts";
 import { tuneSkills, type Skills } from "../skills/packs.ts";
 import { sha256 } from "../store.ts";
-import { runChapter } from "../steps/chapter.ts";
-import { runFoundation } from "../steps/foundation.ts";
+import { runJob, stagesFor } from "./kinds.ts";
 import type { Evidence, JobStore } from "./store.ts";
 
 interface Ask { system: string; prompt: string; skillHash: string; maxOutputTokens: number }
@@ -52,8 +51,7 @@ export class JobRunner {
     return this.o.jobs.view(id);
   }
   private requireKeys(spec: JobSpec): void {
-    const settings = this.o.reads.settings(), translates = spec.kind === "chapter" && (spec.language ?? settings.language) === "en-zh";
-    const used = STAGES.filter((s) => s.startsWith("foundation.") === (spec.kind === "foundation") && (s !== "localize" || translates));
+    const settings = this.o.reads.settings(), used = stagesFor(spec, settings);
     const providers = new Set(used.map((s) => BACKENDS[settings.stages[s].backend].provider).filter((p) => p !== null));
     const missing = [...providers].filter((p) => !(this.o.hasKey?.(p) ?? false));
     if (missing.length) throw new ArcError("INVALID", missingKey(missing), { missingKeys: missing });
@@ -79,7 +77,7 @@ export class JobRunner {
     const { jobs } = this.o;
     try {
       const job = jobs.jobOf(id), spec = JSON.parse(job.spec) as JobSpec, ctx = this.context(job, signal);
-      if (spec.kind === "foundation") await runFoundation(ctx, spec); else await runChapter(ctx, spec);
+      await runJob(ctx, spec);
     } catch (error) {
       const { code, message } = describe(error);
       if (signal.aborted) jobs.halt(id, "interrupted", "STOPPED", "已按你的要求停止，可以继续"); else jobs.halt(id, "failed", code, message);

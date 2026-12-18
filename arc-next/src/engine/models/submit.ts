@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ModelCall, ModelRequest } from "./claude-cli.ts";
+import type { ModelCall, ModelRequest } from "./types.ts";
 import { ModelError } from "./errors.ts";
 import { usageTotal } from "./ledger.ts";
 
