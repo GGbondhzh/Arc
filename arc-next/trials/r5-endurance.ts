@@ -179,7 +179,7 @@ await inApp(dataDir, async (must) => {
     const revisions = d.steps.filter((s) => s.name === "revise" && s.status === "done").length;
 
     const chapterNum = d.job.chapter ?? (startChapters + i);
-    const ok = d.job.status === "ready" && !!d.job.proposalId;
+    const proposalId = d.job.proposalId, ok = d.job.status === "ready" && proposalId !== null;
     save(`ch-${String(chapterNum).padStart(2, "0")}${ok ? "" : `-fail${totalFailures + 1}`}`, d);
 
     if (!ok) {
@@ -213,11 +213,11 @@ await inApp(dataDir, async (must) => {
     committed++;
     assert.ok(Math.abs(sumOfCalls - d.job.apiCny) < 1e-6, `第 ${chapterNum} 章金额不一致: calls=${sumOfCalls} job=${d.job.apiCny}`);
 
-    const prop = await must("proposals.get", { proposalId: d.job.proposalId });
+    const prop = await must("proposals.get", { proposalId });
     const blocking = d.issues.filter((x) => x.level === "block");
     const overrideUsed = blocking.length > 0;
     const confirmed = await must("proposals.confirm", {
-      proposalId: d.job.proposalId,
+      proposalId,
       contentHash: prop.contentHash,
       ...(overrideUsed ? { overrideReason: `R5 耐久测试放行硬冲突（${blocking.map((b) => b.code).join(",")})` } : {}),
     });
