@@ -17,7 +17,7 @@ const make = (onSend?: (r: ModelRequest) => void) => { const e = engine(join(dir
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "arc-next-layered-")); });
 afterEach(() => { for (const e of open.splice(0)) e.close(); rmSync(dir, { recursive: true, force: true }); });
 
-const CARDS = { positioning: "男频悬疑，卖点是每卷一次反杀", tropes: "扮猪吃虎", structure: "三幕一卷，卷末大反转", style: "短句，冷峻，少形容词" };
+const CARDS = { positioning: "男频悬疑，卖点是每卷一次反杀", tropes: "扮猪吃虎", structure: "三幕一卷，卷末大反转", world: "潮期决定买卖，商会握着渡契", style: "短句，冷峻，少形容词" };
 const FOUNDATION: JobSpec = { kind: "foundation", premise: "渡口少年与沉船", chapters: 10, cards: CARDS };
 
 describe("outline, then volume outline, then chapter", () => {
@@ -28,7 +28,7 @@ describe("outline, then volume outline, then chapter", () => {
     expect(prompts.find((r) => r.purpose === "foundation.frame")!.prompt).toContain("每卷一次反杀");
     e.accept(foundation.job.proposalId!);
     const current = e.store.entityMap(book).current;
-    expect(["card-positioning", "card-tropes", "card-structure", "card-style"].every((id) => current.has(`setting/${id}`))).toBe(true);
+    expect(["card-positioning", "card-tropes", "card-structure", "card-world", "card-style"].every((id) => current.has(`setting/${id}`))).toBe(true);
 
     expect(nextChapter(e.reads, book)).toMatchObject({ chapter: 1, volume: { number: 1, fromChapter: 1, toChapter: 5 }, outline: null, outlined: 0, remaining: 5 });
     expect(() => e.runner.start(book, { kind: "volume", volume: 9, instruction: "" })).toThrow(/没有第 9 卷/);
@@ -39,6 +39,7 @@ describe("outline, then volume outline, then chapter", () => {
     const outlinePrompt = prompts.find((r) => r.purpose === "outline")!.prompt;
     expect(outlinePrompt).toContain("每卷一次反杀");
     expect(outlinePrompt).toContain("前两章就要有一次反杀");
+    expect(outlinePrompt).toContain("商会握着渡契");
     expect(outlinePrompt).not.toContain("少形容词");
     const { content } = e.store.proposalDetail(volume.job.proposalId!);
     expect(content.changes.map((c) => c.id)).toEqual([1, 2, 3, 4, 5].map((c) => `chapter-${c}`));
@@ -57,6 +58,7 @@ describe("outline, then volume outline, then chapter", () => {
       expect(text).toContain("少形容词");
       expect(text).not.toContain("每卷一次反杀");
       expect(text).not.toContain("扮猪吃虎");
+      expect(text).not.toContain("商会握着渡契");
     }
     expect(draft).toContain("[Style card] in the material");
   });
@@ -111,7 +113,7 @@ describe("upgrading an existing database", () => {
     old.exec(`INSERT INTO settings (id,value) VALUES (1,'${JSON.stringify({ ...DEFAULT_SETTINGS, stages: Object.fromEntries(Object.entries(DEFAULT_SETTINGS.stages).filter(([k]) => k !== "outline")) })}')`);
     old.close();
     const db = openWriter(path);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 8 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 9 });
     expect(db.prepare("SELECT count(*) n FROM job_steps WHERE job_id='j1'").get()).toEqual({ n: 1 });
     db.exec(`INSERT INTO jobs (id,book_id,kind,chapter,spec,status) VALUES ('j2','b','volume',NULL,'{}','cancelled')`);
     expect(() => db.exec("DELETE FROM jobs WHERE id='j2'")).toThrow(/ARC_APPEND_ONLY/);

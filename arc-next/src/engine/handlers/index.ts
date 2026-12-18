@@ -8,6 +8,7 @@ import { jobsHandlers } from "./jobs.ts";
 import { judgeHandlers } from "./judge.ts";
 import { keysHandlers } from "./keys.ts";
 import { marketHandlers } from "./market.ts";
+import { worksHandlers } from "./works.ts";
 import { preferencesHandlers } from "./preferences.ts";
 import { proposalsHandlers } from "./proposals.ts";
 import { referencesHandlers } from "./references.ts";
@@ -31,6 +32,7 @@ export const buildHandlers = (s: Services): AllHandlers => ({
   ...tuningHandlers(s),
   ...judgeHandlers(s),
   ...marketHandlers(s),
+  ...worksHandlers(s),
 });
 
 export type { AllHandlers, Caller, Handler, Handlers, Services } from "./types.ts";

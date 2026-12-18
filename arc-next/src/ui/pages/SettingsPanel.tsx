@@ -650,7 +650,7 @@ export function SettingsPanel({
               </thead>
               <tbody className="divide-y divide-[var(--arc-border)]">
                 {STAGES.map((stage) => choiceRow(stage, STAGE_LABEL[stage].name, STAGE_LABEL[stage].desc, stages[stage], DEFAULT_SETTINGS.stages[stage], (b) => updateStageBackend(stage, b), (e) => updateStageEffort(stage, e)))}
-                {choiceRow("market", "市场分析", "市场雷达读资料、给方向和建议卡片", market, DEFAULT_SETTINGS.market, (b) => setMarket((m) => ({ backend: b, effort: effortFor(b, m.effort) })), (e) => setMarket((m) => ({ ...m, effort: e })))}
+                {choiceRow("market", "资料分析", "市场雷达读资料给方向，作品提炼读你的旧作出卡片", market, DEFAULT_SETTINGS.market, (b) => setMarket((m) => ({ backend: b, effort: effortFor(b, m.effort) })), (e) => setMarket((m) => ({ ...m, effort: e })))}
               </tbody>
             </table>
           </div>

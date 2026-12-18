@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { bodies, CARD_IDS, Id, type BookCards, type Change, type JobSpec, type ProposalContent } from "../../shared/domain.ts";
+import { bodies, CARD_IDS, CARD_TITLES, Id, type BookCards, type Change, type JobSpec, type ProposalContent } from "../../shared/domain.ts";
 import type { StepContext } from "../jobs/runner.ts";
 
 const s = (max: number, about: string) => z.string().trim().min(1).max(max).describe(about);
@@ -46,7 +46,6 @@ export function castProblems(c: Cast, chapters: number): string[] {
   ];
 }
 
-const CARD_TITLES: Record<keyof BookCards, string> = { positioning: "市场定位与卖点", tropes: "套路", structure: "作者结构卡", style: "文风卡" };
 const cardEntries = (cards: BookCards | undefined) => (Object.keys(CARD_TITLES) as Array<keyof BookCards>).flatMap((k) => (cards?.[k] ? [[k, cards[k]] as const] : []));
 export const outlineLayerCards = (cards: BookCards | undefined) =>
   cardEntries(cards).filter(([k]) => k !== "style").map(([k, v]) => `【${CARD_TITLES[k]}】\n${v}`).join("\n\n");

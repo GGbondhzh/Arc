@@ -16,6 +16,7 @@ const CARD_FIELDS: Array<{ key: keyof BookCards; label: string; placeholder: str
   { key: "positioning", label: "市场定位与卖点", placeholder: "例如：男频悬疑，读者群偏爱烧脑反转；卖点是每卷一次以弱胜强的反杀" },
   { key: "tropes", label: "想用的套路", placeholder: "例如：扮猪吃虎、身世之谜、师门背叛" },
   { key: "structure", label: "结构方法", placeholder: "例如：每卷三幕，卷中小高潮，卷末大反转；每三章一个钩子" },
+  { key: "world", label: "世界观", placeholder: "例如：修行靠典当寿命换力量；三大商会分治港口；专有名词：潮信表、渡契" },
   { key: "style", label: "文风", placeholder: "例如：短句为主，冷峻克制，少用形容词，对话推动情节" },
 ];
 
@@ -30,7 +31,7 @@ export function NewBookPanel({
   const [chapters, setChapters] = useState("30");
   const [startingAi, setStartingAi] = useState(false);
   const [showCards, setShowCards] = useState(Boolean(draft));
-  const [cards, setCards] = useState<Record<keyof BookCards, string>>({ positioning: draft?.cards.positioning ?? "", tropes: draft?.cards.tropes ?? "", structure: draft?.cards.structure ?? "", style: draft?.cards.style ?? "" });
+  const [cards, setCards] = useState<Record<keyof BookCards, string>>({ positioning: draft?.cards.positioning ?? "", tropes: draft?.cards.tropes ?? "", structure: draft?.cards.structure ?? "", world: draft?.cards.world ?? "", style: draft?.cards.style ?? "" });
 
   const [showManual, setShowManual] = useState(false);
   const [manualTitle, setManualTitle] = useState("");
@@ -53,7 +54,7 @@ export function NewBookPanel({
       if (ok) {
         setTitle("");
         setPremise("");
-        setCards({ positioning: "", tropes: "", structure: "", style: "" });
+        setCards({ positioning: "", tropes: "", structure: "", world: "", style: "" });
       }
     } finally {
       setStartingAi(false);
@@ -170,7 +171,7 @@ export function NewBookPanel({
               className="flex w-full items-center justify-between px-4 py-3 text-left text-sm"
             >
               <span>
-                <span className="font-medium">市场定位与文风</span>
+                <span className="font-medium">定位、结构、世界观与文风</span>
                 <span className="ml-2 text-xs opacity-60">可选。定位、卖点和套路用来排大纲和分卷章纲，文风用在每章正文</span>
               </span>
               <span className="text-xs opacity-60">{showCards ? "收起" : "展开"}</span>

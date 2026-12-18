@@ -58,10 +58,11 @@ export type PreferenceRule = z.infer<typeof PreferenceRule>;
 export const PreferenceStatus = z.enum(["candidate", "confirmed", "rejected", "superseded"]);
 
 const card = z.string().trim().max(2000).optional();
-export const BookCards = z.strictObject({ positioning: card, tropes: card, structure: card, style: card });
+export const BookCards = z.strictObject({ positioning: card, tropes: card, structure: card, world: card, style: card });
 export type BookCards = z.infer<typeof BookCards>;
-export const CARD_IDS = { positioning: "card-positioning", tropes: "card-tropes", structure: "card-structure", style: "card-style" } as const satisfies Record<keyof BookCards, string>;
-export const OUTLINE_LAYER_CARDS: readonly string[] = [CARD_IDS.positioning, CARD_IDS.tropes, CARD_IDS.structure];
+export const CARD_IDS = { positioning: "card-positioning", tropes: "card-tropes", structure: "card-structure", world: "card-world", style: "card-style" } as const satisfies Record<keyof BookCards, string>;
+export const CARD_TITLES: Record<keyof BookCards, string> = { positioning: "市场定位与卖点", tropes: "套路", structure: "作者结构卡", world: "世界观卡", style: "文风卡" };
+export const OUTLINE_LAYER_CARDS: readonly string[] = [CARD_IDS.positioning, CARD_IDS.tropes, CARD_IDS.structure, CARD_IDS.world];
 export const outlineId = (chapter: number) => `chapter-${chapter}`;
 export const recapId = (volume: number) => `volume-${volume}`;
 export const recapVolume = (id: string) => { const m = /^volume-(\d+)$/.exec(id); return m ? Number(m[1]) : undefined; };

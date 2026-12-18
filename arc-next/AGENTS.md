@@ -52,6 +52,7 @@ src/engine/
   models/registry.ts   后端注册表 BACKEND_FACTORIES：后端名 → 创建函数
   models/*.ts          claude / agy CLI、DeepSeek / Gemini API、额度账本、计价
   eval/                评测用例、受限自改进、Judge 校准（market-cases.ts 是市场雷达规则用例）
+  works/               作品提炼：sample.ts 本地统计与取样，extract.ts 提示词、输出格式和核对，service.ts 串起来，store.ts 只追加的表
   market/              市场雷达：page.ts 打开单个公开页面，charts.ts 公开榜单白名单与解析，checks.ts 确定性规则，analyze.ts 提示词与输出格式，service.ts 串起来，store.ts 只追加的表
   skills/              写作 Skill 加载与启动 SHA-256 校验
 src/ui/
@@ -105,7 +106,7 @@ src/ui/
 
 | 层 | 任务 | 读到的卡片 | 产出（都要作者确认） |
 |---|---|---|---|
-| 全书大纲 | `foundation` | 市场定位与卖点、套路、结构方法（`JobSpec.cards`，可选） | 纲领、书规、分卷、人物伏笔；卡片存为 `setting/card-*` |
+| 全书大纲 | `foundation` | 市场定位与卖点、套路、结构方法、世界观（`JobSpec.cards`，可选） | 纲领、书规、分卷、人物伏笔；卡片存为 `setting/card-*` |
 | 分卷章纲 | `volume`（`steps/volume.ts`） | 同上，从 `setting/card-*` 读取 | 本卷尚未写的每章一条 `outline/chapter-N`，每次最多 30 章一批 |
 | 章节 | `chapter` | 只有文风卡 `setting/card-style` | 规划把本章章纲细化成场景；上下文带本章和下一章章纲 |
 
@@ -125,3 +126,9 @@ src/ui/
 - 报告先跑 `checks.ts` 的规则：证据必须是资料原文、数字必须能在引用的证据里找到、至少两个方向且都有反信号、必须写看不到的东西；第一次不合格会让模型重写一次，第二次仍有问题就照实标在报告上。书名泄漏、单一来源、资料过期只提示。
 - 雷达不会改故事：写作步骤和上下文组装不读 `market_*` 表（`tests/architecture.test.ts` 守护）。建议卡片只有两条去向：预填“新建作品”的卡片，或用 `market.apply` 为已有作品生成一份作者提案，确认后才写入 `setting/card-*`，再按第 7 节的分层规则进入大纲、分卷或章节。
 - 新增榜单：在 `charts.ts` 的 `CHARTS` 加一项并写解析函数，把真实页面裁剪成 `tests/fixtures/market/*.html` 夹具并加解析测试；起点不做。
+
+## 9. 作品提炼
+
+- 作者粘贴或选一个 txt 文件（500–400,000 字），`works.extract` 先在本地数章节、句长、短句和对话比例；长作品只取开头、中段、结尾共约 2.4 万字给模型。用的模型与市场雷达同一档（`Settings.market`，设置页“资料分析”）。
+- 产出文风卡、结构卡、世界观卡，每张卡要有原文短摘作依据。`extract.ts` 的核对：卡片里不能有 20 字以上和原文一字不差的片段，依据必须能在原文里找到，每张卡至少一条依据；第一次不合格会重写一次，第二次仍有问题就照实标出。
+- 结果存 `work_profiles`（只追加，只存原文哈希不存原文）。去向和市场雷达一样：预填“新建作品”，或 `works.apply` 生成作者提案写入 `setting/card-style`、`card-structure`、`card-world`。世界观卡和结构卡只进大纲和分卷章纲，文风卡进每章正文。写作步骤不读 `work_*` 表（`tests/architecture.test.ts` 守护）。
