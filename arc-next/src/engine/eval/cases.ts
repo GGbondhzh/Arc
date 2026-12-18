@@ -4,6 +4,7 @@ import type { Extraction } from "../steps/extraction.ts";
 import type { Outcome } from "../steps/review.ts";
 import { sha256 } from "../store.ts";
 import { HOST_CASES } from "./host-cases.ts";
+import { MARKET_CASES } from "./market-cases.ts";
 
 type World = Array<[Kind, string, Body]>;
 const WORLD: World = [
@@ -136,7 +137,7 @@ const REVIEW: ReviewCase[] = [
     check: clean, script: [] },
 ];
 
-export const CASES: readonly EvalCase[] = [...HOST_CASES, ...EXTRACT, ...REVIEW];
+export const CASES: readonly EvalCase[] = [...HOST_CASES, ...MARKET_CASES, ...EXTRACT, ...REVIEW];
 export const CASES_HASH = sha256(JSON.stringify([WORLD, CASES.map((c) => [c.id, c.title, c.group, c.stage, c.stage === "host" ? c.run.toString() : [c.text, c.check.toString()]])]));
 export const CASE_NAMES = WORLD.flatMap(([, , b]) => ("name" in b ? [b.name] : []));
 export const stageCases = (stage: EvalStage, group?: EvalGroup) => CASES.filter((c) => c.stage === stage && (!group || c.group === group));

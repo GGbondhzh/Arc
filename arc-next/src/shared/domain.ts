@@ -134,6 +134,7 @@ export const Settings = z.strictObject({
   limits: z.strictObject({ call: z.int().min(5_000).max(400_000), job: z.int().min(10_000).max(1_000_000), day: z.int().min(10_000).max(2_000_000) }),
   contextTokens: z.int().min(2_000).max(60_000),
   api: z.strictObject({ jobCny: z.number().min(0).max(1_000), dayCny: z.number().min(0).max(10_000), cnyPerUsd: z.number().min(1).max(20) }),
+  market: StageChoice,
 });
 export type Settings = z.infer<typeof Settings>;
 const medium: StageChoice = { backend: "claude", effort: "medium" }, low: StageChoice = { backend: "claude", effort: "low" };
@@ -142,6 +143,7 @@ export const DEFAULT_SETTINGS: Settings = {
   stages: { "foundation.frame": medium, "foundation.cast": medium, outline: medium, localize: low, plan: medium, draft: medium, extract: low, revise: medium, review: low },
   limits: { call: 150_000, job: 350_000, day: 600_000 }, contextTokens: 20_000,
   api: { jobCny: 5, dayCny: 20, cnyPerUsd: 7.2 },
+  market: { backend: "deepseek-flash", effort: "low" },
 };
 
 

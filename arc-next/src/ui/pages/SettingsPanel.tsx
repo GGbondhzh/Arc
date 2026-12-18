@@ -11,6 +11,7 @@ import {
   type PreferenceRule,
   type Settings,
   type Stage,
+  type StageChoice,
 } from "../../shared/domain.ts";
 import type { EngineStatus, KeyStatus, KeyTestResult, PreferenceItem } from "../lib/types.ts";
 import { API_PROVIDER_LABEL, API_PROVIDER_META, KEY_CARD_STATE_LABEL, KEY_TEST_ERROR_LABEL, LANGUAGE_LABEL, STAGE_LABEL, type KeyCardState } from "../lib/labels.ts";
@@ -80,6 +81,7 @@ export function SettingsPanel({
 }: SettingsPanelProps) {
   const [language, setLanguage] = useState<Language>(DEFAULT_SETTINGS.language);
   const [stages, setStages] = useState<Settings["stages"]>(() => structuredClone(DEFAULT_SETTINGS.stages));
+  const [market, setMarket] = useState<StageChoice>(DEFAULT_SETTINGS.market);
   const [callLimit, setCallLimit] = useState(String(DEFAULT_SETTINGS.limits.call));
   const [jobLimit, setJobLimit] = useState(String(DEFAULT_SETTINGS.limits.job));
   const [dayLimit, setDayLimit] = useState(String(DEFAULT_SETTINGS.limits.day));
@@ -103,6 +105,7 @@ export function SettingsPanel({
     if (!settings) return;
     setLanguage(settings.language);
     setStages(structuredClone(settings.stages));
+    setMarket(settings.market);
     setCallLimit(String(settings.limits.call));
     setJobLimit(String(settings.limits.job));
     setDayLimit(String(settings.limits.day));
@@ -138,6 +141,7 @@ export function SettingsPanel({
   function handleResetDefaults() {
     setLanguage(DEFAULT_SETTINGS.language);
     setStages(structuredClone(DEFAULT_SETTINGS.stages));
+    setMarket(DEFAULT_SETTINGS.market);
     setCallLimit(String(DEFAULT_SETTINGS.limits.call));
     setJobLimit(String(DEFAULT_SETTINGS.limits.job));
     setDayLimit(String(DEFAULT_SETTINGS.limits.day));
@@ -179,11 +183,88 @@ export function SettingsPanel({
     }
   }
 
+  function choiceRow(key: string, name: string, desc: string, choice: StageChoice, def: StageChoice, onBackend: (b: BackendName) => void, onEffort: (e: Effort) => void) {
+                  const backendInfo = BACKENDS[choice.backend];
+                  const missingProvider =
+                    backendInfo.provider && !keyStatus[backendInfo.provider]
+                      ? backendInfo.provider
+                      : null;
+
+                  return (
+                    <tr key={key} className="bg-[var(--arc-surface)] align-top">
+                      <td className="px-3.5 py-2.5 font-semibold">
+                        <span>{name}</span>
+                      </td>
+                      <td className="px-3.5 py-2.5 opacity-75">{desc}</td>
+                      <td className="px-3.5 py-2.5 font-mono text-[11px] opacity-70">
+                        {def.backend} · {def.effort}
+                      </td>
+                      <td className="px-3.5 py-2.5">
+                        <select
+                          aria-label={`${name}后端`}
+                          value={choice.backend}
+                          onChange={(e) =>
+                            onBackend(e.target.value as BackendName)
+                          }
+                          className="rounded-lg border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-2.5 py-1 text-xs font-medium"
+                        >
+                          <optgroup label="套餐">
+                            {PLAN_BACKENDS.map(([id, info]) => (
+                              <option key={id} value={id}>
+                                {info.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="API（按量付费）">
+                            {API_BACKENDS.map(([id, info]) => {
+                              const needsKey = info.provider !== null && !keyStatus[info.provider];
+                              const disabled = needsKey && choice.backend !== id;
+                              return (
+                                <option key={id} value={id} disabled={disabled}>
+                                  {info.label}
+                                  {needsKey ? "（请先填 Key）" : ""}
+                                </option>
+                              );
+                            })}
+                          </optgroup>
+                        </select>
+                        {missingProvider && (
+                          <p className="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                            还没有填写 {API_PROVIDER_LABEL[missingProvider]} 的 API key
+                          </p>
+                        )}
+                        {backendInfo.note && (
+                          <p className="mt-1 max-w-xs text-[11px] leading-relaxed opacity-75">
+                            {backendInfo.note}
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2.5">
+                        <select
+                          aria-label={`${name}思考档位`}
+                          value={choice.effort}
+                          onChange={(e) =>
+                            onEffort(e.target.value as Effort)
+                          }
+                          className="rounded-lg border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-2.5 py-1 font-mono text-xs"
+                        >
+                          {backendInfo.efforts.map((eff) => (
+                            <option key={eff} value={eff}>
+                              {eff}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                  );
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const next: Settings = {
       language,
       stages,
+      market,
       limits: {
         call: Number(callLimit),
         job: Number(jobLimit),
@@ -554,7 +635,7 @@ export function SettingsPanel({
             </div>
         <div className="space-y-2">
           <p className="text-xs font-semibold tracking-wide uppercase opacity-65">
-            分阶段模型与思考档位表（共 {STAGES.length} 个模型阶段）
+            每个环节用哪个 AI
           </p>
           <div className="overflow-x-auto rounded-2xl border border-[var(--arc-border)]">
             <table className="w-full text-left text-xs">
@@ -568,83 +649,8 @@ export function SettingsPanel({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--arc-border)]">
-                {STAGES.map((stage) => {
-                  const choice = stages[stage];
-                  const def = DEFAULT_SETTINGS.stages[stage];
-                  const backendInfo = BACKENDS[choice.backend];
-                  const missingProvider =
-                    backendInfo.provider && !keyStatus[backendInfo.provider]
-                      ? backendInfo.provider
-                      : null;
-
-                  return (
-                    <tr key={stage} className="bg-[var(--arc-surface)] align-top">
-                      <td className="px-3.5 py-2.5 font-semibold">
-                        <span>{STAGE_LABEL[stage].name}</span>
-                      </td>
-                      <td className="px-3.5 py-2.5 opacity-75">{STAGE_LABEL[stage].desc}</td>
-                      <td className="px-3.5 py-2.5 font-mono text-[11px] opacity-70">
-                        {def.backend} · {def.effort}
-                      </td>
-                      <td className="px-3.5 py-2.5">
-                        <select
-                          aria-label={`${STAGE_LABEL[stage].name}后端`}
-                          value={choice.backend}
-                          onChange={(e) =>
-                            updateStageBackend(stage, e.target.value as BackendName)
-                          }
-                          className="rounded-lg border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-2.5 py-1 text-xs font-medium"
-                        >
-                          <optgroup label="套餐">
-                            {PLAN_BACKENDS.map(([id, info]) => (
-                              <option key={id} value={id}>
-                                {info.label}
-                              </option>
-                            ))}
-                          </optgroup>
-                          <optgroup label="API（按量付费）">
-                            {API_BACKENDS.map(([id, info]) => {
-                              const needsKey = info.provider !== null && !keyStatus[info.provider];
-                              const disabled = needsKey && choice.backend !== id;
-                              return (
-                                <option key={id} value={id} disabled={disabled}>
-                                  {info.label}
-                                  {needsKey ? "（请先填 Key）" : ""}
-                                </option>
-                              );
-                            })}
-                          </optgroup>
-                        </select>
-                        {missingProvider && (
-                          <p className="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                            还没有填写 {API_PROVIDER_LABEL[missingProvider]} 的 API key
-                          </p>
-                        )}
-                        {backendInfo.note && (
-                          <p className="mt-1 max-w-xs text-[11px] leading-relaxed opacity-75">
-                            {backendInfo.note}
-                          </p>
-                        )}
-                      </td>
-                      <td className="px-3.5 py-2.5">
-                        <select
-                          aria-label={`${STAGE_LABEL[stage].name}思考档位`}
-                          value={choice.effort}
-                          onChange={(e) =>
-                            updateStageEffort(stage, e.target.value as Effort)
-                          }
-                          className="rounded-lg border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-2.5 py-1 font-mono text-xs"
-                        >
-                          {backendInfo.efforts.map((eff) => (
-                            <option key={eff} value={eff}>
-                              {eff}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {STAGES.map((stage) => choiceRow(stage, STAGE_LABEL[stage].name, STAGE_LABEL[stage].desc, stages[stage], DEFAULT_SETTINGS.stages[stage], (b) => updateStageBackend(stage, b), (e) => updateStageEffort(stage, e)))}
+                {choiceRow("market", "市场分析", "市场雷达读资料、给方向和建议卡片", market, DEFAULT_SETTINGS.market, (b) => setMarket((m) => ({ backend: b, effort: effortFor(b, m.effort) })), (e) => setMarket((m) => ({ ...m, effort: e })))}
               </tbody>
             </table>
           </div>

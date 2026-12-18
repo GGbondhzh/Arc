@@ -89,7 +89,7 @@ describe("upgrading an existing database", () => {
     old.exec(`INSERT INTO settings (id,value) VALUES (1,'${JSON.stringify({ ...DEFAULT_SETTINGS, stages: Object.fromEntries(Object.entries(DEFAULT_SETTINGS.stages).filter(([k]) => k !== "outline")) })}')`);
     old.close();
     const db = openWriter(path);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 7 });
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 8 });
     expect(db.prepare("SELECT count(*) n FROM job_steps WHERE job_id='j1'").get()).toEqual({ n: 1 });
     db.exec(`INSERT INTO jobs (id,book_id,kind,chapter,spec,status) VALUES ('j2','b','volume',NULL,'{}','cancelled')`);
     expect(() => db.exec("DELETE FROM jobs WHERE id='j2'")).toThrow(/ARC_APPEND_ONLY/);

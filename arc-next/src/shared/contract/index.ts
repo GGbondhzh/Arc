@@ -9,6 +9,7 @@ import { factsMethods } from "./facts.ts";
 import { jobsMethods } from "./jobs.ts";
 import { judgeMethods } from "./judge.ts";
 import { keysMethods } from "./keys.ts";
+import { marketMethods } from "./market.ts";
 import { preferencesMethods } from "./preferences.ts";
 import { proposalsMethods } from "./proposals.ts";
 import { referencesMethods } from "./references.ts";
@@ -31,6 +32,7 @@ export const requests = {
   ...evalsMethods,
   ...tuningMethods,
   ...judgeMethods,
+  ...marketMethods,
 } as const satisfies MethodGroup<string>;
 
 export type Requests = typeof requests;
@@ -84,6 +86,7 @@ export { Entity, Kinds } from "./facts.ts";
 export { Job } from "./jobs.ts";
 export { JudgeIssue, JudgeSample } from "./judge.ts";
 export { KeyStatus, KeyTestErrorKind, KeyTestResult } from "./keys.ts";
+export { MarketChart, MarketCheck, MarketEntry, MarketFindings, MarketOrigin, MarketReport, MarketReportSummary, MarketScope, MarketSource, MarketSourceDetail, MarketTier } from "./market.ts";
 export { Preference } from "./preferences.ts";
 export { ProposalSummary } from "./proposals.ts";
 export { Reference } from "./references.ts";

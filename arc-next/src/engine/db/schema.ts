@@ -1,5 +1,5 @@
 import { DEFAULT_TUNING } from "../../shared/domain.ts";
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 const NOW = "(strftime('%Y-%m-%dT%H:%M:%fZ','now'))";
 
 export const SCHEMA = `
@@ -247,4 +247,34 @@ DROP TABLE jobs;
 ALTER TABLE jobs_v7 RENAME TO jobs;
 CREATE UNIQUE INDEX one_unfinished_job_per_book ON jobs (book_id) WHERE status IN ('running','interrupted','failed');
 CREATE TRIGGER jobs_no_delete BEFORE DELETE ON jobs BEGIN SELECT RAISE(ABORT, 'ARC_APPEND_ONLY'); END;
+`;
+
+const MARKET_TABLES = ["market_sources", "market_hidden", "market_reports", "market_links"];
+export const SCHEMA_V8 = `
+CREATE TABLE market_sources (
+  id TEXT PRIMARY KEY, tier TEXT NOT NULL CHECK (tier IN ('user_pasted','user_url','observed')),
+  origin TEXT NOT NULL CHECK (origin IN ('first_party','third_party','report')), platform TEXT, chart TEXT,
+  title TEXT NOT NULL CHECK (length(trim(title)) > 0), url TEXT, window_end TEXT,
+  text TEXT NOT NULL, entries TEXT NOT NULL CHECK (json_valid(entries)), notes TEXT NOT NULL CHECK (json_valid(notes)),
+  content_hash TEXT NOT NULL CHECK (length(content_hash) = 64), fetched_at TEXT NOT NULL DEFAULT ${NOW},
+  CHECK ((tier = 'observed') = (chart IS NOT NULL)), CHECK (tier = 'user_pasted' OR url IS NOT NULL)
+) STRICT;
+CREATE INDEX market_sources_by_chart ON market_sources (chart, fetched_at);
+CREATE TABLE market_hidden (source_id TEXT PRIMARY KEY REFERENCES market_sources(id), at TEXT NOT NULL DEFAULT ${NOW}) STRICT;
+CREATE TABLE market_reports (
+  seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, scope TEXT NOT NULL CHECK (scope IN ('topic','book')), book_id TEXT REFERENCES books(id),
+  brief TEXT NOT NULL, sources TEXT NOT NULL CHECK (json_valid(sources)), findings TEXT NOT NULL CHECK (json_valid(findings)),
+  checks TEXT NOT NULL CHECK (json_valid(checks)), backend TEXT NOT NULL, tokens INTEGER NOT NULL CHECK (tokens >= 0),
+  cost_micro INTEGER NOT NULL CHECK (cost_micro >= 0), content_hash TEXT NOT NULL CHECK (length(content_hash) = 64),
+  created_at TEXT NOT NULL DEFAULT ${NOW}, CHECK ((scope = 'book') = (book_id IS NOT NULL))
+) STRICT;
+CREATE TABLE market_links (
+  proposal_id TEXT PRIMARY KEY REFERENCES proposals(id), report_id TEXT NOT NULL REFERENCES market_reports(id),
+  report_hash TEXT NOT NULL, book_id TEXT NOT NULL REFERENCES books(id), created_at TEXT NOT NULL DEFAULT ${NOW}
+) STRICT;
+CREATE TRIGGER market_link_matches_report BEFORE INSERT ON market_links BEGIN
+  SELECT RAISE(ABORT, 'ARC_HASH_MISMATCH') WHERE (SELECT content_hash FROM market_reports WHERE id = NEW.report_id) IS NOT NEW.report_hash;
+  SELECT RAISE(ABORT, 'ARC_WRONG_BOOK') WHERE (SELECT book_id FROM proposals WHERE id = NEW.proposal_id) IS NOT NEW.book_id;
+END;
+${MARKET_TABLES.flatMap((t) => ["UPDATE", "DELETE"].map((op) => `CREATE TRIGGER ${t}_no_${op.toLowerCase()} BEFORE ${op} ON ${t} BEGIN SELECT RAISE(ABORT, 'ARC_APPEND_ONLY'); END;`)).join("\n")}
 `;

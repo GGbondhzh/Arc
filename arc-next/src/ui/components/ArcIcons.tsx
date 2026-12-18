@@ -139,3 +139,14 @@ export function TraceIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function RadarIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <circle cx="10" cy="10" r="7" />
+      <circle cx="10" cy="10" r="3.5" strokeOpacity="0.6" />
+      <path d="M10 10 15 5" strokeLinecap="round" />
+      <circle cx="13.2" cy="12.6" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}

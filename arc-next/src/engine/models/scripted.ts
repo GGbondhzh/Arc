@@ -50,6 +50,23 @@ const EXTRACT = (n: number): Extraction => {
   return { ops, uses: n === 1 ? [{ characterId: "linjin", itemId: "chart", quote: k.map }] : [], reveals: n === 3 ? [{ characterId: "suwan", secretId: "sunk_ship", quote: k.secret }] : [], summary: { events: `第 ${n} 天，林烬继续追查海图。`, changes: n === 2 ? "海图到了苏晚手里。" : "" } };
 };
 
+const MARKET = (prompt: string) => {
+  const sources = [...prompt.matchAll(/【资料 (S\d+)】[^\n]*\n([^\n]+)/g)].map((m) => ({ key: m[1]!, quote: m[2]!.trim().slice(0, 30) }));
+  const evidence = sources.map((x, i) => ({ id: `E${i + 1}`, source: x.key, quote: x.quote, window: null }));
+  const interpretations = evidence.length ? [{ id: "I1", cites: evidence.map((e) => e.id).slice(0, 2), claim: "这类题材的读者在意开篇就给出的明确承诺", confidence: "low", alternative: "也可能只是近期推荐位带来的短期热度" }] : [];
+  const cites = interpretations.length ? ["I1"] : [];
+  return {
+    evidence, interpretations,
+    recommendations: [
+      { id: "R1", cites, direction: "小人物卷入旧案，每卷揭开一层真相", mechanism: "信息差：读者比主角早一步知道危险", counterSignal: "读者评论集中抱怨节奏慢", saturationRisk: "旧案题材常见，要靠独特的规则设定区分", avoid: ["照搬别人的开篇场景"] },
+      { id: "R2", cites, direction: "以一门手艺为线索的群像悬疑", mechanism: "手艺细节带来的真实感和破案爽点", counterSignal: "手艺描写被跳读", saturationRisk: "容易写成说明文", avoid: ["堆砌专业术语"] },
+    ],
+    gaps: ["看不到落榜作品的数量，无法判断这个方向的成功率"],
+    questions: ["你更想写单主角还是群像？"],
+    cards: { positioning: "面向喜欢解谜的读者，承诺每卷揭开一层真相", tropes: "可用：小人物逆袭、旧案重查；避开：天降系统", structure: "每卷三段：起案、追查、反转；每三章至少一个钩子", style: "短句为主，冷静克制，用对话推进线索" },
+  };
+};
+
 export function scriptedAnswer(r: ModelRequest): { text: string; structured?: unknown } {
   const n = Number(/【本章】第 (\d+) 章/.exec(r.prompt)?.[1] ?? 0), target = Number(/目标 (\d+) 字/.exec(r.prompt)?.[1] ?? 1000);
   const json = (structured: unknown) => ({ text: JSON.stringify(structured), structured });
@@ -74,6 +91,7 @@ export function scriptedAnswer(r: ModelRequest): { text: string; structured?: un
     case "review.style": return json({ checks: [{ fact: null, verdict: "problem", severity: "note", note: "开头两章句式相同", quote: "林烬推开了渡口的门" }, { fact: null, verdict: "problem", severity: "should_fix", note: "引文不存在，应作废", quote: "这句话不在正文里面" }] });
     case "review.hook": case "review.timeline": return json({ checks: [] });
     case "extract": return json(EXTRACT(n));
+    case "market": return json(MARKET(r.prompt));
     default: throw new ModelError("FAILED", `脚本模型没有准备 ${r.purpose} 的回答`);
   }
 }
