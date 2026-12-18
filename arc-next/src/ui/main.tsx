@@ -149,7 +149,6 @@ function App() {
 
   const [preferences, setPreferences] = useState<PreferenceItem[]>([]);
 
-  // R4: Eval, Tuning (RSI), and Judge Calibration state
   const [evalCases, setEvalCases] = useState<EvalCasesResponse | null>(null);
   const [evalRuns, setEvalRuns] = useState<EvalRun[]>([]);
   const [selectedEvalRunId, setSelectedEvalRunId] = useState<number | null>(null);
@@ -417,7 +416,6 @@ function App() {
     [loadBooks, loadFacts, loadReferences, loadJobs, loadProposalsAndCommits, loadChapters],
   );
 
-  // Initial load
   useEffect(() => {
     void loadEngineStatus();
     void loadSettings();
@@ -428,12 +426,10 @@ function App() {
     void loadEvalAndTuning();
   }, [loadEngineStatus, loadSettings, loadKeyStatus, loadBooks, loadPreferences, loadEvalCases, loadEvalAndTuning]);
 
-  // Load selected eval run detail
   useEffect(() => {
     void loadEvalDetail(selectedEvalRunId);
   }, [selectedEvalRunId, loadEvalDetail]);
 
-  // Reload per-book views when active book changes
   useEffect(() => {
     setRevisionPinned(false);
     if (!activeBookId) {
@@ -459,17 +455,14 @@ function App() {
     void loadChapters(activeBookId);
   }, [activeBookId, loadFacts, loadReferences, loadJobs, loadProposalsAndCommits, loadChapters]);
 
-  // Load selected job detail
   useEffect(() => {
     void loadJobDetail(selectedJobId);
   }, [selectedJobId, loadJobDetail]);
 
-  // Load selected proposal detail
   useEffect(() => {
     void loadProposalDetail(selectedProposalId);
   }, [selectedProposalId, loadProposalDetail]);
 
-  // Load selected chapter detail
   useEffect(() => {
     if (!activeBookId || selectedChapterNum === null) {
       setSelectedChapterDetail(null);
@@ -478,7 +471,6 @@ function App() {
     void loadChapterDetail(activeBookId, selectedChapterNum);
   }, [activeBookId, selectedChapterNum, loadChapterDetail]);
 
-  // Subscribe to ALL 9 real engine onChange topics
   useEffect(() => {
     if (!bridge?.onChange) return;
     return bridge.onChange((event) => {
@@ -953,7 +945,6 @@ function App() {
     return true;
   }
 
-  // R4: Eval / RSI / Replay / Judge handlers
   async function handleStartEval(groups: EvalGroup[], rounds: number, choice: StageChoice) {
     const run = await callEngine("evals.run", { groups, rounds, choice });
     if (run) {
@@ -1138,7 +1129,6 @@ function App() {
         </div>
       </div>
 
-      {/* Book Switcher & Quick Create */}
       <div className="space-y-2 rounded-2xl border border-[var(--arc-border)] bg-[var(--arc-surface)]/75 p-2.5">
         {books.length > 0 && (
           <label className="block">
@@ -1346,7 +1336,6 @@ function App() {
             </div>
           </header>
 
-          {/* Scripted mode notice */}
           {engineStatus?.scripted && (
             <div
               role="status"
@@ -1356,7 +1345,6 @@ function App() {
             </div>
           )}
 
-          {/* Startup consistency problems banner */}
           {engineStatus && engineStatus.problems.length > 0 && (
             <div
               role="alert"
@@ -1373,7 +1361,6 @@ function App() {
             </div>
           )}
 
-          {/* Feedback / HUMAN_EDITED / STALE Citations Banner */}
           {feedback && (
             <div
               role={feedback.tone === "error" ? "alert" : "status"}
@@ -1413,7 +1400,6 @@ function App() {
                 </button>
               </div>
 
-              {/* Rule 3 (R1): HUMAN_EDITED side-by-side comparison, NO force override */}
               {feedback.tone === "error" && feedback.humanEdited && (
                 <div className="grid grid-cols-1 gap-3 border-t border-rose-500/20 pt-3 md:grid-cols-2">
                   <div className="rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface)] p-3 text-xs leading-6 whitespace-pre-wrap">
@@ -1429,7 +1415,6 @@ function App() {
                 </div>
               )}
 
-              {/* Rule 4 (R2): STALE with details.citations -> let author choose 仍然确认 */}
               {feedback.tone === "error" && feedback.staleCitations && feedback.staleProposal && (
                 <div className="space-y-2.5 border-t border-rose-500/20 pt-3 text-xs">
                   <p className="font-semibold text-rose-700 dark:text-rose-300">
@@ -1463,7 +1448,6 @@ function App() {
                   </div>
                 </div>
               )}
-              {/* R3: CONFLICT with blocking issues -> require written overrideReason */}
               {feedback.tone === "error" && feedback.blockingIssues && feedback.blockingProposal && (
                 <div className="space-y-2.5 border-t border-rose-500/20 pt-3 text-xs">
                   <p className="font-semibold text-rose-700 dark:text-rose-300">

@@ -1,7 +1,3 @@
-// npm run package → release/Arc Next-darwin-arm64/Arc Next.app.
-// Signs with stable local certificate "Arc Next Local Signing" when present (so macOS Keychain
-// ACLs for "Arc Next Safe Storage" stay valid across rebuilds), falling back to ad-hoc ("-").
-// Override with ARC_NEXT_SIGN_IDENTITY="..." (or "-" to force ad-hoc). See docs/SIGNING.md.
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -33,7 +29,6 @@ function resolveSignIdentity() {
     const out = execFileSync("security", ["find-identity", "-p", "codesigning"], { encoding: "utf8" });
     if (out.includes(`"${DEFAULT_SIGN_IDENTITY}"`)) return DEFAULT_SIGN_IDENTITY;
   } catch {
-    // Fall through to ad-hoc if security CLI is unavailable.
   }
   console.warn(
     `[package] 未找到代码签名证书 "${DEFAULT_SIGN_IDENTITY}"，回退到 ad-hoc ("-") 签名；重打包后 macOS 钥匙串会再次弹窗。配置方法见 arc-next/docs/SIGNING.md。`,
@@ -42,7 +37,6 @@ function resolveSignIdentity() {
 }
 
 const root = join(import.meta.dirname, ".."), repo = join(root, "..");
-// The packager is already installed for the old app; no second copy here.
 const { packager } = await import(pathToFileURL(createRequire(join(repo, "apps", "desktop", "package.json")).resolve("@electron/packager")).href);
 const { name, productName, version, license, type, main } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const signIdentity = resolveSignIdentity();
@@ -50,7 +44,6 @@ const stage = mkdtempSync(join(tmpdir(), "arc-next-pack-"));
 try {
   writeFileSync(join(stage, "package.json"), JSON.stringify({ name, productName, version, license, type, main }));
   for (const f of ["out", "LICENSE"]) cpSync(join(root, f), join(stage, f), { recursive: true });
-  // React is bundled into the window; only zod is loaded at run time.
   cpSync(join(root, "node_modules", "zod"), join(stage, "node_modules", "zod"), { recursive: true });
   const icon = join(repo, "docs", "arc", "app-icon", "arc.icns");
   const [out] = await packager({

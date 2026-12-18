@@ -6,7 +6,6 @@ import { isMethod, requests, type ArcFailure, type EngineMessage, type EngineReq
 import { KeyStore } from "./keys.ts";
 
 app.setName("Arc Next");
-// Tests point this at a temp directory; the app never reads the old Arc's data.
 const dataDir = process.env.ARC_NEXT_DATA_DIR ?? join(app.getPath("appData"), "Arc Next");
 app.setPath("userData", join(dataDir, "electron"));
 
@@ -17,13 +16,11 @@ let nextId = 1;
 const pending = new Map<number, (result: Result<unknown>) => void>();
 const failure = (code: ArcFailure["code"], message: string, details?: Record<string, unknown>): Result<never> => ({ ok: false, error: { code, message, ...(details ? { details } : {}) } });
 
-// ARC_NEXT_KEY_FILE lets a trial in its own data directory use the keys the author saved in the app.
 const keys = new KeyStore(process.env.ARC_NEXT_KEY_FILE ?? join(dataDir, "api-keys.json"), {
   available: () => safeStorage.isAsyncEncryptionAvailable(), encrypt: (text) => safeStorage.encryptStringAsync(text),
   decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
 });
 const tellEngine = (message: KeyMessage) => { engine?.postMessage(message); };
-/** Answered here, so that a new key never travels through the engine. */
 async function keyRequest(method: Method, input: unknown): Promise<Result<KeyStatus>> {
   try {
     if (method === "keys.status") return { ok: true, value: keys.status() };
@@ -34,11 +31,10 @@ async function keyRequest(method: Method, input: unknown): Promise<Result<KeySta
   } catch (error) { return failure("KEY_STORE", (error as Error).message); }
 }
 
-/** Opened from Finder an app gets a bare PATH, and claude and agy live outside it. Ask the login shell once. */
 function useShellPath(): void {
   const home = app.getPath("home"), extra = [join(home, ".local", "bin"), join(home, ".claude", "local"), "/opt/homebrew/bin", "/usr/local/bin"];
   let own = "";
-  try { own = /__ARC__(.*)__ARC__/s.exec(execFileSync(process.env.SHELL ?? "/bin/zsh", ["-ilc", 'printf "__ARC__%s__ARC__" "$PATH"'], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }))?.[1] ?? ""; } catch { /* the usual places still work */ }
+  try { own = /__ARC__(.*)__ARC__/s.exec(execFileSync(process.env.SHELL ?? "/bin/zsh", ["-ilc", 'printf "__ARC__%s__ARC__" "$PATH"'], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }))?.[1] ?? ""; } catch { }
   process.env.PATH = [...new Set([...own.split(":"), ...extra, ...(process.env.PATH ?? "").split(":")].filter(Boolean))].join(":");
 }
 
@@ -69,7 +65,6 @@ function startEngine(): Promise<void> {
   });
 }
 
-/** Confirm and undo are single transactions, so after a crash the engine can simply start again. */
 const crashes: number[] = [];
 async function recover() {
   crashes.push(Date.now());
@@ -119,7 +114,6 @@ else {
     child.once("exit", () => { clearTimeout(force); app.quit(); });
     child.postMessage({ shutdown: true });
   });
-  // Not a top-level await: Electron fires "ready" only after this module has finished loading.
   void app.whenReady().then(async () => {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { role: "appMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" },

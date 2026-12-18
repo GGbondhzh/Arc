@@ -1,7 +1,7 @@
 import type { Store } from "../../src/engine/store.ts";
 import { chapter, character, commit, content, item, secret } from "./world.ts";
 
-interface Scenario { prepare(store: Store): void; run(store: Store): unknown; /** Safe to send again after an unknown outcome. */ repeatable: boolean }
+interface Scenario { prepare(store: Store): void; run(store: Store): unknown; repeatable: boolean }
 const book = (s: Store) => s.books()[0]!.id;
 const seed = (s: Store) => {
   const b = s.createBook("烬火宗").id;
@@ -18,7 +18,7 @@ export const scenarios: Record<string, Scenario> = {
     repeatable: true,
     prepare: (s) => {
       const b = seed(s);
-      s.createProposal(b, content([secret("other")]), "model"); // must turn stale in the same transaction
+      s.createProposal(b, content([secret("other")]), "model");
       s.createProposal(b, content([character("linjin", "林烬", 1, ["隐忍"]), secret("s"), item("sword", null, 1)], chapter(2, "第二章正文"), "目标"), "model");
     },
     run: confirmTarget,
@@ -32,7 +32,7 @@ export const scenarios: Record<string, Scenario> = {
   "undo-first": { repeatable: true, prepare: (s) => { seed(s); }, run: (s) => s.undo(book(s), 1) },
   "reject": { repeatable: true, prepare: (s) => { s.createProposal(seed(s), content([secret("s")], null, "目标"), "model"); }, run: (s) => s.reject(newest(s).id, "不合适") },
   "edit-chapter": {
-    repeatable: true, // third removal of the same word, so this also inserts a preference candidate
+    repeatable: true,
     prepare: (s) => {
       const b = seed(s);
       for (const n of [1, 2, 3]) {

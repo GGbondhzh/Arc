@@ -3,7 +3,6 @@ import type { Body, Change, Kind } from "../../shared/domain.ts";
 export interface EntityRow { kind: Kind; id: string; version: number; body: Body }
 export const keyOf = (e: { kind: string; id: string }) => `${e.kind}/${e.id}`;
 
-/** Resolved and superseded hooks are history; a mistake there is fixed with undo, not by rewriting. */
 const HOOK_NEXT: Record<string, readonly string[]> = {
   open: ["open", "progressing", "deferred", "resolved", "superseded"],
   progressing: ["progressing", "deferred", "resolved", "superseded"],
@@ -11,10 +10,6 @@ const HOOK_NEXT: Record<string, readonly string[]> = {
   resolved: ["resolved"], superseded: ["superseded"],
 };
 
-/**
- * Everything wrong with applying these changes to these facts, in plain language.
- * `versions` includes removed entities, so re-creating one still needs its last version.
- */
 export function problemsWith(current: ReadonlyMap<string, EntityRow>, versions: ReadonlyMap<string, number>, changes: readonly Change[], options: { undo?: boolean } = {}): string[] {
   const problems: string[] = [];
   const after = new Map(current);
@@ -43,7 +38,6 @@ export function problemsWith(current: ReadonlyMap<string, EntityRow>, versions: 
       if (fact.untilChapter !== null && fact.untilChapter < fact.fromChapter) problems.push(`${key}：失效章早于生效章`);
     }
   }
-  // References are checked on the result, so a removal that leaves others dangling is caught too.
   const has = (kind: Kind, id: string) => after.has(`${kind}/${id}`);
   for (const e of after.values()) {
     if (e.kind === "knowledge") {
@@ -58,17 +52,9 @@ export function problemsWith(current: ReadonlyMap<string, EntityRow>, versions: 
   return problems;
 }
 
-/**
- * The one definition of a late hook (plan §4.6): its chapter may still be the due chapter itself;
- * from the next chapter on it is overdue. A hook the author deferred without a new date is not.
- */
 export const isOverdue = (hook: Body<"hook"> | undefined, chapter: number): boolean =>
   hook !== undefined && (hook.status === "open" || hook.status === "progressing") && hook.dueByChapter !== null && hook.dueByChapter < chapter;
 
-/**
- * A character's notes are who they are, then how things stand now. Chapters replace only the second part:
- * in the R3 trial a model rewriting the whole note erased a character's past twice in three chapters.
- */
 const NOW = "\n【近况】";
 export const noteParts = (notes: string): [background: string, now: string] => { const at = notes.indexOf(NOW); return at < 0 ? [notes, ""] : [notes.slice(0, at), notes.slice(at + NOW.length)]; };
 export const withNow = (notes: string, now: string): string => `${noteParts(notes)[0]}${NOW}${now}`;

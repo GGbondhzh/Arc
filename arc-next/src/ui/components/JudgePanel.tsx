@@ -51,12 +51,10 @@ export function JudgePanel({
   const [activeQuote, setActiveQuote] = useState<string | null>(null);
   const markRef = useRef<HTMLElement | null>(null);
 
-  // Run judge controls (default deepseek-flash / low per author rule)
   const [backend, setBackend] = useState<BackendName>("deepseek-flash");
   const [effort, setEffort] = useState<Effort>("low");
   const [running, setRunning] = useState(false);
 
-  // Add sample form
   const [showAdd, setShowAdd] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newWriter, setNewWriter] = useState<JudgeSample["writer"]>("claude");
@@ -134,7 +132,6 @@ export function JudgePanel({
     }
   }
 
-  // Blinding rule: only reveal judge score & issues AFTER author has scored!
   const canRevealJudge = Boolean(activeSample && activeSample.score !== null && activeSample.judged);
   const mustIssues = canRevealJudge
     ? (activeSample!.judged!.issues.filter((i) => i.level === "must"))
@@ -168,7 +165,6 @@ export function JudgePanel({
           </button>
         </div>
 
-        {/* Calibration Status + Run Judge Bar */}
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           {calibration && (
             <div className="arc-surface-subtle space-y-2 p-3.5 text-xs">
@@ -239,7 +235,6 @@ export function JudgePanel({
           </div>
         </div>
 
-        {/* Add Sample Form */}
         {showAdd && (
           <form onSubmit={handleAddSubmit} className="arc-surface-subtle space-y-3 p-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -325,7 +320,6 @@ export function JudgePanel({
         )}
       </div>
 
-      {/* Main Split: Sample List + Reader / Scoring / Judge Issues */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]">
         <div className="arc-surface-card p-3">
           <h3 className="px-2 pb-2 text-xs font-semibold tracking-wide uppercase opacity-60">
@@ -408,7 +402,6 @@ export function JudgePanel({
                 </div>
               </div>
 
-              {/* Article Text with Quote Highlighting */}
               <div className="arc-surface-subtle max-h-96 overflow-y-auto p-4 text-sm leading-8 whitespace-pre-wrap">
                 {loadingText ? (
                   <span className="opacity-65">正在加载正文…</span>
@@ -428,7 +421,6 @@ export function JudgePanel({
                 )}
               </div>
 
-              {/* Blind Gate: NEVER reveal Judge score or issues before author scores */}
               {activeSample.score === null ? (
                 <div className="rounded-2xl border border-amber-500/35 bg-amber-500/8 p-4 text-xs text-amber-900 dark:text-amber-200">
                   请先阅读上方正文并点击 <strong>0 / 1 / 2 分</strong> 给出你的评分；打分后才会显示 Judge 总分与问题清单，避免先入为主。
@@ -439,7 +431,6 @@ export function JudgePanel({
                 </div>
               ) : (
                 <div className="space-y-4 border-t border-[var(--arc-border)] pt-4" aria-label="Judge 评分与问题清单">
-                  {/* Judge Total Score */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold">
@@ -459,7 +450,6 @@ export function JudgePanel({
                     </span>
                   </div>
 
-                  {/* Judge Reasons */}
                   {activeSample.judged.reasons.length > 0 && (
                     <div className="space-y-1.5 text-xs">
                       <p className="font-semibold opacity-75">评分理由</p>
@@ -482,7 +472,6 @@ export function JudgePanel({
                     </div>
                   )}
 
-                  {/* Judge Issue Checklist: must & better */}
                   <div className="space-y-3 text-xs">
                     <h4 className="font-semibold">
                       问题清单（必须改 {mustIssues.length} · 可以更好 {betterIssues.length}）

@@ -5,19 +5,13 @@ import { runProcess, type Runner } from "./process.ts";
 
 export interface ModelRequest {
   purpose: string; system: string; prompt: string;
-  /** When set, the CLI enforces this JSON Schema and returns `structured`. */
   jsonSchema?: object;
   maxOutputTokens: number; timeoutMs?: number; signal?: AbortSignal;
 }
-export interface ModelReply { text: string; structured?: unknown; usage: Usage; durationMs: number; turns: number; model: string; /** What an API call cost, in millionths of a yuan. Absent for plan backends. */ costMicro?: number }
+export interface ModelReply { text: string; structured?: unknown; usage: Usage; durationMs: number; turns: number; model: string; costMicro?: number }
 export type ModelCall = (request: ModelRequest) => Promise<ModelReply>;
-/** estimate is the worst case in tokens, known before sending. estimateMicro is its price and exists only for API backends. */
 export interface Backend { name: string; call: ModelCall; estimate: (request: ModelRequest) => number; estimateMicro?: (request: ModelRequest) => number }
 
-/**
- * Measured on CLI 2.1.348: after hitting the output limit the CLI retries by itself, four
- * turns in total, and bills every turn. Reservations therefore cover four attempts.
- */
 export const CLI_ATTEMPTS = 4;
 export const CLAUDE_FIXED_INPUT = 1500;
 
@@ -33,7 +27,6 @@ const Reply = z.object({
   modelUsage: z.record(z.string(), z.unknown()).default({}),
 });
 
-/** Drop the parent agent session's variables so behaviour matches a CLI the author starts themselves. */
 export function cliEnv(env: NodeJS.ProcessEnv, maxOutputTokens: number): NodeJS.ProcessEnv {
   const kept = Object.entries(env).filter(([k]) => !/^(CLAUDECODE$|CLAUDE_CODE_|CLAUDE_AGENT_SDK|CLAUDE_PID$|CLAUDE_EFFORT$|T3CODE_|ANTHROPIC_)/.test(k));
   return { ...Object.fromEntries(kept), CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens) };
@@ -64,7 +57,7 @@ export function createClaudeCli(options: { ledger: Ledger; model?: string; effor
       throw new ModelError("UNAVAILABLE", `无法启动 claude CLI（${r.errno}）`);
     }
     let reply: z.infer<typeof Reply> | undefined;
-    try { reply = Reply.parse(JSON.parse(r.stdout)); } catch { /* handled below */ }
+    try { reply = Reply.parse(JSON.parse(r.stdout)); } catch { }
 
     if (reply?.usage) {
       const u = reply.usage;

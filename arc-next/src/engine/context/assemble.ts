@@ -14,10 +14,8 @@ export interface Pack {
 }
 export interface ContextRequest {
   bookId: string; chapter: number; budget: number;
-  /** Author's direction and, once it exists, the plan: what this chapter is about. */
   query: string;
   characterIds?: readonly string[];
-  /** Things the plan says it must look up. */
   needs?: readonly string[];
   language?: Language;
   maxPassages?: number;
@@ -29,11 +27,10 @@ const ENGLISH: Record<Section, string> = {
   全书设定: "Book setup", 当前分卷: "Current volume", 人物: "Characters", 秘密与知情范围: "Secrets and who knows them", 未回收的伏笔: "Open hooks", 物品: "Objects", 其他设定: "Other settings",
   已确立的事实: "Established facts", 时间线: "Timeline", 前情提要: "Story so far", 上一章结尾: "How the last chapter ended (original Chinese)", 旧章节片段: "Passages from earlier chapters (original Chinese)", 参考资料: "Reference material",
 };
-interface Chunk { section: Section; label: string; text: string; protected: boolean; citation: Citation; /** For the "recent first" list. */ chapter?: number; /** Only worth its tokens when search finds it. */ searchedOnly?: boolean }
+interface Chunk { section: Section; label: string; text: string; protected: boolean; citation: Citation; chapter?: number; searchedOnly?: boolean }
 const TAIL = 900;
 
 const entityCitation = (e: Entity, label: string): Citation => ({ source: "entity", id: `${e.kind}/${e.id}`, version: e.version, hash: sha256(JSON.stringify(e.body)), label });
-/** Volumes are settings whose keywords hold a chapter range, e.g. "第1-12章". */
 export const volumeRange = (b: Body<"setting">): [number, number] | undefined => {
   const m = b.keywords.map((k) => /^第(\d+)-(\d+)章$/.exec(k)).find(Boolean);
   return m ? [Number(m[1]), Number(m[2])] : undefined;
@@ -46,7 +43,6 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
   const previous = r.chapter > 1 ? q.chapterRow(r.bookId, r.chapter - 1) : undefined;
   const focus = new Set([...(r.characterIds ?? []), ...characters.filter((c) => `${r.query}${previous?.text ?? ""}`.includes(c.body.name)).map((c) => c.id)]);
   const chunks: Chunk[] = [], en = r.language === "en-zh";
-  // Without a translation that kept every name, the Chinese is shown: correct, just not English.
   const terms = en ? glossary(q, r.bookId) : [];
   const tr = (zh: string) => { const t = en ? q.localization(sha256(zh)) : undefined; return t !== undefined && !lostNames(zh, t, terms).length ? t : zh; };
   const add = (section: Section, e: Entity, label: string, text: string, isProtected: boolean, chapter?: number) =>
@@ -58,7 +54,6 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
     add(core ? "全书设定" : range ? "当前分卷" : "其他设定", s, `设定「${s.body.title}」`, `「${s.body.title}」${tr(s.body.body)}`, core || !!range);
   }
   for (const c of characters) {
-    // Someone this chapter does not name is one line. Once the plan brings them in, the draft gets the whole entry.
     const parts = focus.has(c.id) ? noteParts(c.body.notes) : [];
     add("人物", c, `人物「${c.body.name}」${focus.has(c.id) ? "" : "（简况）"}`, `${c.id}「${c.body.name}」${tr(c.body.traits.join("、"))}${parts.map((part, i) => (part ? `${en ? ". " : "。"}${i ? (en ? "Now: " : "近况：") : ""}${tr(part)}` : "")).join("")}`, focus.has(c.id));
   }
@@ -100,7 +95,6 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
     for (const p of passages(ref.text)) chunks.push({ section: "参考资料", label: citation.label, text: `（${ref.title}）${p}`, protected: false, citation, searchedOnly: true });
   }
 
-  // Three ways to find something relevant, then one merged ranking.
   const optional = chunks.filter((c) => !c.protected), query = `${r.query}\n${(r.needs ?? []).join("\n")}`;
   const names = [...nameOf.values(), ...of("item").map((i) => i.body.name), ...of("setting").flatMap((s) => [s.body.title, ...s.body.keywords])].filter((n) => n.length > 1 && query.includes(n));
   const hits = (c: Chunk) => names.filter((n) => c.text.includes(n)).length;
@@ -112,8 +106,6 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
 
   const cost = (c: Chunk) => estimateTokens(c.text) + 4, omitted: string[] = [];
   let chosen = chunks.filter((c) => c.protected), tokens = chosen.reduce((n, c) => n + cost(c), 0);
-  // As a book grows, so does what must be shown. Before giving up, leave out what this chapter does not touch:
-  // secrets nobody present knows, then hooks due long after it, the furthest first. The author sees them listed as omitted.
   const spare = [
     ...of("secret").filter((s) => focus.size > 0 && !query.includes(s.id) && !knowledge.some((k) => k.body.secretId === s.id && focus.has(k.body.characterId))).map((s) => `secret/${s.id}`),
     ...of("hook").filter((h) => !query.includes(h.id) && (h.body.dueByChapter ?? Infinity) > r.chapter + 3).sort((a, b) => (b.body.dueByChapter ?? Infinity) - (a.body.dueByChapter ?? Infinity) || a.id.localeCompare(b.id)).map((h) => `hook/${h.id}`),
@@ -127,12 +119,10 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
     const largest = [...chosen].sort((a, b) => cost(b) - cost(a)).slice(0, 3).map((c) => `${c.label} ${cost(c)}`).join("，");
     throw new ContextError(`必须给模型看的内容约 ${tokens} token，超过上下文上限 ${r.budget}。请精简设定或调高上限。最大的几项：${largest}`);
   }
-  // Facts before passages: a passage is long, and what it establishes is usually recorded as facts already.
   for (const c of [...ranked.filter((c) => !c.searchedOnly), ...ranked.filter((c) => c.searchedOnly)]) {
     if (tokens + cost(c) <= r.budget) { chosen.push(c); tokens += cost(c); } else omitted.push(c.label);
   }
 
-  // Names keep their Chinese characters in both modes, so this check works in both.
   const all = chunks.map((c) => c.text).join("\n");
   const gaps = [...new Set(r.needs ?? [])].filter((n) => !all.includes(n));
   const seen = new Set<string>();

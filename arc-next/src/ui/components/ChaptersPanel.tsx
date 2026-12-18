@@ -76,7 +76,6 @@ export function ChaptersPanel({
         </p>
       </div>
 
-      {/* R2: chapters.affected advisory banner (reminder only, never auto-rewrites) */}
       {affectedChapters.length > 0 && (
         <div
           role="region"

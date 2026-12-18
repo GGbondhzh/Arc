@@ -1,5 +1,3 @@
-// Same layout for both versions, then A/B at random for each chapter. Prints no mapping and no per-version numbers.
-// Usage: node trials/r3-blind.mjs <r3-blind dir>
 import { randomInt } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

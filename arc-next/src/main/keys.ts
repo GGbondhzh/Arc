@@ -3,11 +3,9 @@ import { z } from "zod";
 import type { ApiProvider } from "../shared/domain.ts";
 import type { KeyStatus } from "../shared/ipc.ts";
 
-/** Electron's safeStorage in the app: encrypted with a password that macOS keeps in the login keychain. */
 export interface Vault { available(): Promise<boolean>; encrypt(text: string): Promise<Buffer>; decrypt(data: Buffer): Promise<string> }
 const File = z.object({ deepseek: z.base64().optional(), gemini: z.base64().optional() });
 
-/** Encrypted keys in one small file, next to the database but never in it. Error messages never include what was being saved. */
 export class KeyStore {
   private readonly path: string;
   private readonly vault: Vault;
@@ -16,7 +14,6 @@ export class KeyStore {
   private load(): z.infer<typeof File> {
     let text: string;
     try { text = readFileSync(this.path, "utf8"); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return {}; throw error; }
-    // A damaged file means the keys are gone; the author enters them again.
     try { return File.parse(JSON.parse(text)); } catch { return {}; }
   }
   private save(value: z.infer<typeof File>): void {

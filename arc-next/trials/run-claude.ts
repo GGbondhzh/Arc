@@ -1,4 +1,3 @@
-// node trials/run-claude.ts <schema|text|full|seq|par|repair> <count>     Real calls: spends subscription quota.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { createClaudeCli, type ModelCall } from "../src/engine/models/claude-cli.ts";
@@ -37,7 +36,6 @@ async function task(name: string, body: () => Promise<object>) {
     if (STOP_ALL.has(code as never) || code === "INTERNAL") stop = code;
   }
 }
-/** A host rule the prompt never mentions, so the first answer fails and the repair path runs for real. */
 const withHiddenRule = (base: (v: Extraction) => string[]) => (v: Extraction) => [
   ...base(v), ...(v.summary.events.startsWith("【第4章】") ? [] : ["summary.events 必须以“【第4章】”开头"]),
 ];
@@ -66,7 +64,7 @@ for (let i = 1; i <= count && !stop; i++) {
       try {
         const rows = execFileSync("ps", ["-axo", "ppid=,rss="], { encoding: "utf8" }).trim().split("\n").map((l) => l.trim().split(/\s+/).map(Number));
         peakRssMb = Math.max(peakRssMb, Math.round(rows.filter(([ppid]) => ppid === process.pid).reduce((s, [, rss]) => s + rss!, 0) / 1024));
-      } catch { /* sampling is best effort */ }
+      } catch { }
     }, 500);
     await Promise.all(dimensions.map((d) => review(i, d)));
     clearInterval(sampler);

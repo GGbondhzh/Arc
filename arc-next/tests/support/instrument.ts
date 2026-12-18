@@ -1,6 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
 
-/** Calls `point` just before every write statement; `skip` can swallow a statement (used to prove the tests notice missing transactions). */
 export function instrument(db: DatabaseSync, point: () => void, skip: (sql: string) => boolean = () => false): DatabaseSync {
   const bound = (target: object, key: string | symbol) => { const v = Reflect.get(target, key, target) as unknown; return typeof v === "function" ? v.bind(target) as unknown : v; };
   return new Proxy(db, {

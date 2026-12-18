@@ -100,7 +100,6 @@ export function VerifyIssuesView({
         )}
       </div>
 
-      {/* Four-dimension reviewer status strip (unverified is explicitly NOT a pass) */}
       {reviews.length > 0 && (
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4" aria-label="四路核验器状态">
           {reviews.map((rev) => {

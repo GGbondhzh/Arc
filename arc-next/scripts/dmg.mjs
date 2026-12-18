@@ -1,5 +1,3 @@
-// node scripts/dmg.mjs [bundle.app] [out.dmg]
-// Wraps the signed Arc Next.app into a UDZO .dmg with an /Applications symlink.
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";

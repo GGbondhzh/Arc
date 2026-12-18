@@ -3,7 +3,6 @@ import { join } from "node:path";
 import type { Language, Tuning } from "../../shared/domain.ts";
 import { sha256 } from "../store.ts";
 
-/** Which parts of the vendored InkOS method each step reads. Never all of it: that is cost without benefit. */
 const LONG = "inkos-long-writing", CLEAN = ["inkos-story-deslop/SKILL.md", "inkos-story-deslop/references/semantic-cleanup.md"], FILES = {
   foundation: [`${LONG}/SKILL.md`, `${LONG}/references/foundation-design.md`],
   plan: [`${LONG}/SKILL.md`, `${LONG}/references/reader-contract-and-progression.md`],
@@ -15,7 +14,7 @@ const LONG = "inkos-long-writing", CLEAN = ["inkos-story-deslop/SKILL.md", "inko
 } as const;
 export type PackName = keyof typeof FILES;
 export interface SkillPack { text: string; hash: string }
-export type Skills = Record<Language, Record<PackName, SkillPack>> & { /** Every shipped method file by path, for tunings that assign other ones. */ files: ReadonlyMap<string, string> };
+export type Skills = Record<Language, Record<PackName, SkillPack>> & { files: ReadonlyMap<string, string> };
 
 const BOUNDARY: Record<Language, string> = {
   zh: `# 写作方法参考
@@ -36,7 +35,6 @@ function pack(files: ReadonlyMap<string, string>, list: readonly string[], langu
   const text = [BOUNDARY[language], ...list.map((f) => { const t = files.get(f); if (t === undefined) throw new Error(`没有写作方法文件 ${f}`); return t; }), ...(note ? [`# 本步骤补充要求\n${note}`] : [])].join("\n\n");
   return { text, hash: sha256(text) };
 }
-/** The built-in tuning changes nothing, so prompts and their hashes stay what they were. */
 export function tuneSkills(skills: Skills, { notes, skills: own }: Tuning): Skills {
   const zh = { ...skills.zh };
   if (notes.extract || own.extract) zh.extract = pack(skills.files, own.extract ?? FILES.extract, "zh", notes.extract);

@@ -15,14 +15,11 @@ export function tx<T>(db: DatabaseSync, fn: () => T): T {
   }
 }
 
-/** The only writer. Held by the engine's repository layer, never handed to a model step. */
 export function openWriter(path: string): DatabaseSync {
   mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path, { timeout: 5000, enableForeignKeyConstraints: true });
   try {
-    // recursive_triggers: otherwise INSERT OR REPLACE deletes rows without firing delete triggers.
     db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA recursive_triggers = ON;");
-    // macOS: fsync alone may leave data in the drive cache; fullfsync asks the drive to flush it.
     db.exec("PRAGMA fullfsync = ON; PRAGMA checkpoint_fullfsync = ON;");
     tx(db, () => {
       const { user_version: version } = db.prepare("PRAGMA user_version").get() as { user_version: number };
@@ -41,7 +38,6 @@ export function openWriter(path: string): DatabaseSync {
   }
 }
 
-/** Read-only connection for model steps and verifiers. */
 export function openReader(path: string): DatabaseSync {
   return new DatabaseSync(path, { readOnly: true, timeout: 5000 });
 }

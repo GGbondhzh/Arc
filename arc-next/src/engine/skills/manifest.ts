@@ -3,7 +3,6 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Vendored InkOS Skills: kept byte-for-byte, verified by hash. Arc's own additions belong elsewhere. */
 export const SKILLS_DIR = fileURLToPath(new URL("../../../assets/inkos-skills", import.meta.url));
 
 export function hashSkillFiles(root: string): Record<string, string> {
@@ -21,7 +20,6 @@ export function hashSkillFiles(root: string): Record<string, string> {
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
 }
 
-/** Throws if any vendored file was changed, added or removed. Returns the number of Skills. */
 export function verifySkills(root: string): number {
   const { files } = JSON.parse(readFileSync(join(root, "MANIFEST.json"), "utf8")) as { files: Record<string, string> };
   const actual = hashSkillFiles(root);

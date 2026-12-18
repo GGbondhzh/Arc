@@ -65,7 +65,6 @@ export function JobPipelineStrip({
 
   const activeJob = selectedJobDetail?.job ?? jobs.find((j) => j.id === selectedJobId) ?? null;
 
-  // Rule 3: Never default-check acknowledgeUnknown when switching jobs
   useEffect(() => {
     setAckUnknown(false);
   }, [activeJob?.id, activeJob?.outcomeUnknown]);
@@ -110,7 +109,6 @@ export function JobPipelineStrip({
         </span>
       </div>
 
-      {/* Write Next Chapter Form */}
       <form
         onSubmit={handleStartChapter}
         className="arc-surface-subtle flex flex-wrap items-end gap-2.5 p-3.5"
@@ -179,7 +177,6 @@ export function JobPipelineStrip({
 
       {jobs.length > 0 && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
-          {/* Job List */}
           <ul className="space-y-1.5" aria-label="任务列表">
             {jobs.map((job) => {
               const selected = activeJob?.id === job.id;
@@ -219,7 +216,6 @@ export function JobPipelineStrip({
             })}
           </ul>
 
-          {/* Job Detail */}
           <div className="arc-surface-subtle space-y-4 p-4">
             {loadingJobDetail && !selectedJobDetail ? (
               <p className="text-xs opacity-65">正在加载任务详情…</p>
@@ -302,7 +298,6 @@ export function JobPipelineStrip({
                   </div>
                 </div>
 
-                {/* Rule 3: outcomeUnknown explicit consent */}
                 {activeJob.outcomeUnknown &&
                   (activeJob.status === "interrupted" || activeJob.status === "failed") && (
                     <div
@@ -326,7 +321,6 @@ export function JobPipelineStrip({
 
                 {selectedJobDetail && (
                   <div className="space-y-4">
-                    {/* Steps */}
                     <div>
                       <h4 className="text-[11px] font-semibold tracking-wide uppercase opacity-60">
                         执行步骤（{selectedJobDetail.steps.length}）
@@ -345,7 +339,6 @@ export function JobPipelineStrip({
                       </div>
                     </div>
 
-                    {/* Calls Trace */}
                     {selectedJobDetail.calls.length > 0 && (
                       <div>
                         <h4 className="text-[11px] font-semibold tracking-wide uppercase opacity-60">
@@ -404,7 +397,6 @@ export function JobPipelineStrip({
                       </div>
                     )}
 
-                    {/* Context summary */}
                     {selectedJobDetail.context && (
                       <div className="rounded-xl border border-[var(--arc-border)] bg-[var(--arc-surface)] p-3 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -429,14 +421,12 @@ export function JobPipelineStrip({
                       </div>
                     )}
 
-                    {/* Four-dimension review & issues */}
                     <VerifyIssuesView
                       issues={selectedJobDetail.issues}
                       reviews={selectedJobDetail.reviews}
                       title="四路核验结果"
                     />
 
-                    {/* Draft preview */}
                     {selectedJobDetail.draft && (
                       <details className="rounded-xl border border-[var(--arc-border)] bg-[var(--arc-surface)] p-3 text-xs">
                         <summary className="cursor-pointer font-semibold">

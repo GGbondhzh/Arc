@@ -9,7 +9,6 @@ export type Runner = (request: RunRequest) => Promise<RunResult>;
 
 const MAX_STDOUT = 8 * 1024 * 1024;
 
-/** Run a CLI in an empty temp directory. Timeout, cancel or runaway output kill the whole process group. */
 export const runProcess: Runner = async ({ command, args, input, env, timeoutMs, signal }) => {
   if (signal?.aborted) return { code: null, stdout: "", stderr: "", ended: "spawn-error", errno: "ABORTED" };
   const cwd = await mkdtemp(join(tmpdir(), "arc-next-cli-"));
@@ -22,7 +21,7 @@ export const runProcess: Runner = async ({ command, args, input, env, timeoutMs,
       const kill = (reason: RunResult["ended"]) => {
         if (ended !== "exit") return;
         ended = reason;
-        const send = (s: NodeJS.Signals) => { try { process.kill(-child.pid!, s); } catch { /* already gone */ } };
+        const send = (s: NodeJS.Signals) => { try { process.kill(-child.pid!, s); } catch { } };
         send("SIGTERM");
         hard = setTimeout(() => send("SIGKILL"), 2000);
       };
@@ -32,7 +31,7 @@ export const runProcess: Runner = async ({ command, args, input, env, timeoutMs,
       signal?.addEventListener("abort", onAbort, { once: true });
       child.stdout.setEncoding("utf8").on("data", (d: string) => { stdout += d; if (stdout.length > MAX_STDOUT) kill("cancelled"); });
       child.stderr.setEncoding("utf8").on("data", (d: string) => { stderr = (stderr + d).slice(-4000); });
-      child.stdin.on("error", () => { /* the child may exit before reading */ });
+      child.stdin.on("error", () => { });
       child.on("error", (e: NodeJS.ErrnoException) => done({ code: null, stdout, stderr, ended: "spawn-error", errno: e.code ?? "UNKNOWN" }));
       child.on("close", (code) => done({ code, stdout, stderr, ended }));
       child.stdin.end(input);

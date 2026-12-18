@@ -14,7 +14,6 @@ const CHARACTERS = new Set(["linjin", "suwan"]), SECRETS = new Set(["royal_orpha
 
 const quote = z.string().min(4).describe("从正文逐字摘抄的连续原文，不改标点");
 const id = z.string().regex(/^[a-z][a-z0-9_]*$/);
-/** Deliberately as demanding as the planned extract step: a tagged union, ids, and verbatim evidence. */
 export const Extraction = z.strictObject({
   ops: z.array(z.discriminatedUnion("op", [
     z.strictObject({ op: z.literal("character.new"), id, name: z.string().min(1), traits: z.array(z.string()), quote }),
@@ -45,7 +44,6 @@ export function checkExtraction(text: string) {
   };
 }
 export const EXTRACT_SYSTEM = `你从小说章节中抽取事实变更，只记正文明确写出的内容。已有实体用给定 id；新实体自拟英文小写 id。每条都要附正文逐字原文。\n【已知事实】\n${TRUTH}`;
-/** Facts any correct extraction of SCENE must contain. */
 export const sceneRecall = (v: Extraction) => ({
   newCharacter: v.ops.some((o) => o.op === "character.new" && o.name.includes("周彪")),
   swordUse: v.itemUses.some((u) => u.characterId === "linjin" && u.item.includes("短剑")),
@@ -56,7 +54,6 @@ export const Review = z.strictObject({
   summary: z.string(),
 });
 export type Review = z.infer<typeof Review>;
-/** One planted error per dimension, so the parallel trial also shows whether reviewers look at the right thing. */
 export const FLAWED = `${SCENE}\n\n周彪走远后回头冷笑：“前朝皇族的遗孤，也配在青岚宗装模作样！”\n\n林烬从袖中取出那枚玉佩，在掌心摩挲。这是第二日的傍晚，距他入宗不过一天。\n\n他不禁叹了口气，不禁又想起那夜，不禁握紧了拳。`;
 export const DIMENSIONS = {
   persona: { ask: "人设：角色是否说出不知道的秘密、使用没有的物品。", hit: /遗孤|玉佩/ },

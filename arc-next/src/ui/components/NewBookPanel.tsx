@@ -16,13 +16,11 @@ export function NewBookPanel({
   onStartFoundationBook,
   onCreateBookWithFoundation,
 }: NewBookPanelProps) {
-  // Primary R2 flow: books.create -> jobs.start { kind: "foundation" }
   const [title, setTitle] = useState("");
   const [premise, setPremise] = useState("");
   const [chapters, setChapters] = useState("30");
   const [startingAi, setStartingAi] = useState(false);
 
-  // Secondary manual flow: books.create (+ optional manual initial proposal)
   const [showManual, setShowManual] = useState(false);
   const [manualTitle, setManualTitle] = useState("");
   const [charId, setCharId] = useState("protagonist");

@@ -1,14 +1,4 @@
 import { DEFAULT_TUNING } from "../../shared/domain.ts";
-/**
- * Arc Next schema.
- *
- * "No fact without author confirmation" is enforced here, in the database:
- *   proposal confirmed (bound to its content hash) → commit → entity versions / chapter text.
- * Facts, commits and chapter text are append-only; an undo is another confirmed commit.
- * These guards stop bugs and model steps. They do not stop someone editing the file directly.
- *
- * Deleted entity = a version whose body is JSON null. Deleted chapter = a revision with NULL text.
- */
 export const SCHEMA_VERSION = 6;
 const NOW = "(strftime('%Y-%m-%dT%H:%M:%fZ','now'))";
 
@@ -51,7 +41,6 @@ CREATE TABLE chapter_revisions (
   CHECK ((origin = 'author') = (commit_id IS NULL)), CHECK (text IS NOT NULL OR origin = 'undo')
 ) STRICT;
 
--- Cross-book author memory, deliberately unrelated to any book's facts.
 CREATE TABLE preferences (
   id INTEGER PRIMARY KEY, topic TEXT NOT NULL, rule TEXT NOT NULL CHECK (json_valid(rule)),
   status TEXT NOT NULL CHECK (status IN ('candidate','confirmed','rejected','superseded')),
@@ -111,7 +100,6 @@ CREATE TRIGGER chapter_guard BEFORE INSERT ON chapter_revisions BEGIN
   SELECT RAISE(ABORT, 'ARC_NOT_CONFIRMED') WHERE NEW.origin <> 'author' AND
     (SELECT p.status || ':' || p.kind FROM commits c JOIN proposals p ON p.id = c.proposal_id WHERE c.id = NEW.commit_id AND c.book_id = NEW.book_id)
       IS NOT ('confirmed:' || CASE NEW.origin WHEN 'undo' THEN 'undo' ELSE 'change' END);
-  -- Any author edit made after the commit being undone blocks it, even if later commits sit in between.
   SELECT RAISE(ABORT, 'ARC_HUMAN_EDITED') WHERE NEW.origin = 'undo' AND EXISTS (
     SELECT 1 FROM chapter_revisions WHERE book_id = NEW.book_id AND number = NEW.number AND origin = 'author' AND rev > COALESCE(
       (SELECT r.rev FROM commits u JOIN proposals up ON up.id = u.proposal_id JOIN commits t ON t.proposal_id = up.undoes
@@ -147,16 +135,11 @@ CREATE VIEW current_chapters AS
     AND rev = (SELECT MAX(rev) FROM chapter_revisions x WHERE x.book_id = c.book_id AND x.number = c.number);
 `;
 
-/**
- * R2, only new tables, so a v2 database upgrades in place.
- * Jobs hold drafts and model replies. None of this is a fact: facts still need a confirmed proposal.
- */
 export const SCHEMA_V3 = `
 CREATE TABLE jobs (
   seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, book_id TEXT NOT NULL REFERENCES books(id),
   kind TEXT NOT NULL CHECK (kind IN ('foundation','chapter')), chapter INTEGER, spec TEXT NOT NULL CHECK (json_valid(spec)),
   status TEXT NOT NULL CHECK (status IN ('running','interrupted','failed','ready','cancelled')),
-  -- Raised on every start and resume, so a late answer from an earlier run cannot write.
   epoch INTEGER NOT NULL DEFAULT 1, error_code TEXT, error TEXT, proposal_id TEXT REFERENCES proposals(id),
   created_at TEXT NOT NULL DEFAULT ${NOW}, updated_at TEXT NOT NULL DEFAULT ${NOW},
   CHECK ((kind = 'chapter') = (chapter IS NOT NULL)), CHECK ((status = 'ready') = (proposal_id IS NOT NULL))
@@ -174,7 +157,6 @@ CREATE TRIGGER job_step_frozen BEFORE UPDATE ON job_steps
 WHEN OLD.status <> 'running' OR NEW.job_id IS NOT OLD.job_id OR NEW.name IS NOT OLD.name OR NEW.input_hash IS NOT OLD.input_hash
 BEGIN SELECT RAISE(ABORT, 'ARC_STEP_FROZEN'); END;
 
--- One row per call, written before sending. Text stays in this file; errors are redacted.
 CREATE TABLE model_calls (
   id INTEGER PRIMARY KEY, step_id INTEGER NOT NULL REFERENCES job_steps(id), backend TEXT NOT NULL, model TEXT, purpose TEXT NOT NULL,
   request_hash TEXT NOT NULL, skill_hash TEXT NOT NULL, context_hash TEXT NOT NULL,
@@ -187,13 +169,11 @@ CREATE TABLE model_calls (
 CREATE INDEX model_calls_by_step ON model_calls (step_id);
 CREATE TRIGGER model_call_frozen BEFORE UPDATE ON model_calls WHEN OLD.status <> 'sent' BEGIN SELECT RAISE(ABORT, 'ARC_CALL_FROZEN'); END;
 
--- What a model-written proposal was based on.
 CREATE TABLE proposal_evidence (
   proposal_id TEXT PRIMARY KEY REFERENCES proposals(id), job_id TEXT NOT NULL REFERENCES jobs(id),
   citations TEXT NOT NULL CHECK (json_valid(citations)), issues TEXT NOT NULL CHECK (json_valid(issues)), gaps TEXT NOT NULL CHECK (json_valid(gaps))
 ) STRICT;
 
--- Third kind of memory: material to quote. Versioned; removed = NULL text.
 CREATE TABLE reference_versions (
   id TEXT NOT NULL, version INTEGER NOT NULL, book_id TEXT REFERENCES books(id), title TEXT NOT NULL, text TEXT,
   created_at TEXT NOT NULL DEFAULT ${NOW}, PRIMARY KEY (id, version)
@@ -209,23 +189,17 @@ ${["proposal_evidence", "reference_versions"].map((t) =>
   `CREATE TRIGGER ${t}_no_update BEFORE UPDATE ON ${t} BEGIN SELECT RAISE(ABORT, 'ARC_APPEND_ONLY'); END;`).join("\n")}
 `;
 
-/** R3: additive again. localizations is a cache keyed by the Chinese text's hash; losing it only costs a retranslation. */
 export const SCHEMA_V4 = `
 ALTER TABLE model_calls ADD COLUMN effort TEXT;
 ALTER TABLE proposal_evidence ADD COLUMN reviews TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(reviews));
 CREATE TABLE localizations (hash TEXT PRIMARY KEY, text TEXT NOT NULL) STRICT;
 `;
 
-/** API backends. cost_micro is millionths of a yuan; NULL marks a call on a plan, which is counted in tokens instead. */
 export const SCHEMA_V5 = `
 ALTER TABLE model_calls ADD COLUMN thinking INTEGER;
 ALTER TABLE model_calls ADD COLUMN cost_micro INTEGER CHECK (cost_micro >= 0);
 `;
 
-/**
- * R4. Everything here is append-only except a run's status. A tuning's status is read from its events:
- * the latest "activate" is the active version, so switching back is one more event and nothing is lost.
- */
 const R4_TABLES = ["tuning_versions", "tuning_events", "eval_results", "judge_samples", "judge_labels", "judge_scores"];
 export const SCHEMA_V6 = `
 ALTER TABLE model_calls ADD COLUMN tuning INTEGER;

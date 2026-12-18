@@ -12,7 +12,6 @@ import { Store } from "../store.ts";
 import { requests, type Method } from "../../shared/ipc.ts";
 import type { HostCase } from "./cases.ts";
 
-/** Rules that our own code must hold, each on a fresh throwaway database in memory. No model, no cost. */
 const want = (ok: unknown, problem: string) => (ok ? [] : [problem]);
 const thrown = (fn: () => unknown): string => { try { fn(); return ""; } catch (e) { const x = e as { code?: unknown; message: string }; return typeof x.code === "string" && !x.code.startsWith("ERR_") ? x.code : x.message; } };
 function book<T>(fn: (s: Store, id: string, db: ReturnType<typeof openWriter>) => T): T {

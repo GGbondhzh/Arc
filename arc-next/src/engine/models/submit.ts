@@ -13,13 +13,8 @@ export function parseJsonText(text: string): unknown {
   return JSON.parse(body.slice(start, end + 1));
 }
 
-/**
- * Ask for JSON, validate on the host, repair at most once.
- * Only a bad answer is repaired. Rate limits, login problems, timeouts and unknown
- * outcomes propagate immediately: repeating those wastes quota.
- */
 export async function submitJson<T>(call: ModelCall, request: Omit<ModelRequest, "jsonSchema">, options: {
-  schema: z.ZodType<T>; mode: SubmitMode; /** attempt is 1 or 2. Wishes belong to attempt 1 only; what is still wrong on attempt 2 fails the step. */
+  schema: z.ZodType<T>; mode: SubmitMode;
   check?: (value: T, attempt: number) => string[];
 }): Promise<SubmitResult<T>> {
   const jsonSchema = z.toJSONSchema(options.schema, { target: "draft-7" }) as object;

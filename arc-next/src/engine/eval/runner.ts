@@ -27,7 +27,6 @@ const Verdict = z.strictObject({
   reasons: z.array(z.strictObject({ claim: z.string().trim().min(1).max(200), quote: z.string().min(4).max(200).describe("从正文逐字摘抄") })).min(1).max(5),
   issues: z.array(JudgeIssue).max(8).describe("问题清单，重要的在前；没有就留空"),
 });
-/** Same maker, same blind spots: agy answers with Gemini models. */
 const family = (name: string) => (name === "agy" || name.startsWith("gemini") ? "gemini" : name.startsWith("deepseek") ? "deepseek" : name);
 
 export interface EvalOptions {
@@ -36,7 +35,6 @@ export interface EvalOptions {
 }
 interface Spend { tokens: number; costMicro: number }
 
-/** Runs cases, one improvement round, judge calibration, or a replay. One at a time, each within the limits of one chapter. */
 export class EvalRunner {
   private readonly o: EvalOptions;
   private active: { abort: AbortController; done: Promise<void> } | undefined;
@@ -54,7 +52,6 @@ export class EvalRunner {
       : base.casesHash !== CASES_HASH ? "题目已经变了，请先重新跑一次基线" : base.tuning !== active.id ? "基线不是用现在的版本跑的，请先重新跑一次" : base.scripted !== this.o.scripted ? "脚本结果和真实结果不能混用" : "";
     if (problem) throw new ArcError("CONFLICT", problem);
     const before = store.results(baselineRunId);
-    // The earliest step that fails: later steps inherit its mistakes. Holdout failures are not looked at, not even to choose the step.
     const failed = before.filter((r) => !r.passed && r.group !== "holdout"), stage = PIPELINE.find((s) => failed.some((r) => r.stage === s));
     if (!stage) throw new ArcError("CONFLICT", failed.length ? "失败的是程序规则，补丁改不了，需要改代码" : "没有失败项，不需要改进");
     const shown = [...new Map(failed.filter((r) => r.stage === stage).map((r) => [r.caseId, r])).values()].slice(0, 4);
@@ -86,7 +83,6 @@ export class EvalRunner {
     });
   }
 
-  /** Register a confirmed chapter again, from the facts as they were before it. For checking a change to extraction on the author's own book. */
   replay(i: Input<"evals.replay">): EvalRun {
     const { reads } = this.o, { current: row } = reads.chapter(i.bookId, i.chapter), revision = reads.chapterRevision(i.bookId, i.chapter);
     const entities = reads.facts(i.bookId, revision - 1).entities, current = new Map(entities.map((e) => [`${e.kind}/${e.id}`, { kind: e.kind, id: e.id, version: e.version, body: e.body as Body }] as const));
@@ -103,7 +99,6 @@ export class EvalRunner {
     });
   }
 
-  // ── inside ─────────────────────────────────────────────────────────────────
 
   private launch(r: Pick<EvalRun, "kind" | "choice" | "groups" | "rounds">, body: (run: EvalRun & { signal: AbortSignal }) => Promise<unknown>): EvalRun {
     const { store, reads, emit, scripted, hasKey } = this.o, { provider } = BACKENDS[r.choice.backend];
@@ -119,7 +114,6 @@ export class EvalRunner {
     return run;
   }
 
-  /** A few at a time. The first error that concerns every call (key, limits, budget) ends the run; anything else belongs to its case. */
   private async pool<T>(run: EvalRun & { signal: AbortSignal }, items: readonly T[], each: (item: T, call: ModelCall, spend: Spend) => Promise<void>): Promise<void> {
     const queue = [...items], errors: unknown[] = [];
     const worker = async () => {
@@ -133,7 +127,6 @@ export class EvalRunner {
     if (errors.length) throw errors[0];
   }
 
-  /** Worst cases of calls in flight. They count against the limit until their real cost is known. */
   private readonly inFlight = new Map<Promise<unknown>, Spend>();
   private metered(run: EvalRun & { signal: AbortSignal }, spend: Spend): ModelCall {
     return async (request) => {
@@ -150,7 +143,6 @@ export class EvalRunner {
         await Promise.race(this.inFlight.keys());
         if (run.signal.aborted) throw new ModelError("CANCELLED", "已停止");
       }
-      // Plan tokens and API money are separate budgets: the run's token total covers plan calls only.
       const book = (used: number, cost: number) => { spend.tokens += used; spend.costMicro += cost; store.spend(run.id, costMicro === undefined ? used : 0, cost); };
       const sent = backend.call({ ...request, signal: run.signal }).then(
         (reply) => { book(usageTotal(reply.usage), reply.costMicro ?? 0); return reply; },
@@ -215,7 +207,6 @@ export function applyPatch(t: Tuning, p: Patch): Tuning {
     case "recall": return { ...t, maxPassages: p.maxPassages };
   }
 }
-/** The host's own limits on a patch, whatever the model argues. */
 export function patchProblems(p: Patch, stage: "extract" | "review", tuning: Tuning, files: readonly string[], texts: readonly string[]): string[] {
   if (p.target === "recall") return ["召回参数没有题目能验收，这一轮不能改"];
   if (p.stage !== stage) return [`这一轮只能改 ${stage}`];
@@ -226,7 +217,6 @@ export function patchProblems(p: Patch, stage: "extract" | "review", tuning: Tun
     ...(copied ? [`补充要求照抄了题目：“${copied}”`] : []), ...(p.text === tuning.notes[stage] ? ["和现在的补充要求一样"] : []),
   ];
 }
-/** A case counts as passed only if every round passed. Only the patched step can be fixed by it; elsewhere a change is chance. */
 export function judgeGate(runId: number, baselineRunId: number, before: readonly Result[], after: readonly Result[], stage: Result["stage"]): Gate {
   const solid = (rs: readonly Result[]) => new Map(rs.map((r) => [r.caseId, { group: r.group, stage: r.stage, title: r.title, ok: rs.every((x) => x.caseId !== r.caseId || x.passed) }]));
   const a = solid(before), b = solid(after), holdout = (m: typeof a) => [...m.values()].filter((c) => c.group === "holdout" && c.ok).length;
@@ -240,7 +230,6 @@ export function judgeGate(runId: number, baselineRunId: number, before: readonly
   };
 }
 
-/** Fixed answers for the scripted model, so the whole loop can be rehearsed for free. */
 export function scriptedEval(r: { purpose: string; system: string; prompt: string }): { text: string; structured: unknown } | undefined {
   const json = (structured: unknown) => ({ text: JSON.stringify(structured), structured });
   if (r.purpose === "judge") return json({ score: 1, reasons: [{ claim: "脚本理由", quote: r.prompt.split("【正文】\n")[1]!.slice(0, 12) }], issues: [{ level: "must", aspect: "prose", problem: "脚本问题", quote: r.prompt.split("【正文】\n")[1]!.slice(0, 12), suggestion: "脚本建议" }] });

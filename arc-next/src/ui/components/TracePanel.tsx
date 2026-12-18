@@ -40,7 +40,6 @@ export function TracePanel({
 }: TracePanelProps) {
   const activeJob = selectedJobDetail?.job ?? jobs.find((j) => j.id === selectedJobId) ?? null;
 
-  // Group timeline rows so parallel review.* steps render side-by-side
   const timelineBlocks = useMemo(() => {
     if (!selectedJobDetail) return [];
     type StepRow = JobDetail["steps"][number];
@@ -188,7 +187,6 @@ export function TracePanel({
           )}
         </div>
 
-        {/* Top Totals: Plan Tokens vs API RMB strictly separated */}
         {activeJob && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="arc-surface-subtle p-3.5 text-xs">

@@ -15,7 +15,6 @@ const loop = fileURLToPath(new URL("./support/crash-loop.ts", import.meta.url));
 let dir: string;
 beforeAll(() => { dir = mkdtempSync(join(tmpdir(), "arc-next-crash-")); });
 afterAll(() => { rmSync(dir, { recursive: true, force: true }); });
-/** Optional evidence log for the R1 report. */
 const evidence = (row: object) => { if (process.env.ARC_CRASH_LOG) appendFileSync(process.env.ARC_CRASH_LOG, `${JSON.stringify({ node: process.versions.node, ...row })}\n`); };
 
 function open<T>(path: string, body: (store: Store, db: ReturnType<typeof openWriter>) => T): T {
@@ -31,7 +30,7 @@ let copies = 0;
 function freshCopy(base: string): string {
   const home = join(dir, `c${copies++}`);
   mkdirSync(home);
-  copyFileSync(base, join(home, "arc.db")); // base is closed, so its WAL has been folded in
+  copyFileSync(base, join(home, "arc.db"));
   return join(home, "arc.db");
 }
 async function prepare(name: string) {
@@ -57,13 +56,11 @@ describe("SIGKILL before every write statement", () => {
         const state = digest(db);
         expect([before, after], `${name}@${killAt} left a partial state`).toContain(state);
         state === before ? old++ : done++;
-        // The author presses the button again, or (if not repeatable) only when nothing had happened.
         if (scenarios[name]!.repeatable || state === before) scenarios[name]!.run(store);
         expect(digest(db), `${name}@${killAt} after retry`).toBe(after);
         expect(findInconsistencies(db)).toEqual([]);
       });
     }));
-    // Only the last point, after COMMIT, may show the new state.
     expect([old, done]).toEqual([points - 1, 1]);
     evidence({ test: "every-statement", scenario: name, killPoints: points, keptOld: old, completed: done });
   }, 60_000);
@@ -98,7 +95,7 @@ describe("SIGKILL at random moments", () => {
       const lines = await new Promise<string[]>((resolve, reject) => {
         const p = spawn(process.execPath, [loop, path], { stdio: ["ignore", "pipe", "pipe"] });
         let out = "", err = "", armed = false;
-        p.stdout.on("data", (d) => { out += d; if (!armed && out.split("\n").length > 2) /* first commit acknowledged */ { armed = true; setTimeout(() => p.kill("SIGKILL"), 5 + Math.random() * 120); } });
+        p.stdout.on("data", (d) => { out += d; if (!armed && out.split("\n").length > 2) { armed = true; setTimeout(() => p.kill("SIGKILL"), 5 + Math.random() * 120); } });
         p.stderr.on("data", (d) => { err += d; });
         p.on("close", (_, signal) => (signal === "SIGKILL" ? resolve(out.split("\n").slice(1, -1)) : reject(new Error(err))));
       });
@@ -106,13 +103,11 @@ describe("SIGKILL at random moments", () => {
         expect(findInconsistencies(db), `round ${round}`).toEqual([]);
         const head = store.head(store.books()[0]!.id);
         if (lines.length) acknowledged = Number(lines.at(-1));
-        // At most one commit may have finished without the answer getting out.
         expect(head - acknowledged).toBeGreaterThanOrEqual(0);
         expect(head - acknowledged).toBeLessThanOrEqual(1);
         unacknowledged += head - acknowledged;
         acknowledged = head;
       });
-      // Killed between rename and pruning, then again mid-backup: 11 complete files plus .tmp and .tmp-journal.
       expect(readdirSync(join(home, "backups")).length).toBeLessThanOrEqual(13);
     }
     expect(acknowledged).toBeGreaterThanOrEqual(rounds);

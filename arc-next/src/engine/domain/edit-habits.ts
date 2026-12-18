@@ -1,7 +1,3 @@
-/**
- * Words the author keeps removing from drafts, as candidates for "avoid this word".
- * Deliberately plain counting: a suggestion costs nothing until the author confirms it.
- */
 export interface Edit { before: string; after: string; place: string }
 const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
 const words = (text: string) => new Set([...segmenter.segment(text)].filter((s) => s.isWordLike && /^\p{Script=Han}{2,6}$/u.test(s.segment)).map((s) => s.segment));

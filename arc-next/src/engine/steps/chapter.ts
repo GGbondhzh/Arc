@@ -8,28 +8,20 @@ import { localize } from "./localize.ts";
 import { applyEdits, chapterPlan, draftAsk, Edits, paragraphs, planAsk, reviseAsk, type ChapterBrief } from "./prompts.ts";
 import { runReviews } from "./review.ts";
 
-/** Models like to open with a heading; the title is stored separately. */
 export const cleanProse = (text: string) => text.trim().replace(/^```\w*\n|\n```$/g, "").replace(/^#{1,3}\s.*\n+/, "").replace(/^第[\d一二三四五六七八九十百]+章[^\n。！？]{0,40}\n+/, "").trim();
 const merge = (...lists: Citation[][]) => [...new Map(lists.flat().map((c) => [`${c.source}/${c.id}/${c.version}`, c])).values()];
 const MAX_NAMES = 60;
 
-/**
- * plan → draft → cheap text checks (→ one revision) → register changes → rules against the facts
- * (→ one more revision, only for a hard conflict the text can repair) → four reviewers → proposal.
- */
 export async function runChapter(ctx: StepContext, spec: Extract<JobSpec, { kind: "chapter" }>): Promise<void> {
   const { q, job } = ctx, bookId = job.book_id, number = job.chapter!, { targetChars } = spec;
   const language = spec.language ?? "zh", skills = ctx.skills[language], budget = ctx.settings.contextTokens, { maxPassages } = ctx.tuning;
   if (language === "en-zh") await localize(ctx);
   const terms = language === "en-zh" ? glossary(q, bookId) : [];
-  // The whole table while it is short; later, the names this request actually mentions.
   const brief = (skill: string, about: string): ChapterBrief => ({ language, number, targetChars, skill, direction: spec.instruction.trim(),
     names: renderGlossary(terms.length <= MAX_NAMES ? terms : terms.filter((t) => about.includes(t.name) || spec.instruction.includes(t.name)).slice(0, MAX_NAMES)) });
 
-  // plan
   const before = assembleContext(q, { bookId, chapter: number, budget, query: spec.instruction, language, maxPassages });
   const known = q.entityMap(bookId).current;
-  // The plan decides the length: too many scenes cannot be written short, and revision alone will not fix it.
   const maxScenes = Math.min(5, Math.max(2, Math.round(targetChars / 900)));
   const plan = await ctx.submit("plan", 0, {
     ...planAsk(brief(skills.plan.text, before.text), { material: before.text, maxScenes }), skillHash: skills.plan.hash, maxOutputTokens: 5000, schema: chapterPlan(language),
@@ -41,10 +33,8 @@ export async function runChapter(ctx: StepContext, spec: Extract<JobSpec, { kind
     ],
   });
 
-  // context: rebuilt around the plan, and stored so the author can see exactly what the draft was based on
   const planText = JSON.stringify(plan);
   const pack = await ctx.local<Pack & { preferences: string[] }>("context", 0, [before.citations, plan, budget], () => {
-    // Old chapters are Chinese, so an English plan finds them through the hooks' own Chinese descriptions.
     const about = plan.hooks.map((h) => (known.get(`hook/${h.id}`)?.body as Body<"hook"> | undefined)?.description ?? "").join("\n");
     const p = assembleContext(q, { bookId, chapter: number, budget, query: `${spec.instruction}\n${planText}\n${about}`, characterIds: plan.scenes.flatMap((x) => x.characterIds), needs: plan.needs, language, maxPassages });
     const own = q.promptPreferences(600, language);
@@ -55,7 +45,6 @@ export async function runChapter(ctx: StepContext, spec: Extract<JobSpec, { kind
     };
   });
 
-  // draft: stored before anything else is tried, so a later failure never costs a rewrite
   let text = await ctx.write("draft", 0, {
     ...draftAsk(brief(skills.draft.text, pack.text + planText), { material: pack.text, plan: planText, scenes: plan.scenes.length, preferences: pack.preferences, gaps: pack.gaps }),
     skillHash: skills.draft.hash, maxOutputTokens: Math.ceil(targetChars * 2.2) + 3000, clean: cleanProse,
@@ -73,7 +62,6 @@ export async function runChapter(ctx: StepContext, spec: Extract<JobSpec, { kind
         if (wrong.length) return wrong;
         const chars = countChars(applyEdits(from, e));
         if (chars < targetChars * 0.4) return [`改完只剩 ${chars} 字，删得太多`];
-        // The host counts exactly, so the model hears once how far off it is. After that the author sees what is left.
         return attempt === 1 && (chars < low || chars > high) ? [`套用这些修改后全文是 ${chars} 字，需要在 ${low}–${high} 字之间。请重新给出全部修改`] : [];
       },
       finish: (e) => ({ text: applyEdits(from, e) }),
@@ -100,7 +88,7 @@ export async function runChapter(ctx: StepContext, spec: Extract<JobSpec, { kind
   let { changes, issues } = await inspect();
   const repairable = issues.filter((i) => REPAIRABLE.has(i.code));
   if (repairable.length) {
-    round = 2; // once. Whatever is left is the author's call.
+    round = 2;
     await revise(round, repairable);
     ({ changes, issues } = await inspect());
   }

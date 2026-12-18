@@ -7,22 +7,16 @@ import { ModelError, redact, type ModelErrorCode } from "./errors.ts";
 import { estimateTokens, usageTotal, type Usage } from "./ledger.ts";
 import { isPeak, MICRO, priceMicro } from "./pricing.ts";
 
-/**
- * Room for thinking on top of the answer: at both services the output limit covers the two together.
- * It is also what the worst-case price is based on.
- */
 const THINKING: Record<Effort, number> = { low: 12_000, medium: 24_000, high: 48_000, max: 96_000 };
 export const PROVIDER_LABEL: Record<ApiProvider, string> = { deepseek: "DeepSeek", gemini: "Gemini" };
 export const missingKey = (providers: ApiProvider[]) => `还没有填写 ${providers.map((p) => PROVIDER_LABEL[p]).join("、")} 的 API key。请在设置里填写，或把用到它的阶段换成别的后端`;
 
-type Finished = { usage: Usage; model: string; text: string; /** Why there is no usable answer, although the request was billed. */ stopped?: { code: ModelErrorCode; message: string } };
+type Finished = { usage: Usage; model: string; text: string; stopped?: { code: ModelErrorCode; message: string } };
 interface Service {
   timeoutMs: (effort: Effort) => number;
   outputLimit: (request: ModelRequest, effort: Effort) => number;
   send: (model: string, key: string, request: ModelRequest, effort: Effort, maxOutput: number) => { url: string; headers: Record<string, string>; body: object };
-  /** Throws when the body is not what the service documents. */
   read: (body: unknown) => Finished;
-  /** A refused request: it did no work and is not billed. undefined = cannot tell. */
   refused: (status: number, detail: string) => { code: ModelErrorCode; message: string } | undefined;
 }
 
@@ -33,7 +27,6 @@ const DeepSeekReply = z.object({
   usage: z.object({ prompt_tokens: count, completion_tokens: count, prompt_cache_hit_tokens: count.default(0), completion_tokens_details: z.object({ reasoning_tokens: count.default(0) }).nullish() }),
 });
 const deepseek: Service = {
-  // While it works it sends blank lines, so a long answer does not look like a dead connection.
   timeoutMs: (effort) => effort === "low" ? 300_000 : 900_000,
   outputLimit: (r, effort) => r.maxOutputTokens + THINKING[effort],
   send: (model, key, r, effort, maxOutput) => ({
@@ -68,7 +61,6 @@ const GeminiReply = z.object({
   usageMetadata: z.object({ promptTokenCount: count.default(0), cachedContentTokenCount: count.default(0), candidatesTokenCount: count.default(0), thoughtsTokenCount: count.default(0) }),
 });
 const gemini: Service = {
-  // Sends nothing until it is done, and Node gives up on a silent connection after 300 seconds.
   timeoutMs: () => 290_000,
   outputLimit: (r, effort) => Math.min(65_536, r.maxOutputTokens + THINKING[effort]),
   send: (model, key, r, effort, maxOutput) => ({
@@ -97,7 +89,6 @@ const gemini: Service = {
 };
 const SERVICES: Record<ApiProvider, Service> = { deepseek, gemini };
 
-/** The connection was never made, so nothing can have been billed. */
 const NOT_SENT = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "UND_ERR_CONNECT_TIMEOUT"]);
 const errnoOf = (error: unknown): string => {
   for (let e = error as { code?: unknown; cause?: unknown; errors?: unknown[] } | undefined, depth = 0; e && depth < 5; depth++) {
@@ -109,7 +100,6 @@ const errnoOf = (error: unknown): string => {
 
 export interface ApiOptions {
   model: BackendName; effort: Effort; ledger: ApiLedger; cnyPerUsd: number;
-  /** Asked for once per call and not kept. null = the author has not saved one. */
   key: (provider: ApiProvider, signal?: AbortSignal) => Promise<string | null>;
   fetch?: typeof fetch; now?: () => Date;
 }
@@ -118,11 +108,9 @@ export function createApiBackend({ model, effort, ledger, cnyPerUsd, key: getKey
   const { provider } = BACKENDS[model];
   if (!provider) throw new RangeError(`${model} is not an API backend`);
   const service = SERVICES[provider], label = PROVIDER_LABEL[provider], limitMs = (r: ModelRequest) => r.timeoutMs ?? service.timeoutMs(effort);
-  // Neither service is given the schema to enforce: it goes into the instructions, and the host checks the answer as for every backend.
   const prepared = (r: ModelRequest): ModelRequest => r.jsonSchema ? { ...r, system: `${r.system}\n\n只输出一个 JSON 对象，不要解释。必须符合这个 JSON Schema：\n${JSON.stringify(r.jsonSchema)}` } : r;
   const worst = (r: ModelRequest): Usage => ({ input: 100 + estimateTokens(prepared(r).system) + estimateTokens(r.prompt), output: service.outputLimit(r, effort), cacheWrite: 0, cacheRead: 0 });
   const estimate = (r: ModelRequest) => usageTotal(worst(r));
-  // DeepSeek does not say which moment sets the price, so the dearer end counts. Peak hours are longer than any timeout.
   const price = (usage: Usage, from: Date, to: Date) => priceMicro(model, usage, isPeak(from) || isPeak(to), cnyPerUsd);
   const estimateMicro = (r: ModelRequest) => price(worst(r), now(), new Date(now().getTime() + limitMs(r)));
 
@@ -144,7 +132,6 @@ export function createApiBackend({ model, effort, ledger, cnyPerUsd, key: getKey
       const timeout = AbortSignal.timeout(limitMs(request)), { url, headers, body } = service.send(model, secret, prepared(request), effort, service.outputLimit(request, effort));
       let status: number, text: string;
       try {
-        // redirect: the key must not follow a redirect to another host.
         const response = await (options.fetch ?? fetch)(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body), redirect: "error", signal: request.signal ? AbortSignal.any([request.signal, timeout]) : timeout });
         status = response.status;
         text = await response.text();
@@ -171,9 +158,8 @@ export function createApiBackend({ model, effort, ledger, cnyPerUsd, key: getKey
   };
 }
 
-/** Both services answer errors with { error: { message } }; a proxy in between may not. */
 function errorText(body: string): string {
-  try { const { error } = JSON.parse(body) as { error?: { message?: unknown; status?: unknown; details?: unknown } }; if (typeof error?.message === "string") return `${error.message} ${JSON.stringify(error.details ?? "")}`; } catch { /* not JSON */ }
+  try { const { error } = JSON.parse(body) as { error?: { message?: unknown; status?: unknown; details?: unknown } }; if (typeof error?.message === "string") return `${error.message} ${JSON.stringify(error.details ?? "")}`; } catch { }
   return body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
 
@@ -208,12 +194,6 @@ export interface ApiTestOptions {
   timeoutMs?: number;
 }
 
-/**
- * Minimal real connection check using the saved key.
- * - DeepSeek: GET /user/balance (validates key, returns real balance if present, ¥0 cost, recorded honestly in ledger).
- * - Gemini: minimal generateContent on gemini-3.5-flash-lite (validates key & endpoint, records actual usage & cost in ledger).
- * Never exposes the key in any output or error message.
- */
 export async function testApiConnection({
   provider, ledger, cnyPerUsd, key: getKey, fetch: doFetch = fetch, now = () => new Date(), timeoutMs = 15_000,
 }: ApiTestOptions): Promise<KeyTestResult> {

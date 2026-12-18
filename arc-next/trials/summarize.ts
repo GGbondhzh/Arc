@@ -1,4 +1,3 @@
-// node trials/summarize.ts     Recomputes every number used in R0_REPORT from the raw results.
 import { readFileSync } from "node:fs";
 import { estimateTokens } from "../src/engine/models/ledger.ts";
 import { z } from "zod";

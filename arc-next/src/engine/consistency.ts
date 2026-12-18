@@ -2,10 +2,6 @@ import type { DatabaseSync } from "node:sqlite";
 import type { ProposalContent } from "../shared/domain.ts";
 import { sha256 } from "./store.ts";
 
-/**
- * Independent re-check of the whole database, run at startup and by the crash tests.
- * It rebuilds every fact from the confirmed proposals and compares, rather than trusting Store.
- */
 export function findInconsistencies(db: DatabaseSync): string[] {
   const problems: string[] = [];
   const all = <T>(sql: string) => db.prepare(sql).all() as T[];
@@ -28,7 +24,6 @@ export function findInconsistencies(db: DatabaseSync): string[] {
   for (const r of all<{ id: string }>(`SELECT id FROM proposals p WHERE status='awaiting_author'
     AND base_revision <> (SELECT COALESCE(MAX(revision),0) FROM commits WHERE book_id=p.book_id)`)) problems.push(`提案 ${r.id} 已经过期，却仍在等待确认`);
 
-  // Replay: what the confirmed proposals say should exist.
   const facts = new Map<string, string>(), chapters = new Map<string, string>();
   let book = "", revision = 0;
   for (const c of commits) {

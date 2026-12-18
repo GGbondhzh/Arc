@@ -1,5 +1,3 @@
-// node scripts/quota.ts                                   show usage
-// node scripts/quota.ts record <backend> <purpose> <input> <output> [cacheWrite] [cacheRead]
 import { Ledger, TRIAL_CAP } from "../src/engine/models/ledger.ts";
 
 const ledger = new Ledger();

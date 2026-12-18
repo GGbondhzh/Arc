@@ -5,11 +5,6 @@ import type { StepContext } from "../jobs/runner.ts";
 import type { Skills } from "../skills/packs.ts";
 import { quoted } from "./extraction.ts";
 
-/**
- * Layer two of the review: four readers side by side, each with only the facts it needs and no say over the text.
- * Their findings are advice. A finding whose quote is not in the chapter is thrown away, and a reader that
- * fails leaves its dimension "unverified", which is never the same as passed.
- */
 const Report = z.strictObject({
   checks: z.array(z.strictObject({
     fact: z.string().max(120).nullable().describe("所依据资料的编号，如 character/linjin；与具体资料无关时为 null"),
@@ -30,7 +25,6 @@ const ASK: Record<Dimension, string> = {
 
 export interface ReviewInput { chapter: number; text: string; changes: readonly Change[]; current: ReadonlyMap<string, EntityRow>; preferences: string[] }
 
-/** The slice of confirmed facts one reader gets, plus what this chapter is about to record. */
 export function factSlice(dimension: Dimension, { chapter, text, changes, current }: ReviewInput): string[] {
   const rows = [...current.values()], of = <K extends Kind>(kind: K) => rows.filter((e) => e.kind === kind).map((e) => ({ id: e.id, body: e.body as Body<K> }));
   const name = new Map([...of("character").map((c) => [c.id, c.body.name] as const), ...changes.flatMap((c) => (c.kind === "character" && c.body ? [[c.id, c.body.name] as const] : []))]);
@@ -60,7 +54,6 @@ export function factSlice(dimension: Dimension, { chapter, text, changes, curren
   }
 }
 
-/** Also used by the evaluation. */
 export function reviewAsk(skills: Skills, dimension: Dimension, input: ReviewInput) {
   const pack = skills.zh[dimension === "style" ? "reviewStyle" : "review"], facts = factSlice(dimension, input);
   return {
@@ -69,7 +62,6 @@ export function reviewAsk(skills: Skills, dimension: Dimension, input: ReviewInp
     prompt: `【本章】第 ${input.chapter} 章\n【已确认的资料】\n${facts.map((f) => `- ${f}`).join("\n") || "（无）"}${dimension === "style" && input.preferences.length ? `\n\n【作者偏好】\n${input.preferences.map((l) => `- ${l}`).join("\n")}` : ""}\n\n【正文】\n${input.text}\n\n请核验这一章。\n- problem：只报有原文证据的问题，最多 6 条，宁缺毋滥；拿不准就不报。\n- ok：只写你逐条核对过、且本章确实涉及的关键资料，最多 4 条。\n- 每条都必须逐字摘抄正文原文作证据，摘不出来就不要写。\n- 资料里“本章登记”的内容是从这一章读出来的，不算矛盾。`,
   };
 }
-/** Findings without a quote from the chapter do not count. */
 export function keepQuoted({ checks }: z.infer<typeof Report>, text: string, facts: readonly string[]): Outcome {
   const known = new Set(facts.map((f) => /^(?:本章登记 )?([a-z]+\/[\w-]+)/.exec(f)?.[1]));
   const kept = checks.filter((c) => c.quote.trim().length >= 4 && quoted(text, c.quote)).map((c) => ({ ...c, fact: c.fact !== null && known.has(c.fact) ? c.fact : null }));
@@ -85,7 +77,6 @@ async function review(ctx: StepContext, dimension: Dimension, input: ReviewInput
   });
 }
 
-/** Opposite verdicts on the same fact are a conflict for the author, with both sides' evidence. */
 export function mergeReviews(outcomes: ReadonlyArray<readonly [Dimension, Outcome]>): { issues: Issue[]; reviews: Review[] } {
   const label: Record<Dimension, string> = { character: "人设", hook: "伏笔", timeline: "时间线", style: "文风" };
   const all = outcomes.flatMap(([dimension, o]) => o.checks.map((c) => ({ ...c, dimension })));
@@ -100,7 +91,6 @@ export function mergeReviews(outcomes: ReadonlyArray<readonly [Dimension, Outcom
 }
 
 export async function runReviews(ctx: StepContext, input: ReviewInput): Promise<{ issues: Issue[]; reviews: Review[] }> {
-  // Wait for all four even when one must stop the job: the others are already paid for, and what they found is kept.
   const settled = await Promise.allSettled(Dimension.options.map(async (d) => [d, await review(ctx, d, input)] as const));
   const failed = settled.find((r) => r.status === "rejected");
   if (failed) throw failed.reason;

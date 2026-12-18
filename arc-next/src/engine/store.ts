@@ -11,10 +11,6 @@ import { chapterOut, contentOf, preferenceOut, Queries, referenceOut, type Propo
 export const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const topicOf = (r: PreferenceRule) => (r.type === "avoid_word" ? `avoid_word:${r.word}` : r.type === "style" ? `style:${r.topic}` : r.type);
 
-/**
- * Write side. Each public method is exactly one transaction, so a crash at any point leaves
- * either the state before it or the state after it. Callers may repeat confirm and undo safely.
- */
 export class Store extends Queries {
   private readonly beforeCommit: () => void;
   private readonly emit: (event: ChangeEvent) => void;
@@ -33,7 +29,6 @@ export class Store extends Queries {
     return this.books().find((b) => b.id === id)!;
   }
 
-  // ── proposals ──────────────────────────────────────────────────────────────
 
   createProposal(bookId: string, input: ProposalContent, source: "author" | "model", also?: (proposalId: string) => void): Output<"proposals.create"> {
     const content = ProposalContent.parse(input);
@@ -89,10 +84,8 @@ export class Store extends Queries {
     const old = this.proposal(id);
     if (old.status !== "stale") throw new ArcError("NOT_AWAITING", "只有过期的提案需要刷新", { status: old.status });
     const chapter = contentOf(old).chapter?.number ?? 0, { current } = this.entityMap(old.book_id);
-    // The author may have deferred an overdue hook in between; then it no longer blocks.
     const issues = (this.proposalDetail(id).evidence?.issues ?? []).filter((i) => i.code !== "HOOK_OVERDUE" || isOverdue(current.get(i.fact ?? "")?.body as Body<"hook"> | undefined, chapter));
     try {
-      // Same evidence, so sources that changed meanwhile still show up as stale.
       return this.createProposal(old.book_id, contentOf(old), old.source, (id) => {
         this.run("INSERT INTO proposal_evidence (proposal_id,job_id,citations,issues,gaps,reviews) SELECT ?, job_id, citations, ?, gaps, reviews FROM proposal_evidence WHERE proposal_id=?", id, JSON.stringify(issues), old.id);
         this.run("UPDATE jobs SET proposal_id=? WHERE proposal_id=?", id, old.id);
@@ -104,7 +97,6 @@ export class Store extends Queries {
     }
   }
 
-  // ── trusted facts ──────────────────────────────────────────────────────────
 
   confirm(id: string, contentHash: string, { acknowledgeStale = false, overrideReason }: { acknowledgeStale?: boolean | undefined; overrideReason?: string | undefined } = {}): Output<"proposals.confirm"> {
     const ready = this.proposal(id);
@@ -133,7 +125,6 @@ export class Store extends Queries {
 
   private revisionOf(proposalId: string): number { return this.one<{ revision: number }>("SELECT revision FROM commits WHERE proposal_id=?", proposalId)!.revision; }
 
-  /** Runs inside the caller's transaction. Returns the new revision. */
   private apply(p: ProposalRow): number {
     const content = contentOf(p), revision = this.head(p.book_id) + 1;
     this.run("UPDATE proposals SET status='confirmed', confirmed_by='author', confirmed_hash=content_hash, decided_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?", p.id);
@@ -189,7 +180,6 @@ export class Store extends Queries {
     return { number: committed.number, title: previous?.title ?? committed.title, text: previous?.text ?? null, baseRev: current.rev };
   }
 
-  // ── references and settings ────────────────────────────────────────────────
 
   saveReference(input: { id?: string | undefined; bookId: string | null; title: string; text: string }): Output<"references.save"> {
     const id = input.id ?? `r-${randomUUID()}`;
@@ -215,7 +205,6 @@ export class Store extends Queries {
     return this.settings();
   }
 
-  // ── the author's own text and preferences ──────────────────────────────────
 
   editChapter(bookId: string, number: number, baseRev: number, title: string, text: string): Output<"chapters.edit"> {
     const row = tx(this.db, () => {
@@ -242,7 +231,6 @@ export class Store extends Queries {
     for (const { word, places } of removedWords(edits, names)) this.insertCandidate({ type: "avoid_word", word }, "edits", `你在 ${places} 章里都删掉了“${word}”`);
   }
 
-  /** No-op when the topic was ever decided or is already waiting: a rejected suggestion does not come back. */
   private insertCandidate(rule: PreferenceRule, source: "edits" | "model", evidence: string): void {
     const topic = topicOf(rule);
     if (!this.one("SELECT 1 FROM preferences WHERE topic=?", topic)) this.run("INSERT INTO preferences (topic,rule,status,source,evidence) VALUES (?,?,'candidate',?,?)", topic, JSON.stringify(rule), source, evidence);

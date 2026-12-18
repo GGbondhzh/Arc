@@ -15,10 +15,8 @@ const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 export interface Evidence { citations: Citation[]; issues: Issue[]; gaps: string[]; reviews: Review[] }
 export interface CallInfo { backend: string; effort: string; purpose: string; requestHash: string; skillHash: string; contextHash: string; estimate: number; tuning: number;
   limits: { call: number; job: number };
-  /** Set for API backends: the worst-case price replaces the token limits. */
   money?: { estimateMicro: number; jobMicro: number } }
 
-/** Job bookkeeping. Every method is one transaction, so whatever kills the engine, the next start can tell exactly what had finished. */
 export class JobStore extends Queries {
   private readonly store: Store;
   private readonly emit: (event: ChangeEvent) => void;
@@ -26,10 +24,6 @@ export class JobStore extends Queries {
   private run(sql: string, ...args: Arg[]) { return this.db.prepare(sql).run(...args); }
   private changed(jobId: string) { this.emit({ topic: "jobs", bookId: this.jobRow(jobId).book_id }); }
 
-  /**
-   * Once per engine start, before anything runs. Only one engine exists, so a "running" job has no one running it.
-   * A call that was sent and never answered makes the outcome unknown; it keeps its worst-case charge.
-   */
   recover(): number {
     return tx(this.db, () => {
       this.run(`UPDATE job_steps SET ended_at=${NOW}, error='INTERRUPTED: 引擎停止',
@@ -78,9 +72,7 @@ export class JobStore extends Queries {
     this.changed(id);
   }
 
-  // ── steps ──────────────────────────────────────────────────────────────────
 
-  /** Same input, already done: the stored output is the answer. */
   findDone(jobId: string, name: StepName, inputHash: string): unknown {
     const row = this.one<{ output: string }>("SELECT output FROM job_steps WHERE job_id=? AND name=? AND input_hash=? AND status='done' ORDER BY id DESC LIMIT 1", jobId, name, inputHash);
     return row && (JSON.parse(row.output) as unknown);
@@ -103,12 +95,7 @@ export class JobStore extends Queries {
     this.changed(jobId);
   }
 
-  // ── model calls ────────────────────────────────────────────────────────────
 
-  /**
-   * An answer that arrived before the step was cut short is paid for, so use it.
-   * Not after BAD_OUTPUT: there the stored answers are the problem.
-   */
   storedReply(jobId: string, name: StepName, requestHash: string): ModelReply | undefined {
     const row = this.one<{ reply: string }>(`SELECT c.reply FROM model_calls c JOIN job_steps s ON s.id=c.step_id
       WHERE s.job_id=? AND s.name=? AND c.request_hash=? AND c.status='ok' AND s.status IN ('interrupted','outcome_unknown','failed') AND COALESCE(s.error,'') NOT LIKE 'BAD_OUTPUT%' ORDER BY c.id DESC LIMIT 1`, jobId, name, requestHash);
@@ -118,12 +105,10 @@ export class JobStore extends Queries {
   saveLocalizations(pairs: ReadonlyArray<readonly [hash: string, text: string]>): void {
     tx(this.db, () => { for (const [hash, text] of pairs) this.run("INSERT INTO localizations (hash,text) VALUES (?,?) ON CONFLICT (hash) DO NOTHING", hash, text); });
   }
-  /** Would the worst case fit right now, counting calls still in flight? */
   fitsJob(jobId: string, { estimate, limits, money }: Pick<CallInfo, "estimate" | "limits" | "money">): boolean {
     return money ? money.estimateMicro === 0 || this.jobMicro(jobId) + money.estimateMicro <= money.jobMicro : this.jobTokens(jobId) + estimate <= limits.job;
   }
 
-  /** Written before sending. A call whose worst case does not fit is recorded as refused and never sent. */
   openCall(jobId: string, stepId: number, c: CallInfo): number {
     const { id, refusal } = tx(this.db, () => {
       const spent = this.jobTokens(jobId), { money } = c;
@@ -146,7 +131,6 @@ export class JobStore extends Queries {
     tx(this.db, () => this.run("UPDATE model_calls SET status=?, charged=?, cost_micro=?, error=? WHERE id=?", status, charged, costMicro, error.slice(0, 400), id));
   }
 
-  /** Proposal, its evidence and "job ready" appear together or not at all. */
   propose(jobId: string, round: number, content: ProposalContent, evidence: Evidence): string {
     const job = this.jobRow(jobId);
     const { id } = this.store.createProposal(job.book_id, content, "model", (proposalId) => {

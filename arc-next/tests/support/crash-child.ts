@@ -1,5 +1,3 @@
-// Runs one real operation and SIGKILLs itself just before the Nth write statement.
-// argv: <db> <scenario> <killAt> [no-tx]     After the operation, one more kill point stands for "done but not yet answered".
 import { writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { backup } from "../../src/engine/db/backup.ts";
@@ -14,7 +12,6 @@ let writes = 0;
 const point = () => { if (++writes === killAt) process.kill(process.pid, "SIGKILL"); };
 
 const db = openWriter(path);
-// Self-test of the harness: without transactions the same kill points must corrupt the state.
 const instrumented = instrument(db, point, (sql) => mode === "no-tx" && /^(BEGIN|COMMIT|ROLLBACK)/.test(sql));
 scenarios[scenario]!.run(new Store(instrumented, { beforeCommit: () => { backup(instrumented, join(dirname(path), "backups")); } }));
 point();

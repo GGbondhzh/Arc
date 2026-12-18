@@ -60,7 +60,6 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Liquid Glass: strictly for floating navigation/control chrome, never content surfaces */
 .arc-glass-regular {
   background: var(--arc-glass-bg);
   backdrop-filter: blur(22px) saturate(165%);
@@ -84,7 +83,6 @@ body {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
 }
 
-/* Standard opaque high-contrast surface for prose, truth, diffs, and cards */
 .arc-surface-card {
   background: var(--arc-surface);
   border: 1px solid var(--arc-border);

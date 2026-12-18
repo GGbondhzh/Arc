@@ -65,7 +65,7 @@ describe("context", () => {
     expect(roomy.omitted).toEqual([]);
     expect(tight.tokens).toBeLessThanOrEqual(1200);
     expect(tight.omitted.length).toBeGreaterThan(10);
-    expect(tight.text).toMatch(/第7座城/); // the one asked for outranks the rest
+    expect(tight.text).toMatch(/第7座城/);
     expect(tight.text).toMatch(/不得御空飞行/);
     expect(() => pack("", { budget: 100 })).toThrow(/超过上下文上限 100/);
   });

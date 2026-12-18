@@ -24,7 +24,6 @@ export const chapterOut = (c: ChapterRow) => ({ ...chapterInfo(c), text: c.text 
 export const preferenceOut = (p: PreferenceRow): Output<"preferences.list">[number] => ({ id: p.id, rule: JSON.parse(p.rule) as PreferenceRule, status: p.status, source: p.source, evidence: p.evidence, supersedes: p.supersedes, createdAt: p.created_at });
 export const contentOf = (p: ProposalRow) => JSON.parse(p.content) as ProposalContent;
 
-/** Read side. Works on either connection; model steps get one built on the read-only connection. */
 export class Queries {
   protected readonly db: DatabaseSync;
   constructor(db: DatabaseSync) { this.db = db; }
@@ -85,7 +84,6 @@ export class Queries {
   }
   proposalDetail(id: string): Output<"proposals.get"> {
     const p = this.proposal(id), content = contentOf(p);
-    // Compare with the version the proposer saw, so the diff stays true after the commit.
     const before = (kind: string, entity: string, version: number) => {
       const row = this.one<{ body: string }>("SELECT body FROM entity_versions WHERE book_id=? AND kind=? AND entity_id=? AND version=?", p.book_id, kind, entity, version);
       return row ? JSON.parse(row.body) as unknown : null;
@@ -99,7 +97,6 @@ export class Queries {
     };
   }
 
-  // ── what a draft was based on ──────────────────────────────────────────────
 
   private evidence(p: ProposalRow): Output<"proposals.get">["evidence"] {
     const row = this.one<{ job_id: string; citations: string; issues: string; gaps: string; reviews: string }>("SELECT job_id, citations, issues, gaps, reviews FROM proposal_evidence WHERE proposal_id=?", p.id);
@@ -115,7 +112,6 @@ export class Queries {
   }
   blockingIssues(p: ProposalRow): Issue[] { return (this.evidence(p)?.issues ?? []).filter((i) => i.level === "block"); }
   localization(hash: string): string | undefined { return this.one<{ text: string }>("SELECT text FROM localizations WHERE hash=?", hash)?.text; }
-  /** 0 when the source is gone or no longer applies. */
   sourceVersion(bookId: string, c: Pick<Citation, "source" | "id">): number {
     if (c.source === "preference") return this.one("SELECT 1 FROM preferences WHERE id=? AND status='confirmed'", Number(c.id)) ? 1 : 0;
     if (c.source === "reference") return this.one<{ version: number }>("SELECT version FROM current_references WHERE id=?", c.id)?.version ?? 0;
@@ -123,7 +119,6 @@ export class Queries {
     const [kind = "", id = ""] = c.id.split("/");
     return this.one<{ version: number }>("SELECT version FROM current_entities WHERE book_id=? AND kind=? AND entity_id=?", bookId, kind, id)?.version ?? 0;
   }
-  /** Characters, hooks and items move with every chapter; only settings, secrets and references count as a changed premise. */
   affectedChapters(bookId: string): Output<"chapters.affected"> {
     this.requireBook(bookId);
     const rows = this.all<{ number: number; title: string; commit_id: number; citations: string }>(`
@@ -152,30 +147,24 @@ export class Queries {
     const row = this.one<{ value: string }>("SELECT value FROM settings WHERE id=1");
     if (!row) return DEFAULT_SETTINGS;
     const value = JSON.parse(row.value) as Record<string, unknown>;
-    // R2 had one backend for everything: keep the limits the author set, take the new per-stage defaults.
     if (!value.stages) { const { limits, contextTokens } = value; return Settings.parse({ ...DEFAULT_SETTINGS, limits, contextTokens }); }
-    // R3 had no API backends.
     return Settings.parse({ api: DEFAULT_SETTINGS.api, ...value });
   }
 
-  /** The version jobs use now. */
   activeTuning(): { id: number; value: Tuning } {
     const row = this.one<{ id: number; value: string }>("SELECT v.id, v.value FROM tuning_events e JOIN tuning_versions v ON v.id=e.version WHERE e.kind='activate' ORDER BY e.id DESC LIMIT 1")!;
     return { id: row.id, value: Tuning.parse(JSON.parse(row.value)) };
   }
 
-  // ── jobs ───────────────────────────────────────────────────────────────────
 
   protected jobRow(id: string): JobRow {
     const row = this.one<JobRow>("SELECT * FROM jobs WHERE id=?", id);
     if (!row) throw new ArcError("NOT_FOUND", "没有这个任务");
     return row;
   }
-  /** Plan tokens and API money are two budgets; a call counts in exactly one of them. */
   jobTokens(jobId: string): number { return this.one<{ n: number }>("SELECT COALESCE(SUM(c.charged),0) n FROM model_calls c JOIN job_steps s ON s.id=c.step_id WHERE s.job_id=? AND c.cost_micro IS NULL", jobId)!.n; }
   jobMicro(jobId: string): number { return this.one<{ n: number }>("SELECT COALESCE(SUM(c.cost_micro),0) n FROM model_calls c JOIN job_steps s ON s.id=c.step_id WHERE s.job_id=?", jobId)!.n; }
   protected outcomeUnknown(jobId: string): boolean {
-    // Reviewers run side by side, so look at every step that was not run again since, not just the last one.
     return this.one("SELECT 1 FROM job_steps s WHERE job_id=? AND status='outcome_unknown' AND NOT EXISTS (SELECT 1 FROM job_steps t WHERE t.job_id=s.job_id AND t.name=s.name AND t.id>s.id AND t.status<>'outcome_unknown')", jobId) !== undefined;
   }
   protected jobOut(j: JobRow): Output<"jobs.start"> {
@@ -189,7 +178,6 @@ export class Queries {
       createdAt: j.created_at, updatedAt: j.updated_at,
     };
   }
-  /** Before the proposal exists only the rules have spoken. */
   private jobFindings(proposalId: string | null, soFar: Issue[]): { issues: Issue[]; reviews: Review[] } {
     const done = proposalId && this.evidence(this.proposal(proposalId));
     return done ? { issues: done.issues, reviews: done.reviews } : { issues: soFar, reviews: [] };
@@ -217,7 +205,6 @@ export class Queries {
     };
   }
 
-  /** Undo works like a stack: only the newest commit that is neither an undo nor already reverted. */
   undoable(bookId: string): number | undefined {
     return this.one<{ n: number | null }>("SELECT MAX(c.revision) n FROM commits c JOIN proposals p ON p.id=c.proposal_id WHERE c.book_id=? AND p.kind='change' AND p.status='committed'", bookId)?.n ?? undefined;
   }
@@ -229,11 +216,9 @@ export class Queries {
       FROM commits c JOIN proposals p ON p.id=c.proposal_id WHERE c.book_id=? ORDER BY c.revision DESC`, bookId).map((c) => ({ ...c, undoable: c.revision === undoable }));
   }
 
-  /** Latest revision, including a removed chapter (text null). */
   chapterRow(bookId: string, number: number): ChapterRow | undefined {
     return this.one("SELECT * FROM chapter_revisions WHERE book_id=? AND number=? ORDER BY rev DESC LIMIT 1", bookId, number);
   }
-  /** The book revision that confirmed this chapter. */
   chapterRevision(bookId: string, number: number): number {
     const row = this.one<{ revision: number }>("SELECT c.revision FROM chapter_revisions r JOIN commits c ON c.id=r.commit_id WHERE r.book_id=? AND r.number=? AND r.origin='proposal' ORDER BY r.rev DESC LIMIT 1", bookId, number);
     if (!row) throw new ArcError("NOT_FOUND", "没有这一章的确认记录");
@@ -250,7 +235,6 @@ export class Queries {
   }
 
   preferences(): Output<"preferences.list"> { return this.all<PreferenceRow>("SELECT * FROM preferences ORDER BY id DESC").map(preferenceOut); }
-  /** Only confirmed rules reach a prompt, newest first, inside their own budget so they cannot crowd out facts. */
   promptPreferences(budgetChars: number, language: Language = "zh"): { lines: string[]; ids: number[]; omitted: number } {
     const lines: string[] = [], ids: number[] = [];
     let used = 0, omitted = 0;

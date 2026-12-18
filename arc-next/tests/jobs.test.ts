@@ -14,7 +14,6 @@ const open: Array<{ close(): void }> = [];
 const make = (o: EngineOptions = {}) => { const e = engine(join(dir, `${n++}`, "arc.db"), o); open.push(e); return e; };
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "arc-next-jobs-")); });
 afterEach(() => { for (const e of open.splice(0)) e.close(); rmSync(dir, { recursive: true, force: true }); });
-/** Answers normally, except the first time each listed purpose is asked. */
 const failingOnce = (purpose: string, error: () => Error) => { let left = 1; return (r: ModelRequest) => { if (r.purpose === purpose && left-- > 0) throw error(); return scriptedAnswer(r); }; };
 
 describe("from an empty book to three chapters", () => {
@@ -73,7 +72,7 @@ describe("continuing after a failure", () => {
     const done = await f.resume(failed.job.id);
     expect(done.job.status).toBe("ready");
     expect(product(f, done.job.proposalId!)).toEqual(expected);
-    expect(f.sent.length).toBe(5 + 4 + 1); // the failed request, and nothing else twice
+    expect(f.sent.length).toBe(5 + 4 + 1);
     expect(f.sent[before]).toBe(purpose);
   });
 

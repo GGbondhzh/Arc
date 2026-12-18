@@ -1,5 +1,3 @@
-// Gives the old Arc (packages/) the same starting point: the book setup the new version built and confirmed.
-// The old version cannot build a book itself. Usage: node trials/legacy-seed.mjs <foundation.json> <empty root>
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { arc, StateManager } from "../../packages/core/dist/index.js";
@@ -9,7 +7,6 @@ const brief = JSON.parse(await readFile(new URL("./r3-brief.json", import.meta.u
 const changes = JSON.parse(await readFile(from, "utf8")).content.changes;
 const of = (kind) => changes.filter((c) => c.kind === kind);
 const record = (list) => Object.fromEntries(list.map((x) => [x.id, { ...x, version: 1 }]));
-// The old rule looks for these words in a character's mouth, so they must be specific to the secret.
 const WORDS = {
   shifu_xiepiao: ["票是师父写的", "是我写的票"], shifu_tuiju: ["描清了赎期"], dingming: ["顶了他的名字", "顶了名"], jisheng: ["照着孩子的身高剪"],
   dangzhu: ["扣下账房的幼子"], guben_laili: ["侵吞的堤工款"], zhenzhang_mianpao: ["真账缝在棉袍"], furen_shenfen: ["我是孩子的娘"],

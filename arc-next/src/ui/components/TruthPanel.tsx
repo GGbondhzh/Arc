@@ -46,7 +46,6 @@ export function TruthPanel({
   const [history, setHistory] = useState<FactHistoryItem[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
-  // References state
   const [selectedRefId, setSelectedRefId] = useState<string>("");
   const [selectedRefDetail, setSelectedRefDetail] = useState<ReferenceDetail | null>(null);
   const [showRefForm, setShowRefForm] = useState(false);

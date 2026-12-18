@@ -30,13 +30,10 @@ const send = (message: EngineMessage) => process.parentPort.postMessage(message)
 
 const writer = openWriter(join(dataDir, "arc.db"));
 const reader = openReader(join(dataDir, "arc.db"));
-// The script costs nothing and gets its own ledger. Real calls always use the one shared ledger,
-// even with a temporary data directory, so the cap cannot be sidestepped.
 const scripted = process.env.ARC_NEXT_SCRIPTED !== undefined;
 const ledger = new Ledger(scripted ? join(dataDir, "quota-scripted.db") : LEDGER_PATH);
 const apiLedger = new ApiLedger(scripted ? join(dataDir, "api-spend-scripted.db") : API_LEDGER_PATH);
 
-// The engine knows which keys exist. The key itself is fetched for one call and kept nowhere.
 let saved: KeyStatus = { deepseek: false, gemini: false };
 const waiting = new Map<number, { resolve: (key: string | null) => void; reject: (error: Error) => void }>();
 let nextKey = 1;
@@ -53,7 +50,6 @@ const skills = verifySkills(skillsDir);
 const problems = findInconsistencies(writer);
 for (const problem of problems) console.error("[arc-next] 一致性检查：", problem);
 
-/** Prove the guard works in this very runtime: an unconfirmed commit must be refused. Always rolled back. */
 function guardsActive(): boolean {
   writer.exec("BEGIN IMMEDIATE");
   try {
@@ -83,9 +79,7 @@ const backend = ({ backend, effort }: StageChoice, { limits, api }: Settings): B
 const runner = new JobRunner({ jobs, reads, skills: packs, hasKey, backend });
 const rehearsal = new Ledger(":memory:", Number.MAX_SAFE_INTEGER);
 const evalStore = new EvalStore(writer), evalRunner = new EvalRunner({ store: evalStore, reads, skills: packs, scripted, hasKey, emit,
-  // Rehearsals are free and must not eat the scripted ledger that the limit tests use.
   backend: scripted ? () => createScripted({ ledger: rehearsal, answer: (r) => scriptedEval(r) ?? scriptedAnswer(r) }) : backend });
-// Never resumes by itself: continuing costs quota, so the author decides.
 if (!problems.length) { jobs.recover(); evalStore.recover(); }
 const command = createCommands(store, { caller: "author", jobs: { store: jobs, runner }, evals: { store: evalStore, runner: evalRunner, scripted, emit, cases: { casesHash: CASES_HASH, cases: CASES.map(({ id, title, group, stage }) => ({ id, title, group, stage })) } }, status });
 
@@ -93,7 +87,7 @@ process.parentPort.on("message", ({ data }: { data: EngineRequest | KeyMessage |
   if ("keys" in data) { saved = data.keys; return; }
   if ("keyReply" in data) { const w = waiting.get(data.keyReply); if (data.error) w?.reject(new Error(data.error)); else w?.resolve(data.key); return; }
   if ("shutdown" in data) {
-    evalRunner.stop(); runner.shutdown(); // signals the CLI process groups; the next start marks the jobs as interrupted
+    evalRunner.stop(); runner.shutdown();
     reader.close(); writer.close(); ledger.close(); apiLedger.close();
     process.exit(0);
   }
@@ -118,7 +112,6 @@ process.parentPort.on("message", ({ data }: { data: EngineRequest | KeyMessage |
     return;
   }
   try {
-    // A damaged database stays readable, but nothing may build on it.
     if (problems.length && requests[data.method].level !== "read") throw new Error("启动检查发现数据不一致，已停止写入");
     send({ id: data.id, ok: true, value: command(data.method, data.input) });
   } catch (error) { send({ id: data.id, ok: false, error: toFailure(error) }); }

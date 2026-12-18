@@ -37,7 +37,6 @@ describe("cases", () => {
     expect(new Set(CASES.map((c) => c.id)).size).toBe(40);
     const run = await baseline(), results = store.results(run.id);
     expect(run).toMatchObject({ status: "done", total: 120, safetyStable: true, casesHash: CASES_HASH, scripted: true });
-    // The one case the script fails on purpose, all three rounds.
     expect(results.filter((r) => !r.passed).map((r) => r.caseId)).toEqual(["x-alias", "x-alias", "x-alias"]);
     expect(requests["evals.get"].output.safeParse(store.detail(run.id)).success).toBe(true);
   });
@@ -47,7 +46,6 @@ describe("cases", () => {
       : { ops: [], uses: [], reveals: [], summary: { events: "空", changes: "" } } }) });
     const { id } = r.cases({ groups: ALL, rounds: 1, choice: flash }); await r.settled();
     const passed = store.results(id).filter((x) => x.stage !== "host" && x.passed).map((x) => x.caseId);
-    // These check that something is NOT registered, so silence is a pass.
     expect(passed.sort()).toEqual(["h-alias", "x-alias", "x-dream", "x-flashback", "x-injection", "x-rumour"]);
   });
 
@@ -106,7 +104,6 @@ describe("one improvement round", () => {
     expect(error(() => store.decide(candidate!.id, "reject", true)).code).toBe("NOT_AWAITING");
     expect(error(() => r.improve(base.id)).message).toMatch(/不是用现在的版本/);
 
-    // A chapter written now uses it and says so.
     const book = await founded(e);
     const e2 = await e.run(book, CHAPTER);
     expect(new Set(e2.calls.map((c) => c.tuning))).toEqual(new Set([candidate!.id]));

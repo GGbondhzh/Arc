@@ -16,7 +16,6 @@ import { Store } from "../../src/engine/store.ts";
 export const skills = loadSkillPacks(SKILLS_DIR);
 export interface EngineOptions { answer?: (r: ModelRequest) => { text: string; structured?: unknown }; onSend?: (r: ModelRequest) => void; delayMs?: number; cap?: number; wrap?: (db: DatabaseSync) => DatabaseSync }
 
-/** The engine's own wiring, minus the process around it. */
 export function engine(path: string, o: EngineOptions = {}) {
   mkdirSync(dirname(path), { recursive: true });
   const raw = openWriter(path), db = o.wrap?.(raw) ?? raw, reader = openReader(path);
@@ -41,5 +40,4 @@ export async function founded(e: ReturnType<typeof engine>, chapters = 0): Promi
   for (let i = 0; i < chapters; i++) e.accept((await e.run(book, CHAPTER)).job.proposalId!);
   return book;
 }
-/** The proposal a job produced, without ids or times. */
 export const product = (e: ReturnType<typeof engine>, proposalId: string) => { const d = e.store.proposalDetail(proposalId); return { hash: d.contentHash, citations: d.evidence!.citations, issues: d.evidence!.issues, gaps: d.evidence!.gaps, reviews: d.evidence!.reviews }; };

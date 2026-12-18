@@ -22,7 +22,6 @@ beforeEach(() => {
   book = store.createBook("烬火宗").id;
 });
 afterEach(() => {
-  // Every scenario, including the failing ones, must leave a consistent database.
   try { expect(findInconsistencies(db)).toEqual([]); } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 const code = (fn: () => unknown) => { try { fn(); return "ok"; } catch (e) { return (e as { code: string }).code; } };
@@ -45,7 +44,6 @@ describe("trusted facts", () => {
     commit(store, book, content([{ kind: "character", id: "linjin", expectVersion: 2, body: null }]));
     expect([ids(1), ids(2), ids(3), ids(0)]).toEqual([["character/linjin@1"], ["character/linjin@2"], [], []]);
     expect(store.factHistory(book, "character", "linjin").map((v) => v.body === null)).toEqual([true, false, false]);
-    // Re-creating continues the version line.
     expect(code(() => propose([character("linjin", "林烬")]))).toBe("INVALID");
     commit(store, book, content([character("linjin", "林烬", 3)]));
     expect(ids()).toEqual(["character/linjin@4"]);
@@ -182,7 +180,6 @@ describe("author edits and preferences", () => {
     edit(1); edit(2);
     expect(store.preferences()).toEqual([]);
     edit(3);
-    // The character's name was removed just as often, but names are not style.
     expect(store.preferences()).toMatchObject([{ rule: { type: "avoid_word", word: "不禁" }, status: "candidate", source: "edits" }]);
     expect(store.promptPreferences(999).lines).toEqual([]);
     store.decidePreference(store.preferences()[0]!.id, "reject");
@@ -201,7 +198,6 @@ describe("author edits and preferences", () => {
     expect(store.decidePreference(c.id, "confirm").status).toBe("confirmed");
     expect(code(() => store.decidePreference(c.id, "reject"))).toBe("NOT_AWAITING");
     expect(store.promptPreferences(10)).toMatchObject({ lines: ["对白：少用感叹号"], omitted: 1 });
-    // Preferences are author memory: no book's facts changed.
     expect(store.head(book)).toBe(0);
   });
 });

@@ -1,4 +1,3 @@
-// Regenerate only when deliberately re-vendoring from upstream: node scripts/skills-manifest.ts
 import { writeFileSync } from "node:fs";
 import { hashSkillFiles, SKILLS_DIR } from "../src/engine/skills/manifest.ts";
 

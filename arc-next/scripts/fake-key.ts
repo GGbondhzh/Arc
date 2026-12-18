@@ -1,6 +1,3 @@
-// npm run build && node scripts/fake-key.ts [deepseek|gemini]
-// The real service with an invented key: proves the saved key is decrypted, sent, refused and reported, and that nothing is charged.
-// Never uses a real key: the data directory is temporary and the keychain is a mock.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

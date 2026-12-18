@@ -5,10 +5,6 @@ import type { Backend, ModelRequest } from "./claude-cli.ts";
 import { ModelError } from "./errors.ts";
 import { estimateTokens, type Ledger, type Usage } from "./ledger.ts";
 
-/**
- * A fixed stand-in for a model: same prompt, same answer, no quota. For tests and UI work only;
- * the app shows that it is on. It proves the plumbing, never the quality of the writing.
- */
 const FRAME = (chapters: number): Frame => ({
   premise: "渡口少年林烬拾到一张旧海图，必须在潮期结束前找到沉船，否则渡口将被收走。",
   conflict: "林烬要保住渡口，商会要抹掉沉船的证据；而沉船正是商会当年亲手凿沉的。",
@@ -61,7 +57,6 @@ export function scriptedAnswer(r: ModelRequest): { text: string; structured?: un
     case "foundation.frame": return json(FRAME(Number(/全书约 (\d+) 章/.exec(r.prompt)?.[1] ?? 10)));
     case "foundation.cast": return json(CAST);
     case "plan": return json(PLAN(n));
-    // Chapter 2 comes out too short on purpose, so the revision path runs too.
     case "draft": return { text: prose(n, n === 2 ? target * 0.5 : target) };
     case "revise": {
       const old = paragraphs(r.prompt.split(/【正文】每段前是段号和字数|\[Text\] Each paragraph/)[1] ?? "").filter((l) => /^\[\d+\|/.test(l)).length, next = paragraphs(prose(n, target));

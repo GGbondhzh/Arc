@@ -1,4 +1,3 @@
-// Real app check: npm run build && npm run smoke [path/to/Arc Next.app/Contents/MacOS/Arc Next]
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -33,7 +32,6 @@ const enginePid = (pids: number[]) => {
 };
 const secret = (id: string): Change => ({ kind: "secret", id, expectVersion: 0, body: { description: id } });
 
-/** Through the real window, preload, main process and engine. The engine is SIGKILLed while a confirmation is in flight. */
 async function closedLoop(page: Page, appPid: number) {
   const book = (await must(page, "books.create", { title: "冒烟" })).id;
   const propose = async (n: number) => {
@@ -49,7 +47,7 @@ async function closedLoop(page: Page, appPid: number) {
   assert.deepEqual(await must(page, "proposals.confirm", first), { revision: 1, repeated: false });
 
   const kills: { delayMs: number; answer: string; savedAfterRecovery: boolean }[] = [];
-  for (const [i, delayMs] of [0, 4, 12].entries()) { // the app itself gives up after three crashes a minute
+  for (const [i, delayMs] of [0, 4, 12].entries()) {
     const n = i + 2, proposal = await propose(n), pid = enginePid(descendants(appPid));
     const answer = ask(page, "proposals.confirm", proposal);
     await new Promise((r) => setTimeout(r, delayMs));
@@ -68,7 +66,6 @@ async function closedLoop(page: Page, appPid: number) {
   }
   return kills;
 }
-/** Scripted model: foundation and three chapters inside the app, with the engine SIGKILLed in the middle of chapter 2. */
 async function writeBook(page: Page, appPid: number) {
   const book = (await must(page, "books.create", { title: "脚本试写" })).id;
   const settled = async (jobId: string) => { for (let t = 0; t < 300; t++) { const r = await ask(page, "jobs.get", { jobId }); if (r.ok && r.value.job.status !== "running") return r.value; await new Promise((r) => setTimeout(r, 50)); } throw new Error("job did not settle"); };
@@ -101,7 +98,6 @@ async function writeBook(page: Page, appPid: number) {
   assert.equal((await must(page, "chapters.list", { bookId: book })).length, 3);
   return recovered;
 }
-/** Keys through the real window and encryption. --use-mock-keychain keeps the author's keychain out of it. */
 const FAKE_KEY = "fake-key-for-smoke-0123456789";
 const stored = () => readFileSync(join(dataDir, "api-keys.json"), "utf8");
 async function apiKeys(page: Page) {
@@ -118,7 +114,6 @@ async function apiKeys(page: Page) {
   await must(page, "settings.set", settings);
   return { refusedWithoutKey: refused.error.message };
 }
-/** Evaluation, one improvement round and a rollback, all with scripted answers. */
 async function evaluate(page: Page) {
   const choice = { backend: "deepseek-flash", effort: "low" } as const;
   const finished = async (id: number) => { for (let t = 0; t < 600; t++) { const { run } = await must(page, "evals.get", { id }); if (run.status !== "running") { assert.equal(run.status, "done", run.error ?? ""); return run; } await new Promise((r) => setTimeout(r, 50)); } throw new Error("evaluation did not finish"); };

@@ -97,7 +97,6 @@ export function ProposalPanel({
   const [rejectReason, setRejectReason] = useState("");
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
-  // Manual proposal creator state
   const [showCreate, setShowCreate] = useState(false);
   const [propTitle, setPropTitle] = useState("");
   const [entityKind, setEntityKind] = useState<SimpleKind>("character");

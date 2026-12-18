@@ -1,4 +1,3 @@
-// Commits and undoes as fast as it can until killed. Each line on stdout was acknowledged after its COMMIT.
 import { writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { backup } from "../../src/engine/db/backup.ts";

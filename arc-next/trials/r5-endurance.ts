@@ -1,6 +1,3 @@
-// node trials/r5-endurance.ts [app executable] [out dir] [count=10]
-// R5 10-chapter endurance test on a copy of R3's trial book (《死当》), all stages deepseek-flash/low.
-// Uses the author's saved key by file reference only; never reads or prints any key.
 import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -106,7 +103,6 @@ const alreadyComplete = (() => {
   return (prev.records?.filter((r) => r.status === "committed").length ?? 0) >= targetCount;
 })();
 
-// Phase 1: Write 10 consecutive chapters and confirm each one
 await inApp(dataDir, async (must) => {
   const status0 = await must("engine.status", {});
   assert.deepEqual(status0.problems, [], "启动一致性检查不通过");
@@ -114,8 +110,6 @@ await inApp(dataDir, async (must) => {
 
   const settings = await must("settings.get", {});
   const allFlash = Object.fromEntries(Object.keys(settings.stages).map((s) => [s, choice])) as typeof settings.stages;
-  // The r3-trial copy still stores R3's 14,000-token context cap; align it with the product default
-  // set in R4 (DEFAULT_SETTINGS.contextTokens = 20,000) so the trial measures the shipped configuration.
   const contextTokens = Math.max(settings.contextTokens, 20_000);
   await must("settings.set", { ...settings, stages: allFlash, contextTokens });
 
@@ -156,7 +150,6 @@ await inApp(dataDir, async (must) => {
     startChapters = book.chapters;
   }
 
-  // Discard any leftover failed/interrupted job before starting/resuming.
   const existingJobs = await must("jobs.list", { bookId });
   for (const j of existingJobs) {
     if (j.status === "failed" || j.status === "interrupted") {
@@ -167,9 +160,6 @@ await inApp(dataDir, async (must) => {
 
   console.log(`[start] book="${book.title}" id=${bookId} chapters=${book.chapters} (start=${startChapters}) revision=r${prevRevision} (start=r${startRevision}) spendBefore=¥${spendBefore.toFixed(4)} contextTokens=${settings.contextTokens}->${contextTokens}`);
 
-  // Count committed chapters, not attempts: a failed attempt is discarded and the same chapter is retried.
-  // Connection resets (local TUN proxy -> DeepSeek) get up to 4 consecutive tries with a 60s pause; any other
-  // failure still aborts after 2 in a row, budget errors abort at once. Every failed attempt stays in records.
   const transient = (e: string | null) => !!e && /连接中断|ECONNRESET|UND_ERR_SOCKET|ETIMEDOUT/.test(e);
 
   while (committed < targetCount) {
@@ -286,7 +276,6 @@ await inApp(dataDir, async (must) => {
   }
 }, scripted || alreadyComplete);
 
-// Phase 2: Restart App & verify data consistency + Undo last chapter + Re-confirm last chapter
 const verification = await inApp(dataDir, async (must) => {
   const st1 = await must("engine.status", {});
   assert.deepEqual(st1.problems, [], "重启后一致性检查失败");
@@ -301,7 +290,6 @@ const verification = await inApp(dataDir, async (must) => {
   assert.equal(factsBeforeUndo.revision, lastRevision);
   console.log(`[restart OK] chapters=${book.chapters} revision=r${book.revision} entities=${factsBeforeUndo.entities.length} problems=0`);
 
-  // Undo last chapter
   const undone = await must("commits.undo", { bookId, revision: lastRevision });
   assert.equal(undone.revision, lastRevision + 1);
   const chaptersAfterUndo = await must("chapters.list", { bookId });
@@ -310,7 +298,6 @@ const verification = await inApp(dataDir, async (must) => {
   assert.deepEqual(st2.problems, [], "撤销后一致性检查失败");
   console.log(`[undo OK] undone r${lastRevision} -> r${undone.revision}, chapters=${chaptersAfterUndo.length}`);
 
-  // Re-confirm last chapter (create fresh proposal with updated expectVersion and baseRev)
   assert.ok(lastProposalContent, "missing lastProposalContent");
   const updatedChanges: Change[] = [];
   for (const ch of lastProposalContent.changes) {

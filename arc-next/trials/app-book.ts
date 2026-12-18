@@ -1,8 +1,3 @@
-// Drives the real window with clicks and typing, the way the author would. Real model unless ARC_NEXT_SCRIPTED is set.
-// node trials/app-book.ts <data dir> <out dir> settings <day limit>
-// node trials/app-book.ts <data dir> <out dir> foundation | chapter <n>      start the job, wait, save what it made
-// node trials/app-book.ts <data dir> <out dir> resume                        continue a stopped job (never agrees to an unknown outcome)
-// node trials/app-book.ts <data dir> <out dir> confirm [reason]              the author's confirmation; reason only for a blocked proposal
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { _electron, type Page } from "@playwright/test";
@@ -14,7 +9,6 @@ const brief = JSON.parse(readFileSync(new URL("./r3-brief.json", import.meta.url
 mkdirSync(dataDir, { recursive: true }); mkdirSync(out, { recursive: true });
 const env = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && k !== "ELECTRON_RUN_AS_NODE")) as Record<string, string>;
 const app = await _electron.launch({ args: [new URL("..", import.meta.url).pathname], env: { ...env, ARC_NEXT_DATA_DIR: dataDir } });
-/** Reading only; everything that changes something goes through the visible controls. */
 const read = async <M extends Method>(page: Page, method: M, input: Input<M>): Promise<Output<M>> => {
   const r = await page.evaluate(([m, i]) => window.arc.request(m as never, i as never), [method, input] as const) as Result<Output<M>>;
   if (!r.ok) throw new Error(`${method}: ${r.error.code} ${r.error.message}`);

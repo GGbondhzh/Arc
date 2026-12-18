@@ -1,6 +1,3 @@
-// node trials/r4-live.ts <app executable> <out dir> [steps: eval,improve,chapter,replay]
-// The R4 retest on deepseek-flash, through the real app. Uses the key the author saved, by file reference only: nothing here reads or prints it.
-// Works in its own data directory; R3's trial book is copied, never opened in place. ARC_NEXT_SCRIPTED=1 rehearses it for free with a mock key.
 import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";

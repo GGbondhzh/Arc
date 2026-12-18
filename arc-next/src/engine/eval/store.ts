@@ -12,7 +12,6 @@ export interface Result { caseId: string; title: string; group: EvalGroup; stage
 export interface Gate { runId: number; baselineRunId: number; problems: string[]; fixed: string[]; holdoutBefore: number; holdoutAfter: number; holdoutTotal: number }
 interface RunRow { id: number; kind: EvalRun["kind"]; status: EvalRun["status"]; choice: string; groups: string; rounds: number; tuning: number; cases_hash: string; scripted: number; tokens: number; cost_micro: number; replay: string | null; error: string | null; started_at: string; ended_at: string | null }
 
-/** What the judge needs before its scores mean anything to the author. */
 const NEEDED = { compared: 10, exact: 0.7 };
 
 export class EvalStore {
@@ -22,14 +21,12 @@ export class EvalStore {
   private one<T>(sql: string, ...a: Array<string | number | null>): T | undefined { return this.db.prepare(sql).get(...a) as T | undefined; }
   private run(sql: string, ...a: Array<string | number | null>) { return Number(this.db.prepare(sql).run(...a).lastInsertRowid); }
 
-  /** A run does not survive its engine: cases are cheap, so it is started again rather than resumed. */
   recover(): void { this.run(`UPDATE eval_runs SET status='stopped', error='引擎停止，这次评测没有跑完', ended_at=${NOW} WHERE status='running'`); }
 
   create(r: { kind: EvalRun["kind"]; choice: StageChoice; groups: EvalGroup[]; rounds: number; tuning: number; casesHash: string; scripted: boolean }): number {
     return this.run("INSERT INTO eval_runs (kind,status,choice,groups,rounds,tuning,cases_hash,scripted) VALUES (?,'running',?,?,?,?,?,?)", r.kind, JSON.stringify(r.choice), JSON.stringify(r.groups), r.rounds, r.tuning, r.casesHash, Number(r.scripted));
   }
   spend(id: number, tokens: number, costMicro: number): void { this.run("UPDATE eval_runs SET tokens=tokens+?, cost_micro=cost_micro+? WHERE id=?", tokens, costMicro, id); }
-  /** The run was created before the patch existed; from here on it tests this version. */
   retarget(id: number, tuning: number): void { this.run("UPDATE eval_runs SET tuning=? WHERE id=?", tuning, id); }
   finish(id: number, status: "done" | "failed" | "stopped", error: string | null, replay: unknown = null): void {
     this.run(`UPDATE eval_runs SET status=?, error=?, replay=?, ended_at=${NOW} WHERE id=?`, status, error, replay ? JSON.stringify(replay) : null, id);
@@ -58,7 +55,6 @@ export class EvalStore {
     return { run, results: this.results(id).map(({ output: _, costMicro, ...r }) => ({ ...r, costCny: costMicro / MICRO })), replay: replay ? JSON.parse(replay) as NonNullable<Output<"evals.get">["replay"]> : null };
   }
 
-  // ── tuning ─────────────────────────────────────────────────────────────────
 
   versions(): Version[] {
     const events = this.all<{ version: number; kind: string; data: string | null }>("SELECT version, kind, data FROM tuning_events ORDER BY id"), active = events.filter((e) => e.kind === "activate").at(-1)?.version;
@@ -97,7 +93,6 @@ export class EvalStore {
     });
   }
 
-  // ── judge ──────────────────────────────────────────────────────────────────
 
   samples(): Sample[] {
     return this.all<{ id: number; title: string; text: string; writer: Sample["writer"]; score: Score | null }>("SELECT s.*, (SELECT score FROM judge_labels l WHERE l.sample=s.id ORDER BY l.id DESC LIMIT 1) score FROM judge_samples s ORDER BY s.id").map((s) => {

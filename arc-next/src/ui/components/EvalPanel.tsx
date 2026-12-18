@@ -73,7 +73,6 @@ export function EvalPanel({
 }: EvalPanelProps) {
   const [selectedGroups, setSelectedGroups] = useState<EvalGroup[]>([...ALL_GROUPS]);
   const [rounds, setRounds] = useState<number>(3);
-  // Author rule: default to deepseek-flash / low for testing
   const [backend, setBackend] = useState<BackendName>("deepseek-flash");
   const [effort, setEffort] = useState<Effort>("low");
   const [busy, setBusy] = useState<string | null>(null);
@@ -161,7 +160,6 @@ export function EvalPanel({
           )}
         </div>
 
-        {/* Run Eval Bar */}
         <form
           onSubmit={handleRunSubmit}
           aria-label="运行评测表单"
@@ -266,7 +264,6 @@ export function EvalPanel({
         )}
       </div>
 
-      {/* Runs History + Detail */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]">
         <div className="arc-surface-card p-3">
           <h3 className="px-2 pb-2 text-xs font-semibold tracking-wide uppercase opacity-60">
@@ -424,7 +421,6 @@ export function EvalPanel({
                 )}
               </div>
 
-              {/* Extraction Replay View */}
               {selectedRunDetail?.replay && (
                 <div className="space-y-2.5">
                   <h4 className="text-xs font-semibold tracking-wide uppercase opacity-65">
@@ -472,7 +468,6 @@ export function EvalPanel({
                 </div>
               )}
 
-              {/* Grouped Cases Results */}
               {groupedResults.length > 0 && (
                 <div className="space-y-4">
                   {groupedResults.map((grp) => {
@@ -545,7 +540,6 @@ export function EvalPanel({
         </div>
       </div>
 
-      {/* RSI Tuning Versions */}
       <div className="arc-surface-card space-y-3 p-5" aria-label="调教版本与 RSI 晋级门">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

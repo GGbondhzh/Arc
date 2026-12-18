@@ -1,6 +1,3 @@
-// Writes chapter 2 (the one that needs a revision) and SIGKILLs itself at the Nth point.
-// A point is every write statement, and the moment after each request has gone out but before its answer.
-// argv: <db> <killAt> <file that counts requests actually sent>
 import { appendFileSync, writeSync } from "node:fs";
 import { instrument } from "./instrument.ts";
 import { CHAPTER, engine } from "./jobs.ts";

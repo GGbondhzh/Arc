@@ -5,37 +5,25 @@ import { DatabaseSync } from "node:sqlite";
 import { tx } from "../db/open.ts";
 import { ModelError } from "./errors.ts";
 
-/** One ledger for every backend and process on this Mac, so the cap is shared. */
 export const LEDGER_PATH = join(homedir(), "Library", "Application Support", "Arc Next", "quota.db");
 export const TRIAL_CAP = 2_000_000;
 
-/** thinking is the part of output spent on thinking, where the service reports it. */
 export interface Usage { input: number; output: number; cacheWrite: number; cacheRead: number; thinking?: number }
 export const usageTotal = (u: Usage) => u.input + u.output + u.cacheWrite + u.cacheRead;
 
-/**
- * Upper-biased token estimate: CJK counts 1.5 per character, everything else 1 per 2.5.
- * Calibrated against real calls in R0 (see R0_REPORT); it must not under-estimate.
- */
 export function estimateTokens(text: string): number {
   const cjk = text.match(/[　-鿿＀-￯]/g)?.length ?? 0;
   return Math.ceil(cjk * 1.5 + (text.length - cjk) / 2.5);
 }
 
-/**
- * Reserve before calling, settle after. A reservation with no usage (crash, timeout)
- * stays charged at its full estimate: unknown spend is never treated as free.
- */
 export class Ledger {
   private readonly db: DatabaseSync;
   readonly cap: number;
-  /** Optional ceiling per local calendar day, set from the author's settings. */
   dayLimit = Number.POSITIVE_INFINITY;
   constructor(path = LEDGER_PATH, cap = TRIAL_CAP) {
     mkdirSync(dirname(path), { recursive: true });
     this.db = new DatabaseSync(path, { timeout: 5000 });
     this.cap = cap;
-    // No WAL: switching modes ignores the busy timeout, so two processes starting together would fail.
     this.db.exec(`CREATE TABLE IF NOT EXISTS calls (
         id INTEGER PRIMARY KEY, at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
         backend TEXT NOT NULL, purpose TEXT NOT NULL,
@@ -64,11 +52,8 @@ export class Ledger {
     this.finish(id, "UPDATE calls SET state='settled', input=?, output=?, cache_write=?, cache_read=?, charged=?, duration_ms=?, outcome=? WHERE id=? AND state='reserved'",
       [usage.input, usage.output, usage.cacheWrite, usage.cacheRead, usageTotal(usage), durationMs, outcome]);
   }
-  /** Sent, but no usage came back. */
   unknown(id: number, outcome: string): void { this.finish(id, "UPDATE calls SET state='unknown', outcome=? WHERE id=? AND state='reserved'", [outcome]); }
-  /** Never sent (for example the CLI could not start). */
   release(id: number, outcome: string): void { this.finish(id, "UPDATE calls SET state='released', charged=0, outcome=? WHERE id=? AND state='reserved'", [outcome]); }
-  /** Record spend measured outside this process (probes, other backends). Recorded even past the cap: it already happened. */
   record(backend: string, purpose: string, usage: Usage, durationMs = 0): void {
     const total = usageTotal(usage);
     this.db.prepare("INSERT INTO calls (backend,purpose,state,estimate,input,output,cache_write,cache_read,charged,duration_ms,outcome) VALUES (?,?,'settled',?,?,?,?,?,?,?,'recorded')")

@@ -69,6 +69,6 @@ it("killed at any point while writing a chapter, the job continues to the same r
   };
   await Promise.all(Array.from({ length: Math.min(8, availableParallelism()) }, worker));
   expect([...seen.interruptedSteps].sort()).toEqual(["context", "draft", "extract", "localize", "plan", "review.character", "review.hook", "review.style", "review.timeline", "revise", "verify"]);
-  expect(seen.resent).toBeGreaterThanOrEqual(9); // each of the nine requests was lost at least once
+  expect(seen.resent).toBeGreaterThanOrEqual(9);
   if (process.env.ARC_CRASH_LOG) appendFileSync(process.env.ARC_CRASH_LOG, `${JSON.stringify({ node: process.versions.node, test: "job", points, ...seen, interruptedSteps: [...seen.interruptedSteps] })}\n`);
 }, 240_000);

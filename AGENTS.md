@@ -40,7 +40,7 @@
 
 | 层次 | 位置 | 归属、实测规模与硬规则 |
 |---|---|---|
-| **InkOS 上游** | `master@9a46f831`（作者 Narcooo）；21 个内置 Skill 原文位于 `arc-next/assets/inkos-skills/`（41 个 Markdown + `LICENSE`，约 89 KB） | 上游开源资产，**原样保留并附启动时 SHA-256 校验，严禁修改任何原文**。长篇写作方法思路借鉴后全新实现，不引用上游代码。仓库整体沿用 **GNU AGPL-3.0-only**，保留上游署名与 `LICENSE`。 |
+| **InkOS 上游** | `master@9a46f831`（作者 Narcooo）；21 个内置 Skill 原文位于 `arc-next/assets/inkos-skills/`（41 个 Markdown + `LICENSE`，约 89 KB） | 上游开源资产，**原样保留并附启动时 SHA-256 校验，严禁修改任何原文**。不引用上游代码。仓库整体沿用 **GNU AGPL-3.0-only**，保留上游署名与 `LICENSE`。 |
 | **Arc 旧魔改版** | `packages/core/src/arc/`、`packages/studio/`、`apps/desktop/`、`Arc.app` | 阶段 A–Q 在 InkOS 仓库内以 JSON + Hono HTTP 实现的初版，仅作对照与回滚；**R0 起已冻结，不再改动业务代码**（仅维护过打包 Helper 后台属性 `e46a094f`）。 |
 | **arc-next 重写版** | `arc-next/`（主开发目录）、`Arc Next.app` | 独立项目，**零引用旧 `packages/*`**。2026-12-18 实测规模：源码 **12,298 行** + 测试 **2,434 行** = **14,732 行** TS/TSX（12 个测试文件）。全自研：SQLite 版本化事实库与触发器、HITL 同事务确认与撤销、可恢复长任务与双轨预算熔断、四维并行核验、40 例评测与受限 RSI、Judge 校准、Trace、8 页 Liquid Glass UI、macOS 签名打包。 |
 | **AI Native CRM 方法论参考** | 映射正本在 `docs/arc/crm/`；原始教学文档在 `~/Desktop/AI Agent 学习/原始文档/`；只读源码在 `~/Downloads/AiNativeCrm-main/` | 降级为方法论对照参考，不作为主项目；对外表述须诚实区分 CRM 教学文档说法、CRM 源码实测与 Arc 单机重写取舍。 |

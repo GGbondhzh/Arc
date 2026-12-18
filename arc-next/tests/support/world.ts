@@ -13,7 +13,6 @@ export function commit(store: Store, bookId: string, c: ProposalContent): number
   return store.confirm(id, store.proposalDetail(id).contentHash).revision;
 }
 
-/** Everything that matters, without random ids and timestamps, so two databases can be compared. */
 export function digest(db: DatabaseSync): string {
   const q = (sql: string) => db.prepare(sql).all();
   return JSON.stringify({

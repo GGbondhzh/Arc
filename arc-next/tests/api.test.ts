@@ -21,7 +21,6 @@ import { requests } from "../src/shared/ipc.ts";
 import { CHAPTER, engine, founded, skills } from "./support/jobs.ts";
 
 const FAKE = "fake-key-for-tests-0123456789", GEMINI_FAKE = `AIza${"x".repeat(35)}`;
-// Wednesday 2026-12-16 in Beijing: 10:00 is peak, 20:00 is not.
 const PEAK = new Date("2026-12-16T02:00:00Z"), OFF = new Date("2026-12-16T12:00:00Z");
 let dir: string, ledger: ApiLedger;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "arc-next-api-")); ledger = new ApiLedger(join(dir, "api.db")); ledger.dayLimitMicro = 20 * MICRO; });
@@ -171,7 +170,6 @@ describe("API connection test (keys.test)", () => {
     expect(JSON.stringify(res)).not.toContain(FAKE);
     expect(requests["keys.test"].output.safeParse(res).success).toBe(true);
 
-    // Empty balance_infos -> balance is null (never fabricated)
     const noBal = await testApiConnection({
       provider: "deepseek",
       ledger,
@@ -203,7 +201,6 @@ describe("API connection test (keys.test)", () => {
   });
 
   it("classifies invalid_key, rate_limit (429/503), timeout, and network failures without leaking keys", async () => {
-    // Missing key -> invalid_key, no network call
     let called = 0;
     const missing = await testApiConnection({
       provider: "deepseek",
@@ -215,7 +212,6 @@ describe("API connection test (keys.test)", () => {
     expect(missing).toMatchObject({ ok: false, errorKind: "invalid_key", costCny: 0 });
     expect(called).toBe(0);
 
-    // DeepSeek 401 with echoed key
     const ds401 = await testApiConnection({
       provider: "deepseek",
       ledger,
@@ -226,7 +222,6 @@ describe("API connection test (keys.test)", () => {
     expect(ds401).toMatchObject({ ok: false, errorKind: "invalid_key", balance: null });
     expect(JSON.stringify(ds401)).not.toContain(FAKE);
 
-    // Gemini 400 API_KEY_INVALID
     const gmBad = await testApiConnection({
       provider: "gemini",
       ledger,
@@ -237,7 +232,6 @@ describe("API connection test (keys.test)", () => {
     expect(gmBad).toMatchObject({ ok: false, errorKind: "invalid_key" });
     expect(JSON.stringify(gmBad)).not.toContain(GEMINI_FAKE);
 
-    // 429 & 503 -> rate_limit
     const ds503 = await testApiConnection({
       provider: "deepseek",
       ledger,
@@ -255,12 +249,10 @@ describe("API connection test (keys.test)", () => {
     expect(ds503).toMatchObject({ ok: false, errorKind: "rate_limit" });
     expect(gm429).toMatchObject({ ok: false, errorKind: "rate_limit" });
 
-    // Network error
     const dead = (async () => { throw Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("ENOTFOUND"), { code: "ENOTFOUND" }) }); }) as unknown as typeof fetch;
     const net = await testApiConnection({ provider: "deepseek", ledger, cnyPerUsd: 7.2, key: async () => FAKE, fetch: dead });
     expect(net).toMatchObject({ ok: false, errorKind: "network" });
 
-    // Timeout
     const hang = ((_: string, init: RequestInit) => new Promise((_resolve, reject) => { init.signal!.addEventListener("abort", () => { reject(init.signal!.reason); }); })) as unknown as typeof fetch;
     const timedOut = await testApiConnection({ provider: "gemini", ledger, cnyPerUsd: 7.2, key: async () => GEMINI_FAKE, fetch: hang, timeoutMs: 25 });
     expect(timedOut).toMatchObject({ ok: false, errorKind: "timeout" });
@@ -268,7 +260,6 @@ describe("API connection test (keys.test)", () => {
 });
 
 describe("jobs on API backends", () => {
-  /** Answers like the script, over fake HTTP. */
   const scriptFetch = (seen: string[]) => (async (_: string, init: RequestInit) => {
     const { messages: [system, user] } = JSON.parse(init.body as string), s: string = system.content, p: string = user.content;
     const purpose = currentPurpose(s, p);
@@ -315,7 +306,7 @@ describe("jobs on API backends", () => {
     expect(() => runner.start(book, CHAPTER)).toThrow(expect.objectContaining({ code: "INVALID", message: expect.stringMatching(/还没有填写 DeepSeek 的 API key/), details: { missingKeys: ["deepseek"] } }));
     expect([e.ledger.used() - used, e.store.jobs(book).length]).toEqual([0, 1]);
     e.store.saveSettings(all({ "foundation.frame": { backend: "gemini-3.8-flash", effort: "low" } }));
-    const { id } = runner.start(book, CHAPTER); // a chapter does not use the foundation stages
+    const { id } = runner.start(book, CHAPTER);
     await runner.settled(id);
     expect(e.jobs.view(id).status).toBe("ready");
     e.close();
@@ -340,7 +331,6 @@ describe("jobs on API backends", () => {
 
   it("the chapter's money limit counts calls in flight: side-by-side reviewers wait, and what cannot fit is not sent", async () => {
     const e = engine(join(dir, "d", "arc.db")), book = await founded(e), seen: string[] = [];
-    // Fits one reviewer's worst case at a time, not two.
     e.store.saveSettings(all({ review: flash }, { jobCny: 0.16 }));
     const runner = runnerOf(e, { seen }), { id } = runner.start(book, CHAPTER);
     await runner.settled(id);

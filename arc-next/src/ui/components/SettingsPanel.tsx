@@ -100,7 +100,6 @@ export function SettingsPanel({
   const [cnyPerUsd, setCnyPerUsd] = useState(String(DEFAULT_SETTINGS.api.cnyPerUsd));
   const [saving, setSaving] = useState(false);
 
-  // Local transient password inputs — cleared immediately on response, never persisted
   const [keyInputs, setKeyInputs] = useState<Record<ApiProvider, string>>({
     deepseek: "",
     gemini: "",
@@ -166,7 +165,6 @@ export function SettingsPanel({
     try {
       await onSaveKey(provider, raw);
     } finally {
-      // Clear input immediately whether succeeded or failed
       setKeyInputs((prev) => ({ ...prev, [provider]: "" }));
       setKeyBusy(null);
     }
@@ -231,7 +229,6 @@ export function SettingsPanel({
         </p>
       </div>
 
-      {/* Live Dual Ledger: Plan Tokens vs API RMB */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="arc-surface-card space-y-4 p-5">
           <div className="flex items-center justify-between gap-2">
@@ -364,7 +361,6 @@ export function SettingsPanel({
         </div>
       </div>
 
-      {/* API Keys (macOS Keychain) — Provider Cards with Connection Test */}
       <div className="arc-surface-card space-y-4 p-5" aria-label="API 密钥管理">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
@@ -400,7 +396,6 @@ export function SettingsPanel({
                 data-testid={`api-card-${provider}`}
                 className={`arc-surface-subtle flex flex-col justify-between gap-4 rounded-[18px] border p-4 transition ${cardAccent}`}
               >
-                {/* Card Header: Provider + Status Badge */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -420,7 +415,6 @@ export function SettingsPanel({
                   </span>
                 </div>
 
-                {/* Password Input + Actions */}
                 <div className="space-y-2.5">
                   <input
                     type="password"
@@ -468,7 +462,6 @@ export function SettingsPanel({
                   </div>
                 </div>
 
-                {/* Last Test Time & Result */}
                 <div
                   data-testid={`api-result-${provider}`}
                   className="rounded-xl border border-[var(--arc-border)] bg-[var(--arc-surface)]/85 p-3 text-xs"
@@ -527,7 +520,6 @@ export function SettingsPanel({
         </div>
       </div>
 
-      {/* Settings Form: Language + Per-Stage Model Table + Plan & API Limits */}
       <form onSubmit={handleSubmit} className="arc-surface-card space-y-5 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -546,7 +538,6 @@ export function SettingsPanel({
           </button>
         </div>
 
-        {/* 1. Writing Language Radio */}
         <fieldset className="space-y-2">
           <legend className="text-xs font-semibold tracking-wide uppercase opacity-65">
             默认写作语言（只影响规划、写正文和修订；故事事实始终用中文保存）
@@ -588,7 +579,6 @@ export function SettingsPanel({
           </div>
         </fieldset>
 
-        {/* 2. Per-Stage Model Table (driven directly by BACKENDS) */}
         <div className="space-y-2">
           <p className="text-xs font-semibold tracking-wide uppercase opacity-65">
             分阶段模型与思考档位表（共 {STAGES.length} 个模型阶段）
@@ -643,7 +633,6 @@ export function SettingsPanel({
                           <optgroup label="API（按量付费）">
                             {API_BACKENDS.map(([id, info]) => {
                               const needsKey = info.provider !== null && !keyStatus[info.provider];
-                              // Keep currently selected option enabled so author is never forced off it silently
                               const disabled = needsKey && choice.backend !== id;
                               return (
                                 <option key={id} value={id} disabled={disabled}>
@@ -689,7 +678,6 @@ export function SettingsPanel({
           </div>
         </div>
 
-        {/* 3. Plan Token Limits */}
         <div className="space-y-2">
           <p className="text-xs font-semibold tracking-wide uppercase opacity-65">
             套餐 Token 上限（仅作用于 claude / agy 套餐后端）
@@ -746,7 +734,6 @@ export function SettingsPanel({
           </div>
         </div>
 
-        {/* 4. API RMB Budget Limits */}
         <div className="space-y-2">
           <p className="text-xs font-semibold tracking-wide uppercase opacity-65">
             API 金额预算上限（人民币，仅作用于 API 后端；0 表示只允许免费调用）

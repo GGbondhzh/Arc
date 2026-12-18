@@ -6,13 +6,10 @@ import { ModelError } from "./errors.ts";
 import { LEDGER_PATH, type Usage } from "./ledger.ts";
 import { yuan } from "./pricing.ts";
 
-/** Money spent on API keys, shared by every process on this Mac. Kept apart from the plan's token ledger. */
 export const API_LEDGER_PATH = join(dirname(LEDGER_PATH), "api-spend.db");
 
-/** Same rules as the token ledger: reserve the worst case, settle the real price, and never treat an unknown outcome as free. */
 export class ApiLedger {
   private readonly db: DatabaseSync;
-  /** Yuan (in millionths) per local calendar day, from the author's settings. */
   dayLimitMicro = 0;
   constructor(path = API_LEDGER_PATH) {
     mkdirSync(dirname(path), { recursive: true });
@@ -32,7 +29,6 @@ export class ApiLedger {
   reserve(backend: string, purpose: string, estimateMicro: number, cnyPerUsd: number): number {
     return tx(this.db, () => {
       const today = this.today();
-      // A call that costs nothing is always allowed, also after the limit was lowered below what is already spent.
       if (estimateMicro > 0 && today + estimateMicro > this.dayLimitMicro) throw new ModelError("BUDGET", `API 今天已花 ${yuan(today)}，这次最多 ${yuan(estimateMicro)}，超过当天上限 ${yuan(this.dayLimitMicro)}，没有发出`);
       return Number(this.db.prepare("INSERT INTO calls (backend,purpose,state,estimate_micro,cost_micro,cny_per_usd) VALUES (?,?,'reserved',?,?,?)").run(backend, purpose, estimateMicro, estimateMicro, cnyPerUsd).lastInsertRowid);
     });

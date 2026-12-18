@@ -2,49 +2,21 @@
 
 > **文档归属**：仓库正本（`~/Arc/docs/arc/Arc市场雷达方案.md`）；桌面副本为 `~/Desktop/AI Agent 学习/Arc市场雷达方案.md`。修改以本文件为准。
 > 日期：2026-12-17。适用：`~/Arc/arc-next`（R5 收官后的下一个能力）。
-> 性质：设计方案。本次**未改 arc-next 任何代码**，只读了上游 InkOS 代码 / Skill 和 arc-next 现有架构，并对公开榜单页面做了低频实测。
+> 性质：设计方案。本次**未改 arc-next 任何代码**，只读了 arc-next 现有架构，并对公开榜单页面做了低频实测。
 > 数字口径：**【实测】**= 本机今天亲手请求或读代码得到；**【读码】**= 从仓库源码直接读出；**【二手】**= 搜索引擎摘要或第三方文章转述，未打开原始出处核对；**【估算】**= 推算，附推算依据。
 
 ---
 
 ## 0. 一句话结论
 
-InkOS 的市场研究 **Skill 写得对**（证据/解读/建议分离、不把爆款当公式、研究不改 canon、进书要显式绑定），但它的 **Radar 代码没做到**：数据源硬编码在番茄 App 私有接口和起点 HTML 正则上，失败时静默吞掉，建议里直接带对标书名，结果落在项目根的 JSON 文件里，定时每 6 小时跑一次。
+市场研究的几条原则（证据/解读/建议分离、不把爆款当公式、研究不改 canon、进书要显式绑定）如果只写在提示词里，就无法保证。
 
-Arc 版的设计点是：**把 Skill 里的"提示词约定"变成"代码与数据库保证"**，和 Arc 的铁律一致：数据库守卫事实，模型只做推理与提案，作者拥有最终决策。
+Arc 版的设计点是：**把"提示词约定"变成"代码与数据库保证"**，和 Arc 的铁律一致：数据库守卫事实，模型只做推理与提案，作者拥有最终决策。
 
 - 数据源**分档、有出处标签**，只有实测合规的公开页面才允许自动抓取；
 - 报告结构上**强制三段分离**，并由确定性规则核查（数字必须能在证据里找到、对标书名不得出现在建议里、没有证据的档位不准写市场数字）；
 - 研究产物存在**独立的追加式表**里，写章上下文组装器根本不读这些表；
 - 想让研究影响一本书，只能由作者**显式绑定**一张自己改过的「定位卡」（关键级操作，绑定内容哈希），或者作者把建议当成自己的指令再走现有的建书 / 写章提案确认流程。
-
----
-
-## 1. 上游 InkOS 的做法（读码提炼）
-
-### 1.1 读了哪些东西
-
-| 文件 | 作用 |
-|---|---|
-| `packages/core/skills/inkos-long-market-research/SKILL.md` + `references/research-rubric.md` | 长篇市场研究方法（arc-next 已原样收录于 `arc-next/assets/inkos-skills/`，带 SHA-256 校验） |
-| `packages/core/skills/inkos-short-market-research/SKILL.md` + `references/short-market-rubric.md` | 短篇对标方法（标题承诺、首屏压力、反转因果……） |
-| `packages/core/src/agents/radar.ts` / `radar-source.ts` / `radar-tool.ts` | Radar 代理、数据源、结构化输出 schema |
-| `packages/core/src/pipeline/runner.ts:467` `runRadar()`、`pipeline/scheduler.ts` | Radar 依赖 market Skill；守护进程定时扫描 |
-| `packages/cli/src/commands/radar.ts`、`project-bootstrap.ts` | `inkos radar scan`，结果存 `radar/scan-<时间>.json`；默认 `radarCron: "0 */6 * * *"` |
-| `packages/core/src/agent/agent-tools.ts`（`research_web` / `ingest_material` / `retrieve_material` / `manage_book_reference`） | 研究报告、资料入库、按书绑定 |
-| `packages/core/src/references/reference-context.ts` | 已绑定资料如何进入写章上下文 |
-
-### 1.2 五个问题上的做法
-
-| 问题 | Skill 里怎么说（方法层） | 代码里怎么做（实现层）【读码】 |
-|---|---|---|
-| **数据来源** | 当前判断用 `research_web`；用户给的报告 / URL 用 `ingest_material` | `FanqieRadarSource` 调 `api-lf.fanqiesdk.com/.../rank_list/v2/?aid=13&side_type=10/13`（番茄 SDK 接口，热门榜 / 黑马榜各 15 条），UA 填 `InkOS/0.1`；`QidianRadarSource` 抓 `www.qidian.com/rank/` 用正则抠书名（最多 20 条）；另有 `TextRadarSource` 把外部文字当数据源注入。`research_web` 走 Tavily 搜索（需要 `TAVILY_API_KEY`），只搜一条查询（`buildQueries` 原样返回 topic）。**数据源失败一律 `catch {}` 静默跳过** |
-| **证据 / 解读 / 建议分离** | "Separate observed evidence, interpretation, and creative recommendation"；rubric 要求记录来源、发布日期、观察窗口、平台、一手 / 三方 / 推断；市场级结论至少两个来源；缺证据就说缺 | Radar 输出 schema 只有 `{platform, genre, concept, reasoning, benchmarkTitles[]}` + `marketSummary`：**没有证据条目和 id**，三段分离只靠提示词一句"每条判断必须引用输入中的具体证据" |
-| **不把爆款当公式** | "Do not treat rankings, popularity, or one successful book as a writing formula. Extract mechanisms and uncertainty"；交付物要有风险 / 饱和 / 反信号，给 2–3 个差异化方向；不得照抄书名、人物配置、名场面、措辞 | schema 字段 `benchmarkTitles` **鼓励把对标书名直接放进建议**；没有反信号字段；没有任何代码层检查 |
-| **研究不污染 canon** | "Research never mutates book canon" | `research_web` 报告写到 `.inkos/research/*.md`，Radar 写到 `radar/*.json`，都不碰书和真相文件 ✅ |
-| **进书要作者显式动作** | 要在写章时可用，先归档，再用 `manage_book_reference` 显式绑定 | `manage_book_reference bind` 写 `reference_bindings.json`（带 `uses` / `note`），资料本体只存一份；写章时由选择器挑相关小节进上下文，标记 `compressible`，"不覆盖作者意图和 canon" ✅。但 **bind 是模型可调用的工具**，"显式"依赖模型自觉，没有独立的作者确认关口 |
-
-**提炼**：InkOS 在"隔离"上做得扎实（独立目录 + 绑定清单）；在"证据纪律"和"防公式"上停在提示词层；数据源层既脆又有合规风险。arc-next 重写时 `REWRITE_INVENTORY.md` 把市场研究 Skill 和 `RadarView` 都标为**丢弃**（原因：强依赖外部抓取、非核心）。本方案就是在 R5 之后把它以 Arc 的方式**重新拿回来**。
 
 ---
 
@@ -62,7 +34,7 @@ Arc 版的设计点是：**把 Skill 里的"提示词约定"变成"代码与数�
 | **纵横** `zongheng.com/rank` | 404（没有 robots.txt） | 200，83,871 字节 | 月票 / 畅销 / 新书 / 点击 / 推荐等榜单的书名与票数**均为明文** | **可用**（无 robots 时按保守频率处理） |
 | **七猫** `qimao.com/paihang` | 200，`Allow:/` | 200，106,335 字节 | 大热榜（"基于昨日书籍热度排行"）的书名、作者、分类、字数、简介、热度值**均为明文** | **可用** |
 
-> InkOS 用的番茄 `api-lf.fanqiesdk.com` 接口属于 App 端 SDK 接口，不是公开网页、也没有公开文档。本次**未实测**，Arc **不采用**。
+> 番茄 `api-lf.fanqiesdk.com` 接口属于 App 端 SDK 接口，不是公开网页、也没有公开文档。本次**未实测**，Arc **不采用**。
 
 ### 2.2 公开聚合与第三方（【二手】，均未逐一打开原文核对）
 
@@ -95,7 +67,7 @@ Arc 版的设计点是：**把 Skill 里的"提示词约定"变成"代码与数�
 | 阶段 | 能帮什么 | 明确不做 |
 |---|---|---|
 | **选题前**（还没想好写什么） | ① 赛道地图：某平台有哪些分类、榜单规则怎么排（例如番茄"按在读排、仅排 1000 在读以上"）、各分类头部在读量级；② 新书榜 vs 阅读榜对照，找"新书里冒头、阅读榜还少"的方向，作为**待验证信号**；③ 平台适配：免费按在读排序 vs 付费按月票排序，对应不同的读者承诺；④ 输出 2–3 个差异化方向 + 每个方向的反信号 + 要问作者的问题 | 不给"必火题材"，不给单一答案，不排"成功概率" |
-| **开书前**（有了 premise） | ① 对标拆机制：用户喂几本对标作品的简介 / 开篇，按 InkOS 短篇 rubric 拆"标题承诺、首屏压力、主角欲望、信息差、爽点前的情绪缺口、反转因果"；② 差异化检查：自己的 premise 和榜单简介是否撞车（规则 + 模型双判）；③ 作者确认一张**「定位卡」**（目标平台、读者承诺、核心机制、刻意避开的套路）；④ 定位卡可以**预填建书 premise**，由作者修改后再发起现有的建书任务 | 不生成书名清单去模仿，不复制人物配置或名场面 |
+| **开书前**（有了 premise） | ① 对标拆机制：用户喂几本对标作品的简介 / 开篇，拆"标题承诺、首屏压力、主角欲望、信息差、爽点前的情绪缺口、反转因果"；② 差异化检查：自己的 premise 和榜单简介是否撞车（规则 + 模型双判）；③ 作者确认一张**「定位卡」**（目标平台、读者承诺、核心机制、刻意避开的套路）；④ 定位卡可以**预填建书 premise**，由作者修改后再发起现有的建书任务 | 不生成书名清单去模仿，不复制人物配置或名场面 |
 | **连载中**（已有章节） | ① 低频"承诺体检"：拿已绑定的定位卡对照最近 N 章，看读者承诺有没有跑偏（主要用自己书的数据，市场数据只是参照）；② 重跑雷达时提示"赛道变化"（同一分类本周 vs 上周的变化）；③ 建议只以"给作者的选项"呈现，作者采纳后变成作者自己的写章指令 | **不因为追热点自动改设定、改伏笔**；不自动生成提案 |
 
 ---
@@ -104,7 +76,7 @@ Arc 版的设计点是：**把 Skill 里的"提示词约定"变成"代码与数�
 
 | 档位 | 内容 | 谁发起网络请求 | 证据标签 | 允许写进报告的内容 |
 |---|---|---|---|---|
-| **L0 纯定性** | 不联网；作者描述 + 模型先验 + InkOS 方法 | 无 | `prior`（模型先验） | 只能写机制、问题清单、方向假设。**报告里出现排名或数字就被规则拦下** |
+| **L0 纯定性** | 不联网；作者描述 + 模型先验 + 写作方法 Skill | 无 | `prior`（模型先验） | 只能写机制、问题清单、方向假设。**报告里出现排名或数字就被规则拦下** |
 | **L1 用户喂料** | 用户粘贴榜单文字 / 对标简介 / 报告；或给一个公开 URL，由作者点击后 Arc 抓**这一页、一次** | 作者显式触发 | `user_pasted` / `user_url`，再细分 `first_party`（平台页面）/ `third_party`（聚合站）/ `report`（行业报告） | 可以写数字，但每个数字必须能在对应证据里原样找到 |
 | **L2 公开榜单白名单** | 只接实测通过的页面：纵横、七猫、番茄（只取分类结构、在读数、榜单规则）；晋江逐页实测后再加；起点不接 | 作者手动点"刷新"；不做定时守护 | `observed`（适配器抓取），带抓取时间、URL、榜单统计截止时间 | 同 L1；市场级结论要 ≥2 个来源，否则降级为"单源信号" |
 | **L3 第三方 / 付费** | 第三方聚合站、商业数据服务 | — | `third_party` | **本期不做**；只接受 L1 方式手工喂入 |
@@ -228,7 +200,7 @@ gaps:            ["看不到的东西：落榜书的分母、付费转化、留�
 ### M1 公开榜单白名单（L2）
 
 - 适配器：纵横、七猫（明文）；番茄（只取分类结构 + 在读数 + 统计截止时间，书名和简介留给用户粘贴）；晋江逐页实测后再决定。**起点不做适配器。**
-- 每个适配器配一份保存下来的页面夹具，做解析测试；运行时先查 robots；解析失败就明确报"未取到"，**不静默吞掉**（对比 InkOS 的 `catch {}`）。
+- 每个适配器配一份保存下来的页面夹具，做解析测试；运行时先查 robots；解析失败就明确报"未取到"，**不静默吞掉**。
 - 快照对比："同一分类本周 vs 上周"的变化，作为连载中的"赛道变化提醒"素材。
 
 ### M2 连载承诺体检 + 资料扩展
@@ -274,17 +246,17 @@ gaps:            ["看不到的东西：落榜书的分母、付费转化、留�
 
 ## 9. 面试讲法
 
-**一句话**：InkOS 把"研究别当公式、别改 canon"写进了提示词；我把它变成了 schema、确定性规则和数据库隔离，并且把数据源合规当成一等设计约束。
+**一句话**：我把"研究别当公式、别改 canon"从提示词约定变成了 schema、确定性规则和数据库隔离，并且把数据源合规当成一等设计约束。
 
-| 维度 | InkOS Radar | Arc 市场雷达 |
-|---|---|---|
-| 数据源 | 硬编码番茄 SDK 接口 + 起点正则；失败静默跳过；每 6 小时定时跑 | 四档来源 + 出处标签；适配器上线前先实测 robots 和页面结构；起点今天实测为 JS 挑战页，所以只接受粘贴；失败明确报错；不定时 |
-| 证据纪律 | 提示词要求引用证据，输出 schema 里没有证据结构 | 证据 / 解读 / 建议三段带 id 互引；7 条确定性规则先行 |
-| 防公式 | schema 里有 `benchmarkTitles` 字段 | 反信号、≥2 个方向、幸存者偏差段落都是必填；书名泄漏检查 |
-| 隔离 | 独立目录 + 绑定清单（做得好） | 独立追加式表；绑定只能挂书；组装器不读；三条隔离测试 |
-| 显式绑定 | `manage_book_reference` 是模型能调用的工具 | `market.bind` 是 **critical** 级，只能由作者在界面上触发，绑定内容哈希，报告变化后标 stale |
-| 进故事的路径 | 绑定资料进上下文 | 定位卡进上下文（标非事实）；建议只有经作者改写成 premise / instruction 才进入**现有**提案确认流 |
-| 可评测 | 无 | 规则用例进评测集（零成本回归） |
+| 维度 | Arc 市场雷达 |
+|---|---|
+| 数据源 | 四档来源 + 出处标签；适配器上线前先实测 robots 和页面结构；起点今天实测为 JS 挑战页，所以只接受粘贴；失败明确报错；不定时 |
+| 证据纪律 | 证据 / 解读 / 建议三段带 id 互引；7 条确定性规则先行 |
+| 防公式 | 反信号、≥2 个方向、幸存者偏差段落都是必填；书名泄漏检查 |
+| 隔离 | 独立追加式表；绑定只能挂书；组装器不读；三条隔离测试 |
+| 显式绑定 | `market.bind` 是 **critical** 级，只能由作者在界面上触发，绑定内容哈希，报告变化后标 stale |
+| 进故事的路径 | 定位卡进上下文（标非事实）；建议只有经作者改写成 premise / instruction 才进入**现有**提案确认流 |
+| 可评测 | 规则用例进评测集（零成本回归） |
 
 **可以展开讲的三个设计点**
 
@@ -307,5 +279,5 @@ gaps:            ["看不到的东西：落榜书的分母、付费转化、留�
 ## 附：本次调研证据
 
 - 实测脚本：每个 URL 发 1 次 GET、间隔 2 秒、不带 Cookie，原始返回保存在本地临时目录（未入库）。
-- 读码位置：`~/Arc/packages/core/src/agents/radar*.ts`、`~/Arc/packages/core/skills/inkos-*-market-research/`、`~/Arc/packages/core/src/agent/agent-tools.ts`、`~/Arc/packages/core/src/references/*.ts`、`~/Arc/arc-next/src/engine/{db/schema.ts,queries.ts,context/assemble.ts,skills/packs.ts}`、`~/Arc/arc-next/src/shared/ipc.ts`、`~/Arc/docs/arc/REWRITE_INVENTORY.md`。
+- 读码位置：`~/Arc/arc-next/src/engine/{db/schema.ts,queries.ts,context/assemble.ts,skills/packs.ts}`、`~/Arc/arc-next/src/shared/ipc.ts`、`~/Arc/docs/arc/REWRITE_INVENTORY.md`。
 - 网上调研是通过搜索引擎摘要完成的（第三方聚合站、行业报告数字、法律解读），文中都已标【二手】。

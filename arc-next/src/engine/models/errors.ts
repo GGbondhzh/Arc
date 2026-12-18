@@ -4,11 +4,8 @@ export type ModelErrorCode =
 
 export class ModelError extends Error {
   readonly code: ModelErrorCode;
-  /** True when the request may have been processed but no usage came back. Never retried automatically. */
   readonly outcomeUnknown: boolean;
-  /** Tokens this failed request cost. 0 = it never left this Mac. */
   readonly charged: number;
-  /** The same in money, for API backends. */
   readonly costMicro: number;
   constructor(code: ModelErrorCode, message: string, options: { outcomeUnknown?: boolean; charged?: number; costMicro?: number } = {}) {
     super(message);
@@ -20,7 +17,6 @@ export class ModelError extends Error {
   }
 }
 
-/** Retrying these only burns quota or hides a problem the author must fix. */
 export const STOP_ALL: ReadonlySet<ModelErrorCode> = new Set(["QUOTA_CAP", "BUDGET", "RATE_LIMITED", "UNAVAILABLE"]);
 
 export function redact(text: string): string {

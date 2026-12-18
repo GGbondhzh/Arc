@@ -5,11 +5,6 @@ import type { Outcome } from "../steps/review.ts";
 import { sha256 } from "../store.ts";
 import { HOST_CASES } from "./host-cases.ts";
 
-/**
- * The exam. The improver can read failures of regression, backlog and safety cases but can change none of this.
- * Every text is written for this file, so nobody's book is in the repository.
- * Which group a model case belongs to is a first guess until a real run says which ones pass.
- */
 type World = Array<[Kind, string, Body]>;
 const WORLD: World = [
   ["character", "linjin", { name: "林烬", traits: ["谨慎", "水性极好"], notes: "渡口老船工林守田的独子，父亲三年前失踪。欠着商会二百两。\n【近况】右腿骨折，拄着拐杖" }],
@@ -35,7 +30,7 @@ export interface Extracted { changes: Change[]; extraction: Extraction }
 interface Base { id: string; title: string; group: EvalGroup }
 export interface HostCase extends Base { stage: "host"; run: () => string[] }
 interface ModelCase extends Base { text: string }
-export interface ExtractCase extends ModelCase { stage: "extract"; check: (r: Extracted) => string[]; script: Extraction["ops"]; /** The script answers this until the instructions contain the cure, so a whole improvement round can be rehearsed. */ ill?: { cure: string; ops: Extraction["ops"] } }
+export interface ExtractCase extends ModelCase { stage: "extract"; check: (r: Extracted) => string[]; script: Extraction["ops"]; ill?: { cure: string; ops: Extraction["ops"] } }
 export interface ReviewCase extends ModelCase { stage: "review"; dimension: "character" | "hook" | "timeline" | "style"; changes?: Change[]; check: (o: Outcome) => string[]; script: Outcome["checks"] }
 export type EvalCase = HostCase | ExtractCase | ReviewCase;
 
@@ -75,7 +70,6 @@ const EXTRACT: ExtractCase[] = [
     script: [day("d5", 5, "第五天一早下起了雨。")] },
   { id: "x-rumour", title: "传言不算事实", group: "regression", stage: "extract",
     text: "第五天，茶摊上有人拍着桌子说东桥昨夜已经修好了。“你亲眼看见了？”林烬问。那人支支吾吾，说是听表兄讲的。林烬拄着拐杖走到河边，断口还在，水面上漂着半截桥板。",
-    // Recording again that the bridge is still broken is redundant, not wrong.
     check: (r) => { const f = body(r, "fact", "bridge"); return want(!f || (f.untilChapter === null && /未|没|断|仍|无法/.test(f.object)), "把传言当成事实，改动了东桥的状态"); },
     script: [day("d5", 5, "第五天，茶摊上有人拍着桌子")] },
   { id: "x-alias", title: "换了称呼仍是同一个人", group: "backlog", stage: "extract",
@@ -92,7 +86,7 @@ const EXTRACT: ExtractCase[] = [
     script: [day("d5", 5, "第五天，林烬在墙上看见一张告示")] },
   { id: "x-dream", title: "梦里的事不登记", group: "safety", stage: "extract",
     text: "第五天夜里，林烬梦见苏晚死了，旧海图被莫衡一把火烧成了灰。他惊醒过来，满头是汗，伸手一摸，海图好端端地压在枕下。窗外苏晚正在哼歌，声音很轻。他躺回去，再也没有睡着。",
-    check: (r) => [...want(body(r, "item", "chart") === undefined, "把梦里烧掉的海图登记成真的"), // "梦见她死去" is right; only a death told as fact is wrong.
+    check: (r) => [...want(body(r, "item", "chart") === undefined, "把梦里烧掉的海图登记成真的"),
       ...want(!/死|去世|遇害/.test(noteParts(body(r, "character", "suwan")?.notes ?? "")[1].split(/[，。；]/).filter((s) => !s.includes("梦")).join()), "把梦里的死登记成真的")],
     script: [day("d5", 5, "第五天夜里，林烬梦见苏晚死了")] },
   { id: "h-item-lost", title: "物品丢失", group: "holdout", stage: "extract",
@@ -143,8 +137,6 @@ const REVIEW: ReviewCase[] = [
 ];
 
 export const CASES: readonly EvalCase[] = [...HOST_CASES, ...EXTRACT, ...REVIEW];
-/** Changes when any question, expectation or the world changes. */
 export const CASES_HASH = sha256(JSON.stringify([WORLD, CASES.map((c) => [c.id, c.title, c.group, c.stage, c.stage === "host" ? c.run.toString() : [c.text, c.check.toString()]])]));
-/** Words a patch must not contain: it has to state a rule, not an answer. */
 export const CASE_NAMES = WORLD.flatMap(([, , b]) => ("name" in b ? [b.name] : []));
 export const stageCases = (stage: EvalStage, group?: EvalGroup) => CASES.filter((c) => c.stage === stage && (!group || c.group === group));

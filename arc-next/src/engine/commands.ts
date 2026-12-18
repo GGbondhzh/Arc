@@ -8,13 +8,6 @@ import type { JobStore } from "./jobs/store.ts";
 import { referenceOut, type Queries } from "./queries.ts";
 import type { Store } from "./store.ts";
 
-/**
- * Who may do what. The contract in shared/ipc.ts gives every method a level:
- *   read        anyone
- *   reversible  the author; a model step only through proposals.create
- *   external    spends model quota: started by the author, sent by the host within budget, recorded per call
- *   critical    the author, through the window, and nobody else
- */
 export type Caller = "author" | "step";
 const STEP_MAY_DRAFT: ReadonlySet<Method> = new Set(["proposals.create"]);
 
@@ -24,7 +17,6 @@ export function authorize(caller: Caller, method: Method): void {
   if (level !== "read" && !STEP_MAY_DRAFT.has(method)) throw new ArcError("FORBIDDEN", `写作步骤不能执行 ${method}，这需要作者操作`);
 }
 
-/** keys.* never get here: the main process answers them, so a key cannot pass through the part that writes the database. */
 type EngineMethod = Exclude<Method, `keys.${string}`>;
 type Handlers = { [M in EngineMethod]: (input: Input<M>) => Output<M> };
 
