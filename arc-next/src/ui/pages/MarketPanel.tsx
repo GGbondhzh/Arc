@@ -28,7 +28,7 @@ const CARD_FIELDS: Array<{ key: keyof BookCards; label: string; layer: string }>
 const CONFIDENCE = { low: "把握小", mid: "有一定把握", high: "把握较大" } as const;
 const day = (iso: string) => iso.slice(0, 10);
 const input = "w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-3 py-2 text-sm outline-none focus:border-[var(--arc-focus)]";
-const pill = "rounded-full border border-[var(--arc-border-strong)] px-3 py-1 text-xs font-medium transition hover:bg-[var(--arc-accent-soft)] disabled:opacity-45";
+const pill = "shrink-0 whitespace-nowrap rounded-full border border-[var(--arc-border-strong)] px-3 py-1 text-xs font-medium transition hover:bg-[var(--arc-accent-soft)] disabled:opacity-45";
 
 function Problem({ error }: { error: ArcFailure | null }) {
   if (!error) return null;
@@ -58,6 +58,7 @@ export function MarketPanel({ activeBook, settings, onNewBookFromCards, onReview
   const [url, setUrl] = useState("");
   const [urlOrigin, setUrlOrigin] = useState<MarketOrigin>("first_party");
 
+  const [variants, setVariants] = useState<Record<string, string>>({});
   const [reportId, setReportId] = useState<string | null>(null);
   const report = useArcQuery("market.reports.get", reportId ? { id: reportId } : null);
 
@@ -76,8 +77,8 @@ export function MarketPanel({ activeBook, settings, onNewBookFromCards, onReview
     } finally { setBusy(null); }
   }
 
-  async function refreshChart(id: string) {
-    const r = await run(`chart:${id}`, () => call("market.charts.refresh", { id }));
+  async function refreshChart(id: string, variant: string | null) {
+    const r = await run(`chart:${id}`, () => call("market.charts.refresh", { id, variant }));
     if (r) setPicked((p) => (p.includes(r.source.id) ? p : [...p, r.source.id]));
   }
   async function paste(e: React.FormEvent) {
@@ -133,20 +134,30 @@ export function MarketPanel({ activeBook, settings, onNewBookFromCards, onReview
               <p className="text-xs font-medium opacity-75">公开榜单（每个榜单每天最多读一次，只读公开页面）</p>
               {(charts.data ?? []).length === 0 && <p className="text-xs opacity-60">暂时没有可以直接读取的榜单。</p>}
               <ul className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                {(charts.data ?? []).map((c) => (
-                  <li key={c.id} className="rounded-xl border border-[var(--arc-border)] p-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium">{c.platform} · {c.name}</p>
-                        <p className="mt-0.5 text-[11px] leading-relaxed opacity-65">{c.note}</p>
+                {(charts.data ?? []).map((c) => {
+                  const variant = c.variants ? variants[c.id] ?? c.variants[0]?.id ?? null : null;
+                  const last = c.fetched.filter((f) => f.variant === variant).map((f) => f.at).sort().at(-1) ?? null;
+                  const today = last !== null && day(last) === day(new Date().toISOString());
+                  return (
+                    <li key={c.id} className="rounded-xl border border-[var(--arc-border)] p-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium">{c.platform} · {c.name}</p>
+                          <p className="mt-0.5 text-[11px] leading-relaxed opacity-65">{c.note}</p>
+                        </div>
+                        <button type="button" className={pill} disabled={busy !== null} onClick={() => void refreshChart(c.id, variant)}>
+                          {busy === `chart:${c.id}` ? "读取中…" : today ? "选用今天的" : "读取"}
+                        </button>
                       </div>
-                      <button type="button" className={pill} disabled={busy !== null} onClick={() => void refreshChart(c.id)}>
-                        {busy === `chart:${c.id}` ? "读取中…" : c.lastFetchedAt && day(c.lastFetchedAt) === day(new Date().toISOString()) ? "选用今天的" : "读取"}
-                      </button>
-                    </div>
-                    {c.lastFetchedAt && <p className="mt-1 text-[11px] opacity-55">上次读取 {day(c.lastFetchedAt)}</p>}
-                  </li>
-                ))}
+                      {c.variants && (
+                        <select value={variant ?? ""} onChange={(e) => setVariants((v) => ({ ...v, [c.id]: e.target.value }))} aria-label={`${c.platform}${c.name}分类`} className="mt-2 w-full rounded-lg border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-2 py-1 text-xs">
+                          {c.variants.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
+                        </select>
+                      )}
+                      {last && <p className="mt-1 text-[11px] opacity-55">上次读取 {day(last)}</p>}
+                    </li>
+                  );
+                })}
               </ul>
             </div>
 

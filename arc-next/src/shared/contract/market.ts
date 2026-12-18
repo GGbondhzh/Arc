@@ -26,7 +26,9 @@ export type MarketSource = z.infer<typeof MarketSource>;
 export const MarketSourceDetail = MarketSource.extend({ text: z.string(), entries: z.array(MarketEntry) });
 
 export const MarketChart = z.strictObject({
-  id: z.string(), platform: z.string(), name: z.string(), url: z.string(), note: z.string(), lastSourceId: z.string().nullable(), lastFetchedAt: z.string().nullable(),
+  id: z.string(), platform: z.string(), name: z.string(), url: z.string(), note: z.string(),
+  variants: z.array(z.strictObject({ id: z.string(), label: z.string() })).nullable(),
+  fetched: z.array(z.strictObject({ variant: z.string().nullable(), sourceId: z.string(), at: z.string() })),
 });
 
 export const MarketCheck = z.strictObject({ code: z.string(), level: z.enum(["block", "warn"]), message: z.string(), target: z.string().nullable() });
@@ -66,7 +68,7 @@ export const marketMethods = {
   "market.sources.fetch": method("external", z.strictObject({ url, origin: MarketOrigin }), MarketSource, { async: true }),
   "market.sources.hide": method("reversible", z.strictObject({ id: z.string() }), z.strictObject({ hidden: z.literal(true) })),
   "market.charts.list": method("read", z.strictObject({}), z.array(MarketChart), { refreshOn: ["market"] }),
-  "market.charts.refresh": method("external", z.strictObject({ id: z.string() }), z.strictObject({ source: MarketSource, cached: z.boolean() }), { async: true }),
+  "market.charts.refresh": method("external", z.strictObject({ id: z.string(), variant: z.string().nullable() }), z.strictObject({ source: MarketSource, cached: z.boolean() }), { async: true }),
   "market.analyze": method("external", z.strictObject({
     scope: MarketScope, bookId: bookId.nullable(), brief: z.string().trim().min(4).max(2000), sourceIds: z.array(z.string()).max(12),
   }), MarketReport, { async: true }),

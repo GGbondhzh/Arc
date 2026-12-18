@@ -75,7 +75,7 @@ export function marketChecks(f: MarketFindings, sources: readonly CheckSource[],
   for (const [k, v] of Object.entries(f.cards)) { const hit = leakIn(v); if (hit.length) out.push(check("TITLE_LEAK", "warn", `建议卡片里出现了别人的书名：${hit.slice(0, 3).join("、")}`, `cards.${k}`)); }
 
   for (const s of sources) {
-    const at = Date.parse(s.windowEnd ?? s.fetchedAt);
+    const at = Date.parse(s.windowEnd && /^\d{4}-\d{2}-\d{2}/.test(s.windowEnd) ? s.windowEnd : s.fetchedAt);
     if (Number.isFinite(at) && now.getTime() - at > STALE_DAYS * 86_400_000) out.push(check("STALE_EVIDENCE", "warn", `资料 ${s.key} 已超过 ${STALE_DAYS} 天，可能过时了`, s.key));
   }
   return out;

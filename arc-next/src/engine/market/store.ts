@@ -56,9 +56,8 @@ export class MarketStore {
   }
   source(id: string): MarketSource { return summaryOf(this.row(id)); }
   sourceDetail(id: string): StoredSource { const row = this.row(id); return { ...summaryOf(row), text: row.text, entries: JSON.parse(row.entries) as MarketEntry[] }; }
-  latestForChart(chart: string): MarketSource | null {
-    const row = this.db.prepare("SELECT * FROM market_sources WHERE chart=? ORDER BY fetched_at DESC, rowid DESC LIMIT 1").get(chart) as SourceRow | undefined;
-    return row ? summaryOf(row) : null;
+  latestPerChart(): Array<{ chart: string; id: string; at: string }> {
+    return this.db.prepare("SELECT chart, id, MAX(fetched_at) at FROM market_sources WHERE chart IS NOT NULL GROUP BY chart").all() as Array<{ chart: string; id: string; at: string }>;
   }
   fetchedTodayForChart(chart: string): MarketSource | null {
     const row = this.db.prepare("SELECT * FROM market_sources WHERE chart=? AND date(fetched_at,'localtime')=date('now','localtime') ORDER BY fetched_at DESC, rowid DESC LIMIT 1").get(chart) as SourceRow | undefined;

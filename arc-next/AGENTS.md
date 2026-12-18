@@ -51,7 +51,8 @@ src/engine/
   models/types.ts      Backend / ModelCall / ModelRequest / ModelReply
   models/registry.ts   后端注册表 BACKEND_FACTORIES：后端名 → 创建函数
   models/*.ts          claude / agy CLI、DeepSeek / Gemini API、额度账本、计价
-  eval/                评测用例、受限自改进、Judge 校准
+  eval/                评测用例、受限自改进、Judge 校准（market-cases.ts 是市场雷达规则用例）
+  market/              市场雷达：page.ts 打开单个公开页面，charts.ts 公开榜单白名单与解析，checks.ts 确定性规则，analyze.ts 提示词与输出格式，service.ts 串起来，store.ts 只追加的表
   skills/              写作 Skill 加载与启动 SHA-256 校验
 src/ui/
   main.tsx             挂载入口
@@ -109,3 +110,16 @@ src/ui/
 | 章节 | `chapter` | 只有文风卡 `setting/card-style` | 规划把本章章纲细化成场景；上下文带本章和下一章章纲 |
 
 `OUTLINE_LAYER_CARDS` 决定哪些卡片不进章节上下文。界面通过 `chapters.next` 知道下一章属于哪一卷、有没有章纲。
+
+## 8. 市场雷达
+
+| 来源档位 | 谁发起 | 存法 |
+|---|---|---|
+| 不给资料 | 无网络请求 | 报告不许有证据和市场数字（`L0_HAS_NUMBER`） |
+| 作者粘贴 / 作者给的一个公开链接 | 作者点击；先读 robots，遇到验证页、需要登录或空页面就报 `needsPaste` | `market_sources`，只存提取后的文字，不存整页 HTML |
+| 公开榜单白名单（纵横、七猫、番茄分类、晋江月榜） | 作者手动点“读取”，同一榜单每天最多一次 | 同上，另存结构化条目；番茄书名用特殊字体隐藏，不破解，只取名次、状态、在读人数 |
+
+- 分析模型由 `Settings.market` 决定，默认 `deepseek-flash / low`，在设置页“每个环节用哪个 AI”里改。
+- 报告先跑 `checks.ts` 的规则：证据必须是资料原文、数字必须能在引用的证据里找到、至少两个方向且都有反信号、必须写看不到的东西；第一次不合格会让模型重写一次，第二次仍有问题就照实标在报告上。书名泄漏、单一来源、资料过期只提示。
+- 雷达不会改故事：写作步骤和上下文组装不读 `market_*` 表（`tests/architecture.test.ts` 守护）。建议卡片只有两条去向：预填“新建作品”的卡片，或用 `market.apply` 为已有作品生成一份作者提案，确认后才写入 `setting/card-*`，再按第 7 节的分层规则进入大纲、分卷或章节。
+- 新增榜单：在 `charts.ts` 的 `CHARTS` 加一项并写解析函数，把真实页面裁剪成 `tests/fixtures/market/*.html` 夹具并加解析测试；起点不做。

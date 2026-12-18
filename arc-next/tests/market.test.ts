@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { createEngine, type Engine } from "../src/engine/app.ts";
+import { CHARTS, parseFanqie, parseJinjiang, parseQimao, parseZongheng } from "../src/engine/market/charts.ts";
 import { marketChecks, marketNumbers, structureProblems, type CheckSource } from "../src/engine/market/checks.ts";
 import { checkPublicUrl, fetchPublicPage, htmlToText, robotsAllows, type Fetch } from "../src/engine/market/page.ts";
 import { DEFAULT_SETTINGS } from "../src/shared/domain.ts";
@@ -71,7 +72,7 @@ describe("market rules", () => {
     const checks = marketChecks(findings({
       interpretations: [{ ...findings().interpretations[0]!, cites: ["E1"] }],
       cards: { ...findings().cards, tropes: "学雾港旧案那样开局" },
-    }), [{ ...sources()[0]!, fetchedAt: "2020-01-01T00:00:00Z" }, sources()[1]!]);
+    }), [{ ...sources()[0]!, fetchedAt: "2020-01-01T00:00:00Z" }, { ...sources()[1]!, windowEnd: "12-17 24:00" }]);
     expect(checks.filter((c) => c.level === "warn").map((c) => c.code).sort()).toEqual(["SINGLE_SOURCE_MARKET_CLAIM", "STALE_EVIDENCE", "TITLE_LEAK"]);
   });
   it("requires two directions, counter-signals and blind spots", () => {
@@ -190,5 +191,56 @@ describe("market radar in the engine", () => {
     db.close();
     const again = start(site({}), true);
     expect((await ok(again, "settings.get", {})).market).toEqual(DEFAULT_SETTINGS.market);
+  });
+});
+
+const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", "market", `${name}.html`), "utf8");
+
+describe("public chart pages", () => {
+  it("reads Zongheng ranks with their vote units", () => {
+    const r = parseZongheng(fixture("zongheng"));
+    expect(r.entries[0]).toEqual({ rank: 1, title: "无敌天命", author: "青鸾峰上", category: "按月票排", words: null, metric: "10648 月票", blurb: null });
+    expect(r.entries.map((e) => e.rank)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+  it("reads Qimao titles, categories, length and heat", () => {
+    const r = parseQimao(fixture("qimao"));
+    expect(r.entries[0]).toMatchObject({ rank: 1, title: "盖世神医", author: "狐颜乱语", category: "都市·都市高武", words: "连载中 952.01万字", metric: "111.4万 热度" });
+    expect(r.text).toContain("基于昨日书籍热度排行");
+  });
+  it("reads Fanqie ranks and readers but never the hidden titles", () => {
+    const r = parseFanqie(fixture("fanqie"), { id: "539", label: "悬疑脑洞", url: "" });
+    expect(r.windowEnd).toBe("12-17 24:00");
+    expect(r.entries[0]).toEqual({ rank: 1, title: "", author: null, category: "悬疑脑洞", words: "连载中", metric: "在读 372万", blurb: null });
+    expect(r.text).toContain("仅排1000在读以上的作品");
+    expect(JSON.stringify(r)).not.toMatch(/[\uE000-\uF8FF]/);
+  });
+  it("reads the Jinjiang monthly table", () => {
+    const r = parseJinjiang(fixture("jinjiang"));
+    expect(r.entries[0]).toMatchObject({ rank: 1, title: "明月独照我", author: "春风榴火", category: "原创-言情-近代现代-爱情", words: "连载 134699字", metric: "积分 1,336,756,096" });
+    expect(r.entries).toHaveLength(3);
+  });
+  it("only lists whitelisted public pages and never Qidian", () => {
+    expect(CHARTS.map((c) => new URL(c.url).hostname).sort()).toEqual(["fanqienovel.com", "fanqienovel.com", "fanqienovel.com", "fanqienovel.com", "www.jjwxc.net", "www.qimao.com", "www.zongheng.com"]);
+    expect(CHARTS.flatMap((c) => c.variants?.map((v) => new URL(v.url).hostname) ?? []).every((h) => h === "fanqienovel.com")).toBe(true);
+  });
+
+  it("refreshes a chart at most once a day and says so when the page changed", async () => {
+    const seen: string[] = [];
+    const e = start(site({
+      "https://fanqienovel.com/robots.txt": { body: "User-agent: *\nAllow: /", type: "text/plain" },
+      "https://fanqienovel.com/rank/1_2_539": { body: fixture("fanqie") },
+      "https://www.qimao.com/paihang": { body: "<html><body><p>页面改版了，这里没有榜单，只有一段足够长的说明文字用于测试，再多写几个字让它超过四十个字。</p></body></html>" },
+    }, seen));
+    expect(await e.dispatch("market.charts.refresh", { id: "fanqie-male-read", variant: null })).toMatchObject({ ok: false, error: { code: "INVALID" } });
+    const first = await ok(e, "market.charts.refresh", { id: "fanqie-male-read", variant: "539" });
+    expect(first).toMatchObject({ cached: false, source: { tier: "observed", chart: "fanqie-male-read:539", title: "番茄·男频阅读榜·悬疑脑洞", windowEnd: "12-17 24:00", entryCount: 2 } });
+    expect(first.source.notes).toHaveLength(1);
+    const again = await ok(e, "market.charts.refresh", { id: "fanqie-male-read", variant: "539" });
+    expect(again).toMatchObject({ cached: true, source: { id: first.source.id } });
+    expect(seen.filter((u) => u.includes("/rank/"))).toHaveLength(1);
+    expect((await ok(e, "market.charts.list", {})).find((c) => c.id === "fanqie-male-read")?.fetched).toEqual([expect.objectContaining({ variant: "539", sourceId: first.source.id })]);
+    expect(await e.dispatch("market.charts.refresh", { id: "qimao-boy-hot", variant: null })).toMatchObject({ ok: false, error: { code: "CONFLICT", details: { needsPaste: true, reason: "parse_failed" } } });
+    const report = await ok(e, "market.analyze", { scope: "topic", bookId: null, brief: "番茄悬疑脑洞现在什么情况", sourceIds: [first.source.id] });
+    expect(report.checks.filter((c) => c.level === "block")).toEqual([]);
   });
 });

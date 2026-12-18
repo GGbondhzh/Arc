@@ -48,25 +48,29 @@ export class MarketService {
   }
 
   charts(): Output<"market.charts.list"> {
-    return CHARTS.map((c) => { const last = this.o.market.latestForChart(c.id); return { id: c.id, platform: c.platform, name: c.name, url: c.url, note: c.note, lastSourceId: last?.id ?? null, lastFetchedAt: last?.fetchedAt ?? null }; });
+    const latest = this.o.market.latestPerChart();
+    return CHARTS.map((c) => ({
+      id: c.id, platform: c.platform, name: c.name, url: c.url, note: c.note, variants: c.variants?.map(({ id, label }) => ({ id, label })) ?? null,
+      fetched: latest.filter((l) => l.chart === c.id || l.chart.startsWith(`${c.id}:`)).map((l) => ({ variant: l.chart.includes(":") ? l.chart.slice(l.chart.indexOf(":") + 1) : null, sourceId: l.id, at: l.at })),
+    }));
   }
 
-  async refreshChart(id: string): Promise<Output<"market.charts.refresh">> {
-    const chart = chartById(id);
-    const today = this.o.market.fetchedTodayForChart(chart.id);
+  async refreshChart(id: string, variantId: string | null): Promise<Output<"market.charts.refresh">> {
+    const { chart, variant, key, url, label } = chartById(id, variantId);
+    const today = this.o.market.fetchedTodayForChart(key);
     if (today) return { source: today, cached: true };
-    if (this.refreshing.has(chart.id)) throw new ArcError("CONFLICT", "这个榜单正在读取，请稍等");
-    this.refreshing.add(chart.id);
+    if (this.refreshing.has(key)) throw new ArcError("CONFLICT", "这个榜单正在读取，请稍等");
+    this.refreshing.add(key);
     try {
-      const page = await fetchPublicPage(this.o.fetch, chart.url);
-      const parsed = chart.parse(page.html);
-      if (!parsed.entries.length) throw new ArcError("CONFLICT", `没能从${chart.platform}「${chart.name}」页面里读出榜单，可能是网站改版了。可以在浏览器里打开后复制页面文字粘贴进来`, { needsPaste: true, reason: "parse_failed" });
+      const page = await fetchPublicPage(this.o.fetch, url);
+      const parsed = chart.parse(page.html, variant);
+      if (!parsed.entries.length) throw new ArcError("CONFLICT", `没能从${chart.platform}「${label}」页面里读出榜单，可能是网站改版了。可以在浏览器里打开后复制页面文字粘贴进来`, { needsPaste: true, reason: "parse_failed" });
       const source = this.o.market.addSource({
-        tier: "observed", origin: "first_party", platform: chart.platform, chart: chart.id, title: `${chart.platform}·${chart.name}`, url: page.url,
-        windowEnd: parsed.windowEnd, text: parsed.text, entries: parsed.entries, notes: [...page.notes, ...parsed.notes],
+        tier: "observed", origin: "first_party", platform: chart.platform, chart: key, title: `${chart.platform}·${label}`, url: page.url,
+        windowEnd: parsed.windowEnd, text: parsed.text, entries: parsed.entries, notes: [...page.notes.filter((n) => !(n.includes("特殊字体") && parsed.notes.some((x) => x.includes("特殊字体")))), ...parsed.notes],
       });
       return { source, cached: false };
-    } finally { this.refreshing.delete(chart.id); }
+    } finally { this.refreshing.delete(key); }
   }
 
   async analyze(i: Input<"market.analyze">): Promise<MarketReport> {
@@ -127,7 +131,7 @@ export class MarketService {
 
 function label(s: StoredSource): string {
   const parts = [s.title, TIER_LABEL[s.tier], ORIGIN_LABEL[s.origin], s.url ? `来源 ${s.url}` : null, `收录于 ${s.fetchedAt.slice(0, 10)}`, s.windowEnd ? `统计截至 ${s.windowEnd}` : null];
-  return `${parts.filter(Boolean).join("；")}${s.notes.length ? `\n（${s.notes.join("；")}）` : ""}`;
+  return `${parts.filter(Boolean).join("；")}${s.notes.length ? `（${s.notes.join("；")}）` : ""}`;
 }
 
 function bookBrief(reads: Queries, bookId: string): string {

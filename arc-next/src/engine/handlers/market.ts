@@ -10,7 +10,7 @@ export const marketHandlers = (s: Services): Handlers<"market"> => {
     "market.sources.fetch": (i) => market().fetchUrl(i),
     "market.sources.hide": (i) => market().hide(i.id),
     "market.charts.list": () => market().charts(),
-    "market.charts.refresh": (i) => market().refreshChart(i.id),
+    "market.charts.refresh": (i) => market().refreshChart(i.id, i.variant),
     "market.analyze": (i) => market().analyze(i),
     "market.reports.list": () => market().reports(),
     "market.reports.get": (i) => market().report(i.id),
