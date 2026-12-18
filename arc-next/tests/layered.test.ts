@@ -68,7 +68,29 @@ describe("outline, then volume outline, then chapter", () => {
     expect(() => e.runner.start(book, { kind: "volume", volume: 1, instruction: "" })).toThrow(/已经写完/);
     expect(nextChapter(e.reads, book)).toMatchObject({ chapter: 6, volume: { number: 2 }, outline: null });
     const v2 = await e.run(book, { kind: "volume", volume: 2, instruction: "" });
-    expect(e.store.proposalDetail(v2.job.proposalId!).content.title).toBe("第 2 卷章纲（第 6–10 章）");
+    expect(v2.steps.map((s) => s.name)).toEqual(["recap", "outline", "propose"]);
+    const { content } = e.store.proposalDetail(v2.job.proposalId!);
+    expect(content.title).toBe("第 2 卷章纲（第 6–10 章），附第 1 卷回顾");
+    expect(content.changes[0]).toMatchObject({ kind: "summary", id: "volume-1", body: { chapter: 5, events: expect.stringContaining("林烬") } });
+    e.accept(v2.job.proposalId!);
+    expect(e.store.entityMap(book).current.has("summary/volume-1")).toBe(true);
+  });
+
+  it("writes the next volume's chapters with the recap in place of the finished volume's chapter summaries", async () => {
+    const prompts: ModelRequest[] = [];
+    const e = make((r) => prompts.push(r)), book = e.store.createBook("渡口").id;
+    e.accept((await e.run(book, FOUNDATION)).job.proposalId!);
+    for (let i = 0; i < 5; i++) e.accept((await e.run(book, CHAPTER)).job.proposalId!);
+    e.accept((await e.run(book, { kind: "volume", volume: 2, instruction: "" })).job.proposalId!);
+    expect(prompts.find((r) => r.purpose === "outline")!.prompt).toMatch(/第 1 卷回顾：第 1 卷：/);
+    e.accept((await e.run(book, CHAPTER)).job.proposalId!);
+    prompts.length = 0;
+    const seventh = await e.run(book, CHAPTER);
+    const plan = prompts.find((r) => r.purpose === "plan")!.prompt;
+    expect(plan).toMatch(/## Earlier volumes in brief\n- Volume 1 \(chapters 1-5\): EN 第 1 卷：/);
+    expect(plan).toMatch(/- Chapter 6: /);
+    expect(seventh.context?.included).toContainEqual({ label: "第 1 卷回顾", protected: true });
+    expect(seventh.context?.archived).toBeGreaterThan(0);
   });
 
   it("checks that the outline covers the requested chapters with known hooks", () => {

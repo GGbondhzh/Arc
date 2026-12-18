@@ -93,6 +93,64 @@ describe("context", () => {
   });
 });
 
+describe("folding finished volumes", () => {
+  const summary = (n: number, events: string): Change => ({ kind: "summary", id: `ch-${n}`, expectVersion: 0, body: { chapter: n, events, changes: "" } });
+  const event = (n: number, i: number, text: string): Change => ({ kind: "event", id: `e${n}-${i}`, expectVersion: 0, body: { day: n, chapter: n, description: text, flashback: false } });
+  const fact = (n: number, i: number, text: string): Change => ({ kind: "fact", id: `f${n}-${i}`, expectVersion: 0, body: { subject: "linjin", predicate: `第${n}章事实${i}`, object: text, fromChapter: n, untilChapter: null } });
+  const recap = (v: number, to: number, events: string): Change => ({ kind: "summary", id: `volume-${v}`, expectVersion: 0, body: { chapter: to, events, changes: "海图在苏晚手里" } });
+  const book30 = (recaps: Change[], volumeSize = 10, written = 20, chapters = 30) => {
+    const vols = Array.from({ length: chapters / volumeSize }, (_, v) => setting(`volume-${v + 1}`, `第${v + 1}卷任务`, [`第${v * volumeSize + 1}-${(v + 1) * volumeSize}章`]));
+    commit(store, book, content([setting("brief", "少年与火"), setting("rules", "不得御空飞行"), character("linjin", "林烬"), character("suwan", "苏晚"), ...vols]));
+    for (let n = 1; n <= written; n++) commit(store, book, content([
+      character(`npc${n}`, `过客${n}号`),
+      summary(n, `第${n}章，林烬在渡口遇见过客${n}号，${"潮水涨落".repeat(25)}`),
+      ...[1, 2, 3].map((i) => event(n, i, `第${n}章第${i}件事，${"雨".repeat(40)}`)),
+      ...[1, 2, 3].map((i) => fact(n, i, `第${n}章确立的第${i}条，${"盐".repeat(40)}`)),
+    ], chapter(n, `第${n}章正文。林烬推开门。${"风".repeat(300)}`)));
+    if (recaps.length) commit(store, book, content(recaps));
+  };
+
+  it("swaps a finished volume's chapter summaries and events for its recap, and keeps them findable", () => {
+    book30([recap(1, 10, "林烬在渡口查清沉船来历"), recap(2, 20, "林烬与苏晚结盟，过客5号背叛")]);
+    const p = assembleContext(store, { bookId: book, chapter: 21, budget: 20000, query: "" });
+    expect(p.text).toMatch(/## 往卷回顾\n- 第 1 卷（第 1–10 章）：林烬在渡口查清沉船来历；卷末：海图在苏晚手里\n- 第 2 卷/);
+    expect(p.included).toContainEqual({ label: "第 2 卷回顾", protected: true });
+    expect(p.included).toContainEqual({ label: "第 1 卷回顾", protected: false });
+    expect(p.text).toMatch(/第 20 章：第20章，林烬/);
+    expect(p.text).not.toMatch(/第 12 章：第12章/);
+    expect(p.text).not.toMatch(/第12章第1件事/);
+    expect(p.text).not.toMatch(/过客12号/);
+    expect(p.archived).toBeGreaterThan(40);
+    expect(p.omitted).toEqual([]);
+    const asked = assembleContext(store, { bookId: book, chapter: 21, budget: 20000, query: "过客12号又回来了" });
+    expect(asked.text).toMatch(/npc12「过客12号」/);
+    expect(asked.text).toMatch(/第 12 章：第12章/);
+  });
+
+  it("keeps the previous chapter in full even when it closed a folded volume, and ignores recaps of volumes not yet finished", () => {
+    book30([recap(2, 20, "第二卷回顾"), recap(3, 30, "第三卷回顾")]);
+    const p = assembleContext(store, { bookId: book, chapter: 21, budget: 20000, query: "" });
+    expect(p.text).toMatch(/第 20 章：第20章/);
+    expect(p.text).toMatch(/第20章第1件事/);
+    expect(p.text).not.toMatch(/第三卷回顾/);
+    expect(p.text).toMatch(/第2章第1件事/);
+    expect(p.text).not.toMatch(/第12章第1件事/);
+  });
+
+  it("leaves far fewer items out of a long book once its volumes are folded", () => {
+    const omittedAt = (recaps: Change[]) => {
+      book = store.createBook(`长篇${recaps.length}`).id;
+      book30(recaps, 5, 29);
+      return assembleContext(store, { bookId: book, chapter: 30, budget: 6000, query: "" });
+    };
+    const plain = omittedAt([]), folded = omittedAt([1, 2, 3, 4, 5].map((v) => recap(v, v * 5, `第${v}卷回顾`)));
+    expect(plain.omitted.length).toBeGreaterThan(100);
+    expect(folded.omitted.length).toBeLessThan(plain.omitted.length / 2);
+    expect(folded.text).toMatch(/第 5 卷（第 21–25 章）：第5卷回顾/);
+    expect(folded.tokens).toBeLessThanOrEqual(6000);
+  });
+});
+
 it("gives each step its own part of the method, marked as method only", () => {
   const packs = loadSkillPacks(SKILLS_DIR);
   expect(packs.zh.extract.text).toMatch(/Hook identity and lifecycle/);

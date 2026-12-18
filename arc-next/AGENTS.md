@@ -109,6 +109,8 @@ src/ui/
 | 分卷章纲 | `volume`（`steps/volume.ts`） | 同上，从 `setting/card-*` 读取 | 本卷尚未写的每章一条 `outline/chapter-N`，每次最多 30 章一批 |
 | 章节 | `chapter` | 只有文风卡 `setting/card-style` | 规划把本章章纲细化成场景；上下文带本章和下一章章纲 |
 
+按卷折叠：写新一卷章纲时，`volume` 任务先为已写完、还没有回顾的前一卷生成卷回顾（`recap` 步骤，用分卷章纲那一档模型），存为 `summary/volume-N`，和章纲放在同一份提案里给作者确认。写章组装上下文时（`context/assemble.ts`），有回顾的已完结卷：回顾进“往卷回顾”（最近一卷必带），该卷的逐章摘要、时间线、事实收起；当前卷和下一章章纲里都没出现的人物、物品也收起。收起的内容只在名字或全文检索命中时带回，最多 `maxPassages` 条；`Pack.archived` 记收起的条数。`trials/fold-curve.ts` 用合成数据对比折叠前后的未放入项增长。
+
 `OUTLINE_LAYER_CARDS` 决定哪些卡片不进章节上下文。界面通过 `chapters.next` 知道下一章属于哪一卷、有没有章纲。
 
 ## 8. 市场雷达

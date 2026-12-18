@@ -199,7 +199,7 @@ export class Queries {
       calls: this.all(`SELECT c.id, s.name step, c.backend, c.model, c.effort, c.status, c.skill_hash skillHash, c.context_hash contextHash, c.tuning, c.estimate, c.charged, c.input, c.output, c.cache_read cacheRead, c.cache_write cacheWrite, c.thinking, c.cost_micro/1e6 costCny, c.duration_ms durationMs, c.error, c.started_at startedAt
         FROM model_calls c JOIN job_steps s ON s.id=c.step_id WHERE s.job_id=? ORDER BY c.id`, id),
       plan,
-      context: context && { tokens: context.tokens, budget: context.budget, included: context.included, omitted: context.omitted, gaps: context.gaps },
+      context: context && { tokens: context.tokens, budget: context.budget, included: context.included, omitted: context.omitted, archived: context.archived ?? 0, gaps: context.gaps },
       draft: draft && { title: plan?.title ?? "", text: draft.text },
       ...this.jobFindings(job.proposalId, last<Issue[]>("verify") ?? []),
     };
