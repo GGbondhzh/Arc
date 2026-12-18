@@ -19,7 +19,7 @@ interface JobPipelineStripProps {
 }
 
 const PHASES = ["构思情节", "撰写正文", "检查前后一致", "交给你过目"] as const;
-const VOLUME_PHASES = ["读取设定", "逐章排纲", "交给你过目"] as const;
+const VOLUME_PHASES = ["回顾前情", "逐章排纲", "交给你过目"] as const;
 
 function phaseOf(job: JobItem): number {
   if (job.kind === "volume") return job.status === "ready" || job.step === "propose" ? 2 : job.step === "outline" ? 1 : 0;

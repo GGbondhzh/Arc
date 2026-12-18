@@ -4,6 +4,7 @@ import type {
 } from "../../shared/domain.ts";
 import type { ArcFailure, Entity, ErrorCode, KeyTestResult } from "../../shared/ipc.ts";
 import { HOOK_STATUS_LABEL, type KeyCardState } from "./labels.ts";
+import { recapVolume } from "../../shared/domain.ts";
 
 export function formatPatchSummary(patch: Patch | null): string {
   if (!patch) return "内置初始配置";
@@ -215,7 +216,7 @@ export function entityTitle(entity: Entity, nameOf: NameOf = sameId): string {
     case "fact":
       return `${nameOf(entity.body.subject)} · ${entity.body.predicate}`;
     case "summary":
-      return `第 ${entity.body.chapter} 章摘要`;
+      return recapVolume(entity.id) === undefined ? `第 ${entity.body.chapter} 章摘要` : `第 ${recapVolume(entity.id)} 卷回顾`;
     case "outline":
       return `第 ${entity.body.chapter} 章章纲${entity.body.title ? ` · ${entity.body.title}` : ""}`;
   }

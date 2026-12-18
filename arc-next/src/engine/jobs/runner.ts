@@ -22,7 +22,7 @@ interface Submit<T, U> extends Ask {
   finish?: (value: T) => U;
   recover?: (error: ModelError) => U;
 }
-export const stageOf = (name: StepName): Stage => (name.startsWith("review.") ? "review" : name) as Stage;
+export const stageOf = (name: StepName): Stage => (name.startsWith("review.") ? "review" : name === "recap" ? "outline" : name) as Stage;
 
 export interface StepContext {
   q: Queries; job: JobRow; settings: Settings; tuning: Tuning; skills: Skills; hash: (text: string) => string;

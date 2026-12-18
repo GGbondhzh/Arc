@@ -79,6 +79,10 @@ export function scriptedAnswer(r: ModelRequest): { text: string; structured?: un
         chapter, title: `潮声之${chapter}`, goal: `林烬在第 ${chapter} 章离沉船更近一步`, events: [`林烬在渡口发现第 ${chapter} 条线索`, "苏晚帮他认出海图上的古字"],
         hooks: chapter % 2 === 0 ? [{ id: "bell", action: "advance", how: "退潮时又听见钟声" }] : [], endState: `林烬拿到第 ${chapter} 条线索` })) });
     }
+    case "recap": {
+      const [, v] = /【本卷】第 (\d+) 卷/.exec(r.prompt) ?? ["", "1"], names = /【本卷反复出现的人物】(.+)/.exec(r.prompt)?.[1] ?? "";
+      return json({ events: `第 ${v} 卷：${names}在渡口追查海图，找到沉船的位置。`, changes: `第 ${v} 卷末，海图在苏晚手里。` });
+    }
     case "plan": return json(PLAN(n));
     case "draft": return { text: prose(n, n === 2 ? target * 0.5 : target) };
     case "revise": {

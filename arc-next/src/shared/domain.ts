@@ -63,6 +63,8 @@ export type BookCards = z.infer<typeof BookCards>;
 export const CARD_IDS = { positioning: "card-positioning", tropes: "card-tropes", structure: "card-structure", style: "card-style" } as const satisfies Record<keyof BookCards, string>;
 export const OUTLINE_LAYER_CARDS: readonly string[] = [CARD_IDS.positioning, CARD_IDS.tropes, CARD_IDS.structure];
 export const outlineId = (chapter: number) => `chapter-${chapter}`;
+export const recapId = (volume: number) => `volume-${volume}`;
+export const recapVolume = (id: string) => { const m = /^volume-(\d+)$/.exec(id); return m ? Number(m[1]) : undefined; };
 
 export const JobSpec = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("foundation"), premise: text(4000), chapters: z.int().min(3).max(2000), cards: BookCards.optional() }),
@@ -73,7 +75,7 @@ export const JobSpec = z.discriminatedUnion("kind", [
 export type JobSpec = z.infer<typeof JobSpec>;
 export const JobStatus = z.enum(["running", "interrupted", "failed", "ready", "cancelled"]);
 export type JobStatus = z.infer<typeof JobStatus>;
-export const StepName = z.enum(["foundation.frame", "foundation.cast", "outline", "localize", "plan", "context", "draft", "extract", "verify", "revise",
+export const StepName = z.enum(["foundation.frame", "foundation.cast", "outline", "recap", "localize", "plan", "context", "draft", "extract", "verify", "revise",
   "review.character", "review.hook", "review.timeline", "review.style", "propose"]);
 export type StepName = z.infer<typeof StepName>;
 export const StepStatus = z.enum(["running", "done", "failed", "interrupted", "outcome_unknown"]);

@@ -144,6 +144,7 @@ export const STEP_NAME_LABEL: Record<StepName, string> = {
   "foundation.frame": "建书框架",
   "foundation.cast": "建书角色与伏笔",
   outline: "分卷章纲",
+  recap: "上一卷回顾",
   localize: "设定英译",
   plan: "章节备忘",
   context: "引用检索",

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Dimension, Issue, Kind, Review } from "../../shared/domain.ts";
+import { recapVolume } from "../../shared/domain.ts";
 import type { Entity } from "../../shared/ipc.ts";
 import type { ProposalDetail } from "../lib/types.ts";
 import { KIND_LABEL, PROPOSAL_STATUS_LABEL, SOURCE_KIND_LABEL } from "../lib/labels.ts";
@@ -109,7 +110,7 @@ export function ProposalReview({ detail, entities, spend, busyAction, onConfirm,
   const eyebrow = awaiting
     ? chapter
       ? "新章节已写好，等你过目"
-      : content.changes.length > 0 && content.changes.every((c) => c.kind === "outline")
+      : content.changes.length > 0 && content.changes.some((c) => c.kind === "outline") && content.changes.every((c) => c.kind === "outline" || (c.kind === "summary" && recapVolume(c.id) !== undefined))
         ? "章纲已排好，等你过目"
         : isFoundation
         ? "故事设定已生成，等你过目"

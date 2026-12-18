@@ -30,7 +30,7 @@ export const jobsMethods = {
     steps: z.array(z.strictObject({ id: z.int(), name: StepName, round: z.int(), status: StepStatus, error: z.string().nullable(), startedAt: z.string(), endedAt: z.string().nullable() })),
     calls: z.array(ModelCallRecord),
     plan: z.unknown().nullable(),
-    context: z.strictObject({ tokens: z.int(), budget: z.int(), included: z.array(z.strictObject({ label: z.string(), protected: z.boolean() })), omitted: z.array(z.string()), gaps: z.array(z.string()) }).nullable(),
+    context: z.strictObject({ tokens: z.int(), budget: z.int(), included: z.array(z.strictObject({ label: z.string(), protected: z.boolean() })), omitted: z.array(z.string()), archived: z.int(), gaps: z.array(z.string()) }).nullable(),
     draft: z.strictObject({ title: z.string(), text: z.string() }).nullable(),
     issues: z.array(Issue), reviews: z.array(Review),
   }), { refreshOn: ["jobs"] }),

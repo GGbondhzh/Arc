@@ -1,4 +1,4 @@
-import { CARD_IDS, DEFAULT_TUNING, OUTLINE_LAYER_CARDS, outlineId, type Body, type Citation, type Kind, type Language } from "../../shared/domain.ts";
+import { CARD_IDS, DEFAULT_TUNING, OUTLINE_LAYER_CARDS, outlineId, recapVolume, type Body, type Citation, type Kind, type Language } from "../../shared/domain.ts";
 import type { Entity } from "../../shared/ipc.ts";
 import { estimateTokens } from "../models/ledger.ts";
 import type { Queries } from "../queries.ts";
@@ -11,7 +11,7 @@ import { volumeRange } from "./volumes.ts";
 export class ContextError extends Error {}
 export interface Pack {
   text: string; tokens: number; budget: number; citations: Citation[];
-  included: Array<{ label: string; protected: boolean }>; omitted: string[]; gaps: string[];
+  included: Array<{ label: string; protected: boolean }>; omitted: string[]; archived: number; gaps: string[];
 }
 export interface ContextRequest {
   bookId: string; chapter: number; budget: number;
@@ -22,13 +22,13 @@ export interface ContextRequest {
   maxPassages?: number;
 }
 
-const SECTIONS = ["全书设定", "文风", "当前分卷", "本章章纲", "下一章章纲", "人物", "秘密与知情范围", "未回收的伏笔", "物品", "其他设定", "已确立的事实", "时间线", "前情提要", "上一章结尾", "旧章节片段", "参考资料"] as const;
+const SECTIONS = ["全书设定", "文风", "当前分卷", "本章章纲", "下一章章纲", "人物", "秘密与知情范围", "未回收的伏笔", "物品", "其他设定", "已确立的事实", "时间线", "往卷回顾", "前情提要", "上一章结尾", "旧章节片段", "参考资料"] as const;
 type Section = (typeof SECTIONS)[number];
 const ENGLISH: Record<Section, string> = {
   全书设定: "Book setup", 文风: "Style card", 当前分卷: "Current volume", 本章章纲: "Outline for this chapter", 下一章章纲: "Outline for the next chapter (leave it for the next chapter, do not write it now)", 人物: "Characters", 秘密与知情范围: "Secrets and who knows them", 未回收的伏笔: "Open hooks", 物品: "Objects", 其他设定: "Other settings",
-  已确立的事实: "Established facts", 时间线: "Timeline", 前情提要: "Story so far", 上一章结尾: "How the last chapter ended (original Chinese)", 旧章节片段: "Passages from earlier chapters (original Chinese)", 参考资料: "Reference material",
+  已确立的事实: "Established facts", 时间线: "Timeline", 往卷回顾: "Earlier volumes in brief", 前情提要: "Story so far", 上一章结尾: "How the last chapter ended (original Chinese)", 旧章节片段: "Passages from earlier chapters (original Chinese)", 参考资料: "Reference material",
 };
-interface Chunk { section: Section; label: string; text: string; protected: boolean; citation: Citation; chapter?: number; searchedOnly?: boolean }
+interface Chunk { section: Section; label: string; text: string; protected: boolean; citation: Citation; chapter?: number; searchedOnly?: boolean; archived?: boolean }
 const TAIL = 900;
 
 const entityCitation = (e: Entity, label: string): Citation => ({ source: "entity", id: `${e.kind}/${e.id}`, version: e.version, hash: sha256(JSON.stringify(e.body)), label });
@@ -49,8 +49,16 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
   const chunks: Chunk[] = [], en = r.language === "en-zh";
   const terms = en ? glossary(q, r.bookId) : [];
   const tr = (zh: string) => { const t = en ? q.localization(sha256(zh)) : undefined; return t !== undefined && !lostNames(zh, t, terms).length ? t : zh; };
-  const add = (section: Section, e: Entity, label: string, text: string, isProtected: boolean, chapter?: number) =>
-    chunks.push({ section, label, text, protected: isProtected, citation: entityCitation(e, label), ...(chapter === undefined ? {} : { chapter }) });
+  const add = (section: Section, e: Entity, label: string, text: string, isProtected: boolean, chapter?: number, archived = false) =>
+    chunks.push({ section, label, text, protected: isProtected, citation: entityCitation(e, label), ...(chapter === undefined ? {} : { chapter }), ...(archived && !isProtected ? { archived } : {}) });
+
+  const ranges = new Map(of("setting").flatMap((s) => { const n = /^volume-(\d+)$/.exec(s.id), range = n ? volumeRange(s.body) : undefined; return n && range ? [[Number(n[1]), range] as const] : []; }));
+  const recaps = of("summary").flatMap((s) => { const v = recapVolume(s.id), range = v === undefined ? undefined : ranges.get(v); return v !== undefined && range && range[1] < r.chapter ? [{ s, v, range }] : []; }).sort((a, b) => a.v - b.v);
+  const folded = (chapter: number) => recaps.some(({ range }) => range[0] <= chapter && chapter <= range[1]), latest = recaps.at(-1);
+  const live = latest && [r.query, latest.s.body.events, latest.s.body.changes, previous?.text ?? "",
+    ...of("summary").filter((s) => recapVolume(s.id) === undefined && s.body.chapter > latest.range[1]).map((s) => `${s.body.events}${s.body.changes}`),
+    ...of("outline").filter((o) => o.body.chapter === r.chapter || o.body.chapter === r.chapter + 1).map((o) => outlineText(o.body))].join("\n");
+  const asleep = (name: string | undefined) => live !== undefined && name !== undefined && !live.includes(name);
 
   for (const s of of("setting")) {
     if (OUTLINE_LAYER_CARDS.includes(s.id)) continue;
@@ -65,7 +73,7 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
   }
   for (const c of characters) {
     const parts = focus.has(c.id) ? noteParts(c.body.notes) : [];
-    add("人物", c, `人物「${c.body.name}」${focus.has(c.id) ? "" : "（简况）"}`, `${c.id}「${c.body.name}」${tr(c.body.traits.join("、"))}${parts.map((part, i) => (part ? `${en ? ". " : "。"}${i ? (en ? "Now: " : "近况：") : ""}${tr(part)}` : "")).join("")}`, focus.has(c.id));
+    add("人物", c, `人物「${c.body.name}」${focus.has(c.id) ? "" : "（简况）"}`, `${c.id}「${c.body.name}」${tr(c.body.traits.join("、"))}${parts.map((part, i) => (part ? `${en ? ". " : "。"}${i ? (en ? "Now: " : "近况：") : ""}${tr(part)}` : "")).join("")}`, focus.has(c.id), undefined, asleep(c.body.name));
   }
   const knowledge = of("knowledge");
   for (const s of of("secret")) {
@@ -82,16 +90,18 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
   }
   for (const i of of("item")) {
     const holder = i.body.holderId;
-    add("物品", i, `物品「${i.body.name}」`, en ? `${i.id}「${i.body.name}」 ${holder ? `held by ${nameOf.get(holder)}` : "held by nobody"}` : `${i.id}「${i.body.name}」${holder ? `在${nameOf.get(holder)}手里` : "无人持有"}`, holder !== null && focus.has(holder));
+    add("物品", i, `物品「${i.body.name}」`, en ? `${i.id}「${i.body.name}」 ${holder ? `held by ${nameOf.get(holder)}` : "held by nobody"}` : `${i.id}「${i.body.name}」${holder ? `在${nameOf.get(holder)}手里` : "无人持有"}`, holder !== null && focus.has(holder), undefined, asleep(i.body.name) && (holder === null || asleep(nameOf.get(holder))));
   }
   for (const f of of("fact")) {
     if (f.body.untilChapter !== null && f.body.untilChapter < r.chapter) continue;
-    add("已确立的事实", f, `事实 ${f.id}`, en ? `${f.id}: ${tr(factText(f.body))} (since chapter ${f.body.fromChapter})` : `${f.id}：${factText(f.body)}（第 ${f.body.fromChapter} 章起）`, false, f.body.fromChapter);
+    add("已确立的事实", f, `事实 ${f.id}`, en ? `${f.id}: ${tr(factText(f.body))} (since chapter ${f.body.fromChapter})` : `${f.id}：${factText(f.body)}（第 ${f.body.fromChapter} 章起）`, false, f.body.fromChapter, folded(f.body.fromChapter));
   }
   for (const e of of("event")) add("时间线", e, `事件 ${e.id}`, en ? `Day ${e.body.day} (chapter ${e.body.chapter}${e.body.flashback ? ", flashback" : ""}): ${tr(e.body.description)}`
-    : `第 ${e.body.day} 天（第 ${e.body.chapter} 章${e.body.flashback ? "，回忆" : ""}）：${e.body.description}`, e.body.chapter === r.chapter - 1 && !e.body.flashback, e.body.chapter);
-  for (const s of of("summary")) add("前情提要", s, `第 ${s.body.chapter} 章摘要`, en ? `Chapter ${s.body.chapter}: ${tr(s.body.events)}${s.body.changes ? ` Changes: ${tr(s.body.changes)}` : ""}`
-    : `第 ${s.body.chapter} 章：${s.body.events}${s.body.changes ? `；变化：${s.body.changes}` : ""}`, s.body.chapter === r.chapter - 1, s.body.chapter);
+    : `第 ${e.body.day} 天（第 ${e.body.chapter} 章${e.body.flashback ? "，回忆" : ""}）：${e.body.description}`, e.body.chapter === r.chapter - 1 && !e.body.flashback, e.body.chapter, folded(e.body.chapter));
+  for (const { s, v, range } of recaps) add("往卷回顾", s, `第 ${v} 卷回顾`, en ? `Volume ${v} (chapters ${range[0]}-${range[1]}): ${tr(s.body.events)}${s.body.changes ? ` By the end: ${tr(s.body.changes)}` : ""}`
+    : `第 ${v} 卷（第 ${range[0]}–${range[1]} 章）：${s.body.events}${s.body.changes ? `；卷末：${s.body.changes}` : ""}`, v === latest!.v, range[1]);
+  for (const s of of("summary")) if (recapVolume(s.id) === undefined) add("前情提要", s, `第 ${s.body.chapter} 章摘要`, en ? `Chapter ${s.body.chapter}: ${tr(s.body.events)}${s.body.changes ? ` Changes: ${tr(s.body.changes)}` : ""}`
+    : `第 ${s.body.chapter} 章：${s.body.events}${s.body.changes ? `；变化：${s.body.changes}` : ""}`, s.body.chapter === r.chapter - 1, s.body.chapter, folded(s.body.chapter));
 
   for (const { number } of q.chapters(r.bookId)) {
     if (number >= r.chapter) continue;
@@ -110,9 +120,10 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
   const hits = (c: Chunk) => names.filter((n) => c.text.includes(n)).length;
   const exact = optional.map((c, i) => [i, hits(c)] as const).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([i]) => i);
   const searched = fullText(optional.map((c) => c.text), query);
-  const recent = optional.map((c, i) => [i, c] as const).filter(([, c]) => !c.searchedOnly).sort((a, b) => (b[1].chapter ?? 0) - (a[1].chapter ?? 0)).map(([i]) => i);
-  let found = 0;
-  const ranked = fuse([exact, searched, recent]).map((i) => optional[i]!).filter((c) => !c.searchedOnly || ++found <= (r.maxPassages ?? DEFAULT_TUNING.maxPassages));
+  const recent = optional.map((c, i) => [i, c] as const).filter(([, c]) => !c.searchedOnly && !c.archived).sort((a, b) => (b[1].chapter ?? 0) - (a[1].chapter ?? 0)).map(([i]) => i);
+  let found = 0, woken = 0;
+  const most = r.maxPassages ?? DEFAULT_TUNING.maxPassages;
+  const ranked = fuse([exact, searched, recent]).map((i) => optional[i]!).filter((c) => (!c.searchedOnly || ++found <= most) && (!c.archived || ++woken <= most));
 
   const cost = (c: Chunk) => estimateTokens(c.text) + 4, omitted: string[] = [];
   let chosen = chunks.filter((c) => c.protected), tokens = chosen.reduce((n, c) => n + cost(c), 0);
@@ -137,8 +148,8 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
   const gaps = [...new Set(r.needs ?? [])].filter((n) => !all.includes(n));
   const seen = new Set<string>();
   return {
-    text: SECTIONS.flatMap((s) => { const own = chosen.filter((c) => c.section === s); return own.length ? [`## ${en ? ENGLISH[s] : s}\n${own.map((c) => (s === "上一章结尾" ? c.text : `- ${c.text}`)).join("\n")}`] : []; }).join("\n\n"),
-    tokens, budget: r.budget, gaps, omitted: [...new Set(omitted)],
+    text: SECTIONS.flatMap((s) => { const own = chosen.filter((c) => c.section === s).sort((a, b) => (s === "往卷回顾" ? (a.chapter ?? 0) - (b.chapter ?? 0) : 0)); return own.length ? [`## ${en ? ENGLISH[s] : s}\n${own.map((c) => (s === "上一章结尾" ? c.text : `- ${c.text}`)).join("\n")}`] : []; }).join("\n\n"),
+    tokens, budget: r.budget, gaps, omitted: [...new Set(omitted)], archived: chunks.filter((c) => c.archived && !ranked.includes(c)).length,
     citations: chosen.map((c) => c.citation).filter((c) => { const k = `${c.source}/${c.id}`; return !seen.has(k) && !!seen.add(k); }),
     included: chosen.map((c) => ({ label: c.label, protected: c.protected })),
   };
