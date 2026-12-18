@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { createRoot } from "react-dom/client";
 import {
   DEFAULT_SETTINGS,
   type ApiProvider,
@@ -11,68 +10,30 @@ import {
   type Score,
   type Settings,
   type StageChoice,
-} from "../shared/domain.ts";
-import type { ArcApi, Entity, Input, Method, Output } from "../shared/ipc.ts";
+} from "../../shared/domain.ts";
+import type { ArcApi, Entity, Input, Method, Output } from "../../shared/ipc.ts";
 import {
   ArcLogo,
-  ChapterIcon,
-  EvalIcon,
-  JudgeIcon,
   MenuIcon,
   MoonIcon,
   PlusIcon,
-  PreferenceIcon,
-  ProposalIcon,
   ShieldIcon,
   SunIcon,
-  TraceIcon,
-  TruthIcon,
-} from "./components/ArcIcons.tsx";
-import { ChaptersPanel } from "./components/ChaptersPanel.tsx";
-import { EvalPanel } from "./components/EvalPanel.tsx";
-import { JudgePanel } from "./components/JudgePanel.tsx";
-import { NewBookPanel } from "./components/NewBookPanel.tsx";
-import { ProposalPanel } from "./components/ProposalPanel.tsx";
-import { SettingsPanel } from "./components/SettingsPanel.tsx";
-import { TracePanel } from "./components/TracePanel.tsx";
-import { TruthPanel } from "./components/TruthPanel.tsx";
-import {
-  API_PROVIDER_LABEL,
-  formatArcError,
-  formatCny,
-  type AffectedChapter,
-  type Book,
-  type ChapterDetail,
-  type ChapterListItem,
-  type CommitItem,
-  type EngineStatus,
-  type EvalCasesResponse,
-  type EvalDetail,
-  type EvalRun,
-  type FactHistoryItem,
-  type FormattedError,
-  type JobDetail,
-  type JobItem,
-  type JudgeSample,
-  type JudgeSamplesResponse,
-  type KeyStatus,
-  type KeyTestResult,
-  type PreferenceItem,
-  type ProposalDetail,
-  type ProposalSummary,
-  type ReferenceDetail,
-  type ReferenceItem,
-  type TuningVersion,
-} from "./lib/arc-client.ts";
-import "./main.css";
+} from "../components/ArcIcons.tsx";
+import { ChaptersPanel } from "../pages/ChaptersPanel.tsx";
+import { EvalPanel } from "../pages/EvalPanel.tsx";
+import { JudgePanel } from "../pages/JudgePanel.tsx";
+import { NewBookPanel } from "../pages/NewBookPanel.tsx";
+import { ProposalPanel } from "../pages/ProposalPanel.tsx";
+import { SettingsPanel } from "../pages/SettingsPanel.tsx";
+import { TracePanel } from "../pages/TracePanel.tsx";
+import { TruthPanel } from "../pages/TruthPanel.tsx";
+import type { AffectedChapter, Book, ChapterDetail, ChapterListItem, CommitItem, EngineStatus, EvalCasesResponse, EvalDetail, EvalRun, FactHistoryItem, JobDetail, JobItem, JudgeSample, JudgeSamplesResponse, KeyStatus, KeyTestResult, PreferenceItem, ProposalDetail, ProposalSummary, ReferenceDetail, ReferenceItem, TuningVersion } from "../lib/types.ts";
+import { API_PROVIDER_LABEL } from "../lib/labels.ts";
+import { formatArcError, formatCny, type FormattedError } from "../lib/format.ts";
+import { DEFAULT_PAGE, isPageId, PAGES, type PageId } from "./pages.ts";
 
-declare global {
-  interface Window {
-    arc: ArcApi;
-  }
-}
-
-type ActiveView = "proposals" | "new-book" | "chapters" | "truth" | "trace" | "eval" | "judge" | "settings";
+type ActiveView = PageId;
 
 interface SuccessBanner {
   tone: "success";
@@ -91,24 +52,12 @@ function getInitialDark(): boolean {
 }
 
 function getInitialView(): ActiveView {
-  if (typeof window === "undefined") return "proposals";
+  if (typeof window === "undefined") return DEFAULT_PAGE;
   const tab = new URLSearchParams(window.location.search).get("tab");
-  if (
-    tab === "truth" ||
-    tab === "chapters" ||
-    tab === "new-book" ||
-    tab === "trace" ||
-    tab === "eval" ||
-    tab === "judge" ||
-    tab === "settings" ||
-    tab === "proposals"
-  ) {
-    return tab;
-  }
-  return "proposals";
+  return isPageId(tab) ? tab : DEFAULT_PAGE;
 }
 
-function App() {
+export function App() {
   const [activeView, setActiveView] = useState<ActiveView>(getInitialView);
   const [dark, setDark] = useState<boolean>(getInitialDark);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -1096,21 +1045,16 @@ function App() {
   const pendingProposals = proposals.filter((p) => p.status === "awaiting_author").length;
   const candidatePreferences = preferences.filter((p) => p.status === "candidate").length;
 
-  const navItems: Array<{
-    id: ActiveView;
-    label: string;
-    badge?: number;
-    icon: typeof ProposalIcon;
-  }> = [
-    { id: "proposals", label: "工作台", badge: pendingProposals, icon: ProposalIcon },
-    { id: "new-book", label: "新建书", icon: PlusIcon },
-    { id: "chapters", label: "章节", badge: chapters.length, icon: ChapterIcon },
-    { id: "truth", label: "真相", badge: entities.length, icon: TruthIcon },
-    { id: "trace", label: "Trace", badge: jobs.length, icon: TraceIcon },
-    { id: "eval", label: "评测", badge: evalRuns.length, icon: EvalIcon },
-    { id: "judge", label: "Judge", badge: judgeData?.samples.length ?? 0, icon: JudgeIcon },
-    { id: "settings", label: "设置", badge: candidatePreferences, icon: PreferenceIcon },
-  ];
+  const badges: Partial<Record<PageId, number>> = {
+    proposals: pendingProposals,
+    chapters: chapters.length,
+    truth: entities.length,
+    trace: jobs.length,
+    eval: evalRuns.length,
+    judge: judgeData?.samples.length ?? 0,
+    settings: candidatePreferences,
+  };
+  const navItems = PAGES.map((page) => ({ ...page, badge: badges[page.id] }));
 
   const sidebarContent = (
     <div className="flex h-full flex-col gap-4">
@@ -1632,4 +1576,3 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);

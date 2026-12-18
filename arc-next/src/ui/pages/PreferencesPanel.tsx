@@ -1,13 +1,9 @@
 import { useState } from "react";
 import type { PreferenceRule } from "../../shared/domain.ts";
-import {
-  PREFERENCE_SOURCE_LABEL,
-  PREFERENCE_STATUS_LABEL,
-  PREFERENCE_TYPE_LABEL,
-  formatPreferenceRule,
-  type PreferenceItem,
-} from "../lib/arc-client.ts";
-import { PlusIcon } from "./ArcIcons.tsx";
+import type { PreferenceItem } from "../lib/types.ts";
+import { PREFERENCE_SOURCE_LABEL, PREFERENCE_STATUS_LABEL, PREFERENCE_TYPE_LABEL } from "../lib/labels.ts";
+import { formatPreferenceRule } from "../lib/format.ts";
+import { PlusIcon } from "../components/ArcIcons.tsx";
 
 interface PreferencesPanelProps {
   preferences: PreferenceItem[];

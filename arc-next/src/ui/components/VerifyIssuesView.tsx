@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Dimension, Issue, Review } from "../../shared/domain.ts";
-import { DIMENSION_LABEL } from "../lib/arc-client.ts";
+import { DIMENSION_LABEL } from "../lib/labels.ts";
 
 const DIMENSIONS: Dimension[] = ["character", "hook", "timeline", "style"];
 

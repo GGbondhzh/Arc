@@ -1,21 +1,12 @@
 import { useMemo, useState } from "react";
 import type { Change, Language, ProposalContent, ProposalStatus } from "../../shared/domain.ts";
 import type { Entity } from "../../shared/ipc.ts";
-import {
-  KIND_LABEL,
-  PROPOSAL_STATUS_LABEL,
-  SOURCE_KIND_LABEL,
-  formatBodyPreview,
-  type ChapterListItem,
-  type CommitItem,
-  type JobDetail,
-  type JobItem,
-  type ProposalDetail,
-  type ProposalSummary,
-} from "../lib/arc-client.ts";
-import { PlusIcon, UndoIcon } from "./ArcIcons.tsx";
-import { JobPipelineStrip } from "./JobPipelineStrip.tsx";
-import { VerifyIssuesView } from "./VerifyIssuesView.tsx";
+import type { ChapterListItem, CommitItem, JobDetail, JobItem, ProposalDetail, ProposalSummary } from "../lib/types.ts";
+import { KIND_LABEL, PROPOSAL_STATUS_LABEL, SOURCE_KIND_LABEL } from "../lib/labels.ts";
+import { formatBodyPreview } from "../lib/format.ts";
+import { PlusIcon, UndoIcon } from "../components/ArcIcons.tsx";
+import { JobPipelineStrip } from "../components/JobPipelineStrip.tsx";
+import { VerifyIssuesView } from "../components/VerifyIssuesView.tsx";
 
 interface ProposalPanelProps {
   bookTitle: string;

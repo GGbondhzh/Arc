@@ -1,29 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { BACKENDS, DEFAULT_SETTINGS, STAGES, effortFor } from "../src/shared/domain.ts";
 import { ERROR_CODES, type Entity } from "../src/shared/ipc.ts";
-import {
-  DIMENSION_LABEL,
-  EVAL_GROUP_LABEL,
-  JUDGE_ASPECT_LABEL,
-  KEY_CARD_STATE_LABEL,
-  KEY_TEST_ERROR_LABEL,
-  KIND_LABEL,
-  LANGUAGE_LABEL,
-  STAGE_LABEL,
-  entitySummary,
-  entityTitle,
-  extractHumanEdited,
-  extractStaleCitations,
-  formatArcError,
-  formatBodyPreview,
-  formatCheckedAt,
-  formatCny,
-  formatPatchSummary,
-  formatPreferenceRule,
-  getKeyCardState,
-  locateQuoteRange,
-} from "../src/ui/lib/arc-client.ts";
-import { quotaPercent } from "../src/ui/components/SettingsPanel.tsx";
+import { DIMENSION_LABEL, EVAL_GROUP_LABEL, JUDGE_ASPECT_LABEL, KEY_CARD_STATE_LABEL, KEY_TEST_ERROR_LABEL, KIND_LABEL, LANGUAGE_LABEL, STAGE_LABEL } from "../src/ui/lib/labels.ts";
+import { entitySummary, entityTitle, extractHumanEdited, extractStaleCitations, formatArcError, formatBodyPreview, formatCheckedAt, formatCny, formatPatchSummary, formatPreferenceRule, getKeyCardState, locateQuoteRange } from "../src/ui/lib/format.ts";
+import { quotaPercent } from "../src/ui/pages/SettingsPanel.tsx";
 
 describe("R1 UI Contract Helpers (arc-client)", () => {
   it("formats all 11 real engine ERROR_CODES into Chinese alerts", () => {
