@@ -87,7 +87,7 @@ describe("R1 UI Contract Helpers (arc-client)", () => {
         citations: [{ source: "entity", id: "core_rule", label: "沉钟潮汐律", usedVersion: 1, currentVersion: 2 }],
       },
     });
-    expect(res.title).toContain("仍然确认");
+    expect(res.title).toContain("仍然采用");
     expect(res.staleCitations).toEqual([
       { source: "entity", id: "core_rule", label: "沉钟潮汐律", usedVersion: 1, currentVersion: 2 },
     ]);
@@ -110,7 +110,7 @@ describe("R1 UI Contract Helpers (arc-client)", () => {
         issues: [{ code: "HOOK_OVERDUE", message: "伏笔超期", quote: null, fact: "hook/old_map" }],
       },
     });
-    expect(res.title).toContain("放行理由");
+    expect(res.title).toContain("写明原因");
     expect(res.blockingIssues?.[0]?.code).toBe("HOOK_OVERDUE");
     expect(res.blockingIssues?.[0]?.fact).toBe("hook/old_map");
   });

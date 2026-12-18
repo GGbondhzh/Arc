@@ -1,24 +1,19 @@
-import { ChapterIcon, EvalIcon, JudgeIcon, PlusIcon, PreferenceIcon, ProposalIcon, TraceIcon, TruthIcon } from "../components/ArcIcons.tsx";
-
-export type Audience = "writer" | "developer";
+import { ChapterIcon, PlusIcon, PreferenceIcon, ProposalIcon, TruthIcon } from "../components/ArcIcons.tsx";
 
 export interface PageDef {
   id: string;
   label: string;
   icon: typeof ProposalIcon;
-  audience: Audience;
   needsBook: boolean;
+  inNav: boolean;
 }
 
 export const PAGES = [
-  { id: "proposals", label: "工作台", icon: ProposalIcon, audience: "writer", needsBook: true },
-  { id: "new-book", label: "新建书", icon: PlusIcon, audience: "writer", needsBook: false },
-  { id: "chapters", label: "章节", icon: ChapterIcon, audience: "writer", needsBook: true },
-  { id: "truth", label: "真相", icon: TruthIcon, audience: "writer", needsBook: true },
-  { id: "trace", label: "Trace", icon: TraceIcon, audience: "developer", needsBook: true },
-  { id: "eval", label: "评测", icon: EvalIcon, audience: "developer", needsBook: false },
-  { id: "judge", label: "Judge", icon: JudgeIcon, audience: "developer", needsBook: false },
-  { id: "settings", label: "设置", icon: PreferenceIcon, audience: "writer", needsBook: false },
+  { id: "proposals", label: "写作", icon: ProposalIcon, needsBook: true, inNav: true },
+  { id: "chapters", label: "章节", icon: ChapterIcon, needsBook: true, inNav: true },
+  { id: "truth", label: "故事设定", icon: TruthIcon, needsBook: true, inNav: true },
+  { id: "new-book", label: "新建作品", icon: PlusIcon, needsBook: false, inNav: false },
+  { id: "settings", label: "设置", icon: PreferenceIcon, needsBook: false, inNav: true },
 ] as const satisfies readonly PageDef[];
 
 export type PageId = (typeof PAGES)[number]["id"];

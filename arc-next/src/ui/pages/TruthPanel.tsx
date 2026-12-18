@@ -3,31 +3,35 @@ import { KINDS, type Kind } from "../../shared/domain.ts";
 import type { Entity } from "../../shared/ipc.ts";
 import type { FactHistoryItem, ReferenceDetail, ReferenceItem } from "../lib/types.ts";
 import { KIND_LABEL } from "../lib/labels.ts";
-import { entitySummary, entityTitle, formatBodyPreview } from "../lib/format.ts";
+import { entitySummary, entityTitle, formatBodyPreview, nameLookup, type NameOf } from "../lib/format.ts";
 import { PlusIcon } from "../components/ArcIcons.tsx";
 
 interface TruthPanelProps {
   bookId: string;
   bookTitle: string;
   currentRevision: number;
-  viewingRevision: number;
   entities: Entity[];
   references: ReferenceItem[];
-  onSelectRevision: (revision: number) => void;
   loadHistory: (kind: Kind, id: string) => Promise<FactHistoryItem[]>;
   loadReference: (id: string) => Promise<ReferenceDetail | null>;
   onSaveReference: (input: { id?: string; bookId: string | null; title: string; text: string }) => Promise<boolean>;
   onRemoveReference: (id: string) => Promise<boolean>;
 }
 
+function historySummary(kind: Kind, id: string, body: unknown, nameOf: NameOf): string {
+  try {
+    return entitySummary({ kind, id, body } as unknown as Entity, nameOf);
+  } catch {
+    return formatBodyPreview(body);
+  }
+}
+
 export function TruthPanel({
   bookId,
   bookTitle,
   currentRevision,
-  viewingRevision,
   entities,
   references,
-  onSelectRevision,
   loadHistory,
   loadReference,
   onSaveReference,
@@ -49,6 +53,8 @@ export function TruthPanel({
   const [refGlobal, setRefGlobal] = useState(false);
   const [savingRef, setSavingRef] = useState(false);
 
+  const nameOf = useMemo(() => nameLookup(entities), [entities]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return entities.filter((e) => {
@@ -56,11 +62,11 @@ export function TruthPanel({
       if (!q) return true;
       return (
         e.id.toLowerCase().includes(q) ||
-        entityTitle(e).toLowerCase().includes(q) ||
-        entitySummary(e).toLowerCase().includes(q)
+        entityTitle(e, nameOf).toLowerCase().includes(q) ||
+        entitySummary(e, nameOf).toLowerCase().includes(q)
       );
     });
-  }, [entities, kindFilter, query]);
+  }, [entities, kindFilter, query, nameOf]);
 
   const active = useMemo(() => {
     return filtered.find((e) => `${e.kind}:${e.id}` === selectedKey) ?? filtered[0] ?? null;
@@ -100,12 +106,6 @@ export function TruthPanel({
     };
   }, [selectedRefId, references, subTab, loadReference]);
 
-  const revisionOptions = useMemo(() => {
-    const list: number[] = [];
-    for (let r = currentRevision; r >= 0; r -= 1) list.push(r);
-    return list;
-  }, [currentRevision]);
-
   async function handleSaveRef(e: React.FormEvent) {
     e.preventDefault();
     if (!refTitle.trim() || !refText.trim()) return;
@@ -130,26 +130,19 @@ export function TruthPanel({
   }
 
   return (
-    <section aria-label="真相事实与参考资料" className="space-y-4">
+    <section aria-label="故事设定" className="space-y-4">
       <div className="arc-surface-card p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-medium tracking-wide uppercase opacity-60">
-              事实与资料 · 《{bookTitle}》
-            </p>
-            <h2 className="mt-1 text-xl font-semibold tracking-tight">
-              {subTab === "facts"
-                ? `版本化故事事实（查看 r${viewingRevision}${viewingRevision < currentRevision ? ` · 历史快照，当前 r${currentRevision}` : " · 最新"}）`
-                : `参考资料库（只读引用 · 共 ${references.length} 份）`}
-            </h2>
+            <h2 className="text-2xl font-semibold tracking-tight">故事设定</h2>
             <p className="mt-1 text-sm opacity-75">
               {subTab === "facts"
-                ? "事实只能通过作者确认的提案写入数据库；支持按任意修订号回看历史快照。"
-                : "第三类记忆：只读参考资料（背景考据、术语表等），模型写作时可引用但绝不自动转为硬事实。"}
+                ? `《${bookTitle}》的人物、地点、规则和伏笔。只有你采用过的内容才会出现在这里。`
+                : "背景考据、术语表等资料。写作时会参考，但不会被当成故事设定。"}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <div role="tablist" aria-label="真相与资料切换" className="flex gap-1 rounded-full border border-[var(--arc-border-strong)] p-0.5">
+            <div role="tablist" aria-label="设定与资料切换" className="flex gap-1 rounded-full border border-[var(--arc-border-strong)] p-0.5">
               <button
                 type="button"
                 role="tab"
@@ -159,7 +152,7 @@ export function TruthPanel({
                   subTab === "facts" ? "arc-glass-pill-active" : "opacity-75 hover:bg-[var(--arc-accent-soft)]"
                 }`}
               >
-                故事事实 ({entities.length})
+                设定 ({entities.length})
               </button>
               <button
                 type="button"
@@ -170,27 +163,9 @@ export function TruthPanel({
                   subTab === "references" ? "arc-glass-pill-active" : "opacity-75 hover:bg-[var(--arc-accent-soft)]"
                 }`}
               >
-                参考资料 ({references.length})
+                资料 ({references.length})
               </button>
             </div>
-            {subTab === "facts" && (
-              <label className="flex items-center gap-1.5">
-                <span className="opacity-70">修订号</span>
-                <select
-                  aria-label="选择回看修订号"
-                  value={viewingRevision}
-                  onChange={(e) => onSelectRevision(Number(e.target.value))}
-                  className="rounded-full border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-3 py-1 font-mono text-xs"
-                >
-                  {revisionOptions.map((r) => (
-                    <option key={r} value={r}>
-                      r{r}
-                      {r === currentRevision ? "（当前）" : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
             {subTab === "references" && (
               <button
                 type="button"
@@ -204,7 +179,7 @@ export function TruthPanel({
                 className="arc-glass-pill-active inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 font-semibold"
               >
                 <PlusIcon className="h-3.5 w-3.5" />
-                新增参考资料
+                添加资料
               </button>
             )}
           </div>
@@ -212,7 +187,7 @@ export function TruthPanel({
 
         {subTab === "facts" && (
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <div role="tablist" aria-label="事实分类筛选" className="flex flex-wrap gap-1.5">
+            <div role="tablist" aria-label="设定分类筛选" className="flex flex-wrap gap-1.5">
               <button
                 type="button"
                 role="tab"
@@ -253,7 +228,7 @@ export function TruthPanel({
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜索 ID、角色、设定…"
+                placeholder="搜索人物、地点、设定…"
                 className="w-52 rounded-full border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-3.5 py-1.5 text-xs outline-none focus:border-[var(--arc-focus)]"
               />
             </label>
@@ -263,7 +238,7 @@ export function TruthPanel({
         {subTab === "references" && showRefForm && (
           <form onSubmit={handleSaveRef} className="arc-surface-subtle mt-4 space-y-3 p-4">
             <p className="text-xs font-semibold">
-              {editingRefId ? `更新参考资料（${editingRefId} · 生成新版本）` : "新增参考资料"}
+              {editingRefId ? "修改资料" : "添加资料"}
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <input
@@ -283,7 +258,7 @@ export function TruthPanel({
                     onChange={(e) => setRefGlobal(e.target.checked)}
                     className="h-4 w-4 rounded"
                   />
-                  <span>全局资料（跨书可用）</span>
+                  <span>所有作品都能用</span>
                 </label>
               )}
             </div>
@@ -292,7 +267,7 @@ export function TruthPanel({
               required
               value={refText}
               onChange={(e) => setRefText(e.target.value)}
-              placeholder="输入参考资料正文…"
+              placeholder="粘贴或输入资料内容…"
               className="w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface)] p-3 text-xs leading-6"
             />
             <div className="flex justify-end gap-2">
@@ -308,7 +283,7 @@ export function TruthPanel({
                 disabled={savingRef}
                 className="arc-glass-pill-active rounded-full px-4 py-1.5 text-xs font-semibold disabled:opacity-45"
               >
-                {savingRef ? "保存中…" : "保存参考资料"}
+                {savingRef ? "保存中…" : "保存资料"}
               </button>
             </div>
           </form>
@@ -321,11 +296,11 @@ export function TruthPanel({
             {filtered.length === 0 ? (
               <p className="p-6 text-center text-sm opacity-65">
                 {entities.length === 0
-                  ? "当前修订号下暂无故事事实。前往「工作台」确认提案即可写入。"
-                  : "没有匹配当前筛选条件的事实记录。"}
+                  ? "还没有设定。新建作品或采用章节后，设定会出现在这里。"
+                  : "没有找到符合条件的设定。"}
               </p>
             ) : (
-              <ul className="space-y-1.5" aria-label="事实实体列表">
+              <ul className="space-y-1.5" aria-label="设定条目列表">
                 {filtered.map((item) => {
                   const key = `${item.kind}:${item.id}`;
                   const isSelected = active && `${active.kind}:${active.id}` === key;
@@ -345,13 +320,10 @@ export function TruthPanel({
                           <span className="rounded-md border border-[var(--arc-border)] px-2 py-0.5 text-[11px] font-medium opacity-80">
                             {KIND_LABEL[item.kind]}
                           </span>
-                          <span className="font-mono text-[11px] opacity-60">
-                            v{item.version} · r{item.revision}
-                          </span>
                         </div>
-                        <p className="mt-1.5 font-semibold tracking-tight">{entityTitle(item)}</p>
+                        <p className="mt-1.5 font-semibold tracking-tight">{entityTitle(item, nameOf)}</p>
                         <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed opacity-75">
-                          {entitySummary(item)}
+                          {entitySummary(item, nameOf)}
                         </p>
                       </button>
                     </li>
@@ -363,7 +335,7 @@ export function TruthPanel({
 
           <div className="arc-surface-card p-6">
             {!active ? (
-              <p className="py-12 text-center text-sm opacity-65">请选择左侧实体查看结构化内容与版本历史。</p>
+              <p className="py-12 text-center text-sm opacity-65">选一条设定查看详情和变化历史。</p>
             ) : (
               <div className="space-y-6">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--arc-border)] pb-4">
@@ -372,29 +344,19 @@ export function TruthPanel({
                       <span className="rounded-md border border-[var(--arc-border-strong)] px-2 py-0.5 text-xs font-medium">
                         {KIND_LABEL[active.kind]}
                       </span>
-                      <span className="font-mono text-xs opacity-60">{active.id}</span>
-                      <span className="rounded-full bg-[var(--arc-accent-soft)] px-2.5 py-0.5 font-mono text-xs font-semibold">
-                        v{active.version} · r{active.revision}
-                      </span>
                     </div>
-                    <h3 className="mt-2 text-2xl font-semibold tracking-tight">{entityTitle(active)}</h3>
-                    <p className="mt-1 text-sm opacity-80">{entitySummary(active)}</p>
+                    <h3 className="mt-2 text-2xl font-semibold tracking-tight">{entityTitle(active, nameOf)}</h3>
+                    <p className="mt-1 text-sm opacity-80">{entitySummary(active, nameOf)}</p>
                   </div>
                 </div>
 
-                <div>
-                  <h4 className="text-xs font-semibold tracking-wide uppercase opacity-60">结构化字段</h4>
-                  <pre className="arc-surface-subtle mt-2 overflow-x-auto p-4 font-mono text-xs leading-6 whitespace-pre-wrap">
-                    {formatBodyPreview(active.body)}
-                  </pre>
-                </div>
 
                 <div>
                   <h4 className="text-xs font-semibold tracking-wide uppercase opacity-60">
-                    版本演化历史（Append-Only · {history.length} 版）
+                    {`变化历史（${history.length} 个版本）`}
                   </h4>
                   {loadingHistory ? (
-                    <p className="mt-3 text-xs opacity-65">正在读取版本历史…</p>
+                    <p className="mt-3 text-xs opacity-65">正在读取…</p>
                   ) : history.length === 0 ? (
                     <p className="mt-3 text-xs opacity-65">暂无历史记录。</p>
                   ) : (
@@ -406,21 +368,22 @@ export function TruthPanel({
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
-                              <span className="font-mono font-semibold">v{h.version}</span>
-                              <span className="rounded border border-[var(--arc-border)] px-1.5 py-0.5 font-mono opacity-75">
-                                r{h.revision}
-                              </span>
+                              <span className="font-mono font-semibold">{`第 ${h.version} 版`}</span>
                               {h.body === null && (
                                 <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-rose-700 dark:text-rose-300">
                                   已删除
                                 </span>
                               )}
                             </div>
-                            <span className="font-mono opacity-60">{h.createdAt}</span>
+                            <span className="font-mono opacity-60">
+                              {new Date(h.createdAt).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" })}
+                            </span>
                           </div>
-                          <pre className="mt-2 overflow-x-auto font-mono text-[11px] leading-5 opacity-85 whitespace-pre-wrap">
-                            {formatBodyPreview(h.body)}
-                          </pre>
+                          {h.body !== null && (
+                              <p className="mt-2 leading-relaxed opacity-85">
+                                {historySummary(active.kind, active.id, h.body, nameOf)}
+                              </p>
+                            )}
                         </li>
                       ))}
                     </ol>
@@ -434,7 +397,7 @@ export function TruthPanel({
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
           <div className="arc-surface-card p-3">
             {references.length === 0 ? (
-              <p className="p-6 text-center text-sm opacity-65">暂无参考资料，点击右上角「新增参考资料」添加。</p>
+              <p className="p-6 text-center text-sm opacity-65">还没有资料，可以点右上角“添加资料”。</p>
             ) : (
               <ul className="space-y-1.5" aria-label="参考资料列表">
                 {references.map((r) => {
@@ -452,7 +415,7 @@ export function TruthPanel({
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2 text-[11px] opacity-65">
-                          <span>{r.bookId ? "本书资料" : "全局资料"}</span>
+                          <span>{r.bookId ? "本作品" : "所有作品"}</span>
                           <span className="font-mono">v{r.version}</span>
                         </div>
                         <p className="mt-1 text-sm font-semibold">{r.title}</p>
@@ -467,14 +430,14 @@ export function TruthPanel({
 
           <div className="arc-surface-card p-6">
             {!selectedRefDetail ? (
-              <p className="py-12 text-center text-sm opacity-65">请选择左侧参考资料查看正文。</p>
+              <p className="py-12 text-center text-sm opacity-65">选一份资料查看内容。</p>
             ) : (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--arc-border)] pb-4">
                   <div>
                     <div className="flex items-center gap-2 text-xs">
                       <span className="rounded border border-[var(--arc-border-strong)] px-2 py-0.5">
-                        {selectedRefDetail.bookId ? "本书资料" : "全局资料"}
+                        {selectedRefDetail.bookId ? "本作品" : "所有作品"}
                       </span>
                       <span className="font-mono opacity-65">v{selectedRefDetail.version}</span>
                     </div>
@@ -492,7 +455,7 @@ export function TruthPanel({
                       }}
                       className="rounded-full border border-[var(--arc-border-strong)] px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--arc-accent-soft)]"
                     >
-                      编辑新版本
+                      修改
                     </button>
                     <button
                       type="button"

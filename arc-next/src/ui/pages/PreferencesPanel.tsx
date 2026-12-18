@@ -53,23 +53,18 @@ export function PreferencesPanel({ preferences, onDecide, onAdd }: PreferencesPa
   }
 
   return (
-    <section aria-label="作者偏好候选确认" className="space-y-4">
+    <section aria-label="我的偏好" className="space-y-4">
       <div className="arc-surface-card p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-medium tracking-wide uppercase opacity-60">
-              跨书作者偏好 · 与单书故事事实物理分离
-            </p>
-            <h2 className="mt-1 text-xl font-semibold tracking-tight">
-              作者偏好候选队列与已生效规则
-            </h2>
+            <h3 className="text-base font-semibold tracking-tight">我的偏好</h3>
             <p className="mt-1 text-sm opacity-75">
-              候选条目不会生效，须经作者确认；你也可以直接声明偏好规则，立即生效并替换同主题旧规则。
+              Arc 写作时会遵守这些要求，对你所有作品都生效。从你的修改里学到的新偏好，需要你点头才会生效。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="rounded-full border border-amber-500/40 bg-amber-500/12 px-3 py-1 font-medium text-amber-800 dark:text-amber-200">
-              待确认 {candidates.length}
+              待你确认 {candidates.length}
             </span>
             <span className="rounded-full border border-emerald-500/40 bg-emerald-500/12 px-3 py-1 font-medium text-emerald-800 dark:text-emerald-200">
               已生效 {confirmed.length}
@@ -80,7 +75,7 @@ export function PreferencesPanel({ preferences, onDecide, onAdd }: PreferencesPa
               className="arc-glass-pill-active inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 font-semibold transition hover:opacity-90"
             >
               <PlusIcon className="h-3.5 w-3.5" />
-              新增偏好规则
+              添加偏好
             </button>
           </div>
         </div>
@@ -89,7 +84,7 @@ export function PreferencesPanel({ preferences, onDecide, onAdd }: PreferencesPa
           <form
             onSubmit={handleAddSubmit}
             className="arc-surface-subtle mt-4 space-y-3 p-4"
-            aria-label="新增作者偏好规则"
+            aria-label="添加偏好"
           >
             <div className="flex flex-wrap items-center gap-2">
               {(["avoid_word", "max_sentence", "style"] as const).map((t) => (
@@ -180,7 +175,7 @@ export function PreferencesPanel({ preferences, onDecide, onAdd }: PreferencesPa
                 disabled={submitting}
                 className="arc-glass-pill-active rounded-full px-4 py-1.5 text-xs font-semibold transition hover:opacity-90 disabled:opacity-45"
               >
-                {submitting ? "保存中…" : "声明并立即生效"}
+                {submitting ? "保存中…" : "添加"}
               </button>
             </div>
           </form>
@@ -190,11 +185,11 @@ export function PreferencesPanel({ preferences, onDecide, onAdd }: PreferencesPa
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="arc-surface-card p-5">
           <h3 className="text-sm font-semibold tracking-tight">
-            待确认候选（{candidates.length} · 尚未生效）
+            建议的偏好（{candidates.length}，确认后才生效）
           </h3>
           {candidates.length === 0 ? (
             <p className="arc-surface-subtle mt-3 p-6 text-center text-sm opacity-70">
-              当前没有待确认的作者偏好候选。
+              暂时没有新的建议。
             </p>
           ) : (
             <ul className="mt-3 space-y-3" aria-label="待确认偏好候选列表">
@@ -219,14 +214,14 @@ export function PreferencesPanel({ preferences, onDecide, onAdd }: PreferencesPa
                         onClick={() => void onDecide(item.id, "reject")}
                         className="rounded-full border border-[var(--arc-border-strong)] px-3.5 py-1.5 text-xs font-semibold transition hover:bg-[var(--arc-accent-soft)]"
                       >
-                        驳回候选
+                        忽略
                       </button>
                       <button
                         type="button"
                         onClick={() => void onDecide(item.id, "confirm")}
                         className="arc-glass-pill-active rounded-full px-4 py-1.5 text-xs font-semibold transition hover:opacity-90"
                       >
-                        确认生效
+                        采用
                       </button>
                     </div>
                   </li>
@@ -238,11 +233,11 @@ export function PreferencesPanel({ preferences, onDecide, onAdd }: PreferencesPa
 
         <div className="arc-surface-card p-5">
           <h3 className="text-sm font-semibold tracking-tight">
-            已生效规则（{confirmed.length}）
+            正在生效（{confirmed.length}）
           </h3>
           {confirmed.length === 0 ? (
             <p className="arc-surface-subtle mt-3 p-6 text-center text-sm opacity-70">
-              暂无已生效的作者偏好规则。可点击右上角「新增偏好规则」直接声明。
+              还没有偏好。可以点右上角“添加偏好”。
             </p>
           ) : (
             <ul className="mt-3 space-y-3" aria-label="已生效作者偏好列表">
@@ -269,7 +264,7 @@ export function PreferencesPanel({ preferences, onDecide, onAdd }: PreferencesPa
           {archived.length > 0 && (
             <div className="mt-5 border-t border-[var(--arc-border)] pt-4">
               <h4 className="text-xs font-semibold uppercase opacity-60">
-                已归档记录（{archived.length}）
+                过去的记录（{archived.length}）
               </h4>
               <ul className="mt-2 space-y-1.5 text-xs opacity-70">
                 {archived.map((item) => {
