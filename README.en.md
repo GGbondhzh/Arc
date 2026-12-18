@@ -2,7 +2,7 @@
 
 [中文](README.md)
 
-Arc Next is a local-first, single-user writing agent for long-form fiction, shipped as a macOS desktop app. It is built on the nine agent-governance principles of AI Native CRM: the model reasons and proposes changes, the database guards the facts, and the author makes every final decision.
+Arc Next is a local-first, single-user writing agent for long-form fiction, shipped as a macOS desktop app. The model reasons and proposes changes, the database guards the facts, and the author makes every final decision.
 
 **Iron rule: truth files own the facts · the agent owns the reasoning · the author owns the final decision.**
 
