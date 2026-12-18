@@ -2,22 +2,27 @@ import { useEffect, useState } from "react";
 import type { Language } from "../../shared/domain.ts";
 import type { JobDetail, JobItem } from "../lib/types.ts";
 import { formatSpend } from "../lib/format.ts";
+import { useArcQuery } from "../lib/use-arc.ts";
 
 interface JobPipelineStripProps {
+  bookId: string;
   jobs: JobItem[];
   selectedJobId: string;
   selectedJobDetail: JobDetail | null;
   hasOpenProposal: boolean;
   onSelectJob: (jobId: string) => void;
   onStartChapter: (instruction: string, targetChars: number, language?: Language) => Promise<void>;
+  onStartVolume: (volume: number, instruction: string) => Promise<void>;
   onResumeJob: (jobId: string, acknowledgeUnknown?: boolean) => Promise<void>;
   onStopJob: (jobId: string) => Promise<void>;
   onDiscardJob: (jobId: string) => Promise<void>;
 }
 
 const PHASES = ["构思情节", "撰写正文", "检查前后一致", "交给你过目"] as const;
+const VOLUME_PHASES = ["读取设定", "逐章排纲", "交给你过目"] as const;
 
 function phaseOf(job: JobItem): number {
+  if (job.kind === "volume") return job.status === "ready" || job.step === "propose" ? 2 : job.step === "outline" ? 1 : 0;
   if (job.status === "ready") return 3;
   switch (job.step) {
     case null:
@@ -42,13 +47,21 @@ const LENGTH_PRESETS = [
   { value: "3500", label: "长（约 3,500 字）" },
 ] as const;
 
+function jobTitle(job: JobItem): string {
+  if (job.kind === "foundation") return "搭建故事设定";
+  if (job.spec.kind === "volume") return `排第 ${job.spec.volume} 卷章纲`;
+  return `第 ${job.chapter ?? "?"} 章`;
+}
+
 export function JobPipelineStrip({
+  bookId,
   jobs,
   selectedJobId,
   selectedJobDetail,
   hasOpenProposal,
   onSelectJob,
   onStartChapter,
+  onStartVolume,
   onResumeJob,
   onStopJob,
   onDiscardJob,
@@ -57,6 +70,10 @@ export function JobPipelineStrip({
   const [targetChars, setTargetChars] = useState("2000");
   const [busy, setBusy] = useState<string | null>(null);
   const [ackUnknown, setAckUnknown] = useState(false);
+  const [volumeIdea, setVolumeIdea] = useState("");
+  const [skipOutlineFor, setSkipOutlineFor] = useState<number | null>(null);
+  const [reoutline, setReoutline] = useState(false);
+  const next = useArcQuery("chapters.next", { bookId }).data;
 
 
 
@@ -96,6 +113,7 @@ export function JobPipelineStrip({
   }
 
   const phase = currentJob ? phaseOf(currentJob) : 0;
+  const showVolume = !!next?.volume && (!next.outline || reoutline) && skipOutlineFor !== next.chapter && !hasUnfinishedJob && !hasOpenProposal;
   const stopped = currentJob !== null && (currentJob.status === "interrupted" || currentJob.status === "failed");
 
   return (
@@ -109,10 +127,10 @@ export function JobPipelineStrip({
                   stopped ? "text-amber-700 dark:text-amber-300" : "text-sky-700 dark:text-sky-300"
                 }`}
               >
-                {currentJob.status === "running" ? "正在写" : currentJob.status === "failed" ? "写作出错，已暂停" : "已暂停"}
+                {currentJob.status === "running" ? (currentJob.kind === "volume" ? "正在排" : "正在写") : currentJob.status === "failed" ? "写作出错，已暂停" : "已暂停"}
               </p>
               <h3 className="mt-1 text-xl font-semibold tracking-tight">
-                {currentJob.kind === "foundation" ? "搭建故事设定" : `第 ${currentJob.chapter ?? "?"} 章`}
+                {jobTitle(currentJob)}
               </h3>
               <p className="mt-1 text-xs opacity-60">
                 已用 {formatSpend(currentJob.tokens, currentJob.apiCny)}
@@ -142,7 +160,7 @@ export function JobPipelineStrip({
                     onClick={() => void runBusy("discard", () => onDiscardJob(currentJob.id))}
                     className="rounded-xl border border-[var(--arc-border-strong)] px-4 py-2 text-sm font-medium hover:bg-[var(--arc-accent-soft)] disabled:opacity-45"
                   >
-                    {currentJob.kind === "foundation" ? "放弃" : "放弃这一章"}
+                    {currentJob.kind === "chapter" ? "放弃这一章" : "放弃"}
                   </button>
                   <button
                     type="button"
@@ -154,15 +172,15 @@ export function JobPipelineStrip({
                     }
                     className="arc-glass-pill-active rounded-xl px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    {busy === "resume" ? "继续中…" : "继续写"}
+                    {busy === "resume" ? "继续中…" : currentJob.kind === "chapter" ? "继续写" : "继续"}
                   </button>
                 </>
               )}
             </div>
           </div>
 
-          <ol className="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="写作进度">
-            {PHASES.map((label, idx) => {
+          <ol className={`grid grid-cols-2 gap-3 ${currentJob.kind === "volume" ? "sm:grid-cols-3" : "sm:grid-cols-4"}`} aria-label="写作进度">
+            {(currentJob.kind === "volume" ? VOLUME_PHASES : PHASES).map((label, idx) => {
               const done = idx < phase;
               const current = idx === phase;
               return (
@@ -197,7 +215,7 @@ export function JobPipelineStrip({
                   onChange={(e) => setAckUnknown(e.target.checked)}
                   className="h-4 w-4 rounded"
                 />
-                <span>我知道可能重复扣费，继续写</span>
+                <span>我知道可能重复扣费，继续</span>
               </label>
             </div>
           ) : (
@@ -208,8 +226,65 @@ export function JobPipelineStrip({
         </section>
       )}
 
-      <section aria-label="写下一章" className="arc-surface-card space-y-3 p-6">
-        <h3 className="text-base font-semibold tracking-tight">写下一章</h3>
+      {showVolume && next?.volume && (
+        <section aria-label="排本卷章纲" className="arc-surface-card space-y-3 p-6">
+          <div>
+            <p className="text-xs font-semibold text-sky-700 dark:text-sky-300">第 {next.volume.number} 卷 · 第 {next.volume.fromChapter}–{next.volume.toChapter} 章</p>
+            <h3 className="mt-1 text-base font-semibold tracking-tight">{reoutline ? "重排" : "先给"}「{next.volume.title}」{reoutline ? "剩下的章纲" : "排章纲"}</h3>
+            <p className="mt-1 text-sm opacity-75">
+              这一卷还有 {next.remaining} 章没写。Arc 会按这一卷的任务逐章排出要写什么，你过目确认后，每章都照着章纲写，前后更连贯。
+            </p>
+          </div>
+          <label className="block">
+            <span className="text-sm opacity-75">对这一卷有什么想法？可以留空</span>
+            <textarea
+              rows={2}
+              maxLength={4000}
+              value={volumeIdea}
+              onChange={(e) => setVolumeIdea(e.target.value)}
+              placeholder="例如：前两章就要有一次反杀，卷末苏晚的身份要揭开"
+              className="mt-1.5 w-full resize-y rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface)] px-3.5 py-2.5 text-sm outline-none focus:border-[var(--arc-focus)]"
+            />
+          </label>
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => (reoutline ? setReoutline(false) : setSkipOutlineFor(next.chapter))}
+              className="rounded-xl px-3 py-2 text-sm opacity-70 hover:opacity-100"
+            >
+              {reoutline ? "不重排了" : "这次先不排，直接写"}
+            </button>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void runBusy("volume", async () => { await onStartVolume(next.volume!.number, volumeIdea.trim()); setVolumeIdea(""); setReoutline(false); })}
+              className="arc-glass-pill-active rounded-xl px-5 py-2.5 text-sm font-semibold transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {busy === "volume" ? "正在开始…" : "排本卷章纲"}
+            </button>
+          </div>
+        </section>
+      )}
+
+      <section aria-label="写下一章" className={showVolume ? "hidden" : "arc-surface-card space-y-3 p-6"}>
+        <h3 className="text-base font-semibold tracking-tight">写下一章{next ? `（第 ${next.chapter} 章）` : ""}</h3>
+        {next?.outline && !hasUnfinishedJob && !hasOpenProposal && (
+          <div className="rounded-xl border border-[var(--arc-border)] p-4 text-sm" aria-label="本章章纲">
+            <p className="text-xs font-semibold opacity-70">本章章纲{next.outline.title ? ` · ${next.outline.title}` : ""}</p>
+            <p className="mt-1.5">{next.outline.goal}</p>
+            <ol className="mt-2 list-decimal space-y-1 pl-5 opacity-85">
+              {next.outline.events.map((e) => (
+                <li key={e}>{e}</li>
+              ))}
+            </ol>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="opacity-60">本卷剩下的 {next.remaining} 章已排好 {next.outlined} 章。想换个写法，在下面写补充，Arc 以你的要求为准。</span>
+              <button type="button" onClick={() => setReoutline(true)} className="opacity-70 underline-offset-2 hover:underline hover:opacity-100">
+                重排本卷章纲
+              </button>
+            </div>
+          </div>
+        )}
         {hasUnfinishedJob || hasOpenProposal ? (
           <p className="text-sm opacity-70">
             {hasUnfinishedJob ? "上面这一章还没写完，完成或放弃后再继续。" : "先处理上面写好的内容，再继续往下写。"}
@@ -221,7 +296,7 @@ export function JobPipelineStrip({
           aria-label="启动写下一章任务"
         >
           <label className="block">
-            <span className="text-sm opacity-75">下一章想写什么？可以留空，让 Arc 接着往下写</span>
+            <span className="text-sm opacity-75">{next?.outline ? "还有补充吗？可以留空，按章纲写" : "下一章想写什么？可以留空，让 Arc 接着往下写"}</span>
             <textarea
               rows={2}
               maxLength={4000}

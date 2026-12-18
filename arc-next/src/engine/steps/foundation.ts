@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { bodies, Id, type Change, type JobSpec, type ProposalContent } from "../../shared/domain.ts";
+import { bodies, CARD_IDS, Id, type BookCards, type Change, type JobSpec, type ProposalContent } from "../../shared/domain.ts";
 import type { StepContext } from "../jobs/runner.ts";
 
 const s = (max: number, about: string) => z.string().trim().min(1).max(max).describe(about);
@@ -23,7 +23,7 @@ export const Cast = z.strictObject({
 });
 export type Cast = z.infer<typeof Cast>;
 
-const RESERVED = /^(brief|rules|volume-\d+)$/;
+const RESERVED = /^(brief|rules|volume-\d+|card-.*)$/;
 const unique = (what: string, ids: string[]) => ids.filter((id, i) => ids.indexOf(id) !== i).map((id) => `${what} id 重复：${id}`);
 
 export function frameProblems(f: Frame, chapters: number): string[] {
@@ -46,12 +46,18 @@ export function castProblems(c: Cast, chapters: number): string[] {
   ];
 }
 
-export function foundationContent(f: Frame, c: Cast, versionOf: (key: string) => number): ProposalContent {
+const CARD_TITLES: Record<keyof BookCards, string> = { positioning: "市场定位与卖点", tropes: "套路", structure: "作者结构卡", style: "文风卡" };
+const cardEntries = (cards: BookCards | undefined) => (Object.keys(CARD_TITLES) as Array<keyof BookCards>).flatMap((k) => (cards?.[k] ? [[k, cards[k]] as const] : []));
+export const outlineLayerCards = (cards: BookCards | undefined) =>
+  cardEntries(cards).filter(([k]) => k !== "style").map(([k, v]) => `【${CARD_TITLES[k]}】\n${v}`).join("\n\n");
+
+export function foundationContent(f: Frame, c: Cast, versionOf: (key: string) => number, cards?: BookCards): ProposalContent {
   const changes: Change[] = [];
   const add = <K extends Change["kind"]>(kind: K, id: string, body: z.infer<(typeof bodies)[K]>) => changes.push({ kind, id, expectVersion: versionOf(`${kind}/${id}`), body } as Change);
   add("setting", "brief", { title: "故事纲领", body: `前提：${f.premise}\n中心冲突：${f.conflict}\n读者期待：${f.readerContract}\n结局方向：${f.ending}`, keywords: [] });
   add("setting", "rules", { title: "书规", body: f.rules.map((r, i) => `${i + 1}. ${r}`).join("\n"), keywords: [] });
   f.volumes.forEach((v, i) => add("setting", `volume-${i + 1}`, { title: `第 ${i + 1} 卷 ${v.title}`, body: `任务：${v.goal}\n卷末状态：${v.endState}`, keywords: [`第${v.fromChapter}-${v.toChapter}章`] }));
+  for (const [k, v] of cardEntries(cards)) add("setting", CARD_IDS[k], { title: CARD_TITLES[k], body: v, keywords: [] });
   for (const x of f.settings) add("setting", x.id, { title: x.title, body: x.body, keywords: x.keywords });
   for (const x of c.characters) add("character", x.id, { name: x.name, traits: x.traits, notes: x.notes });
   for (const x of c.secrets) {
@@ -67,7 +73,8 @@ const ROLE = "你是长篇小说的架构师，用中文工作。只按要求的
 
 export async function runFoundation(ctx: StepContext, spec: Extract<JobSpec, { kind: "foundation" }>): Promise<void> {
   const pack = ctx.skills.zh.foundation, system = `${ROLE}\n\n${pack.text}`;
-  const author = `【作者的要求】\n${spec.premise}\n\n【篇幅】全书约 ${spec.chapters} 章`;
+  const macro = outlineLayerCards(spec.cards);
+  const author = `【作者的要求】\n${spec.premise}\n\n【篇幅】全书约 ${spec.chapters} 章${macro ? `\n\n${macro}\n\n以上卡片是作者选定的市场方向和结构方法：分卷节奏、卖点兑现和套路使用要贴合它们，但不能照抄成正文设定。` : ""}`;
   const frame = await ctx.submit("foundation.frame", 0, {
     system, skillHash: pack.hash, maxOutputTokens: 14_000, schema: Frame, check: (v) => frameProblems(v, spec.chapters),
     prompt: `${author}\n\n请设计全书框架、分卷和书规。\n- 作者没说明的地方由你提议，但不能与作者的要求矛盾。\n- settings 只写地点、组织、规则和物件；人物放到下一步，不要写成设定。\n- 书规写能判断对错的硬约束（能力代价、世界限制、叙述视角等），不写“文笔要好”这类空话。\n- 分卷从第 1 章开始，首尾相接，最后一卷到第 ${spec.chapters} 章。`,
@@ -77,5 +84,5 @@ export async function runFoundation(ctx: StepContext, spec: Extract<JobSpec, { k
     prompt: `${author}\n\n【已定的框架】\n${JSON.stringify(frame)}\n\n请设计开篇需要的角色、秘密、关键物品和伏笔。\n- 每个角色都要有自己的动机和让步的底线，说话做事能彼此区分。\n- 秘密要写清谁已经知道；没列出的人就是不知道。\n- 伏笔只留少数几条撑得起全书的，并给出合理的回收期限。`,
   });
   const { versions } = ctx.q.entityMap(ctx.job.book_id);
-  ctx.propose(0, foundationContent(frame, cast, (key) => versions.get(key) ?? 0), { citations: [], issues: [], gaps: [], reviews: [] });
+  ctx.propose(0, foundationContent(frame, cast, (key) => versions.get(key) ?? 0, spec.cards), { citations: [], issues: [], gaps: [], reviews: [] });
 }

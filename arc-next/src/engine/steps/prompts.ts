@@ -34,12 +34,17 @@ const head = (b: ChapterBrief) => b.language === "zh"
   : `【本章】第 ${b.number} 章，目标 ${b.targetChars} 字 (chapter ${b.number}, target ${b.targetChars} Chinese characters)\n[Author's direction for this chapter, original words]\n${b.direction || "(none: move the book forward along its plan)"}`;
 const nameTable = (b: ChapterBrief) => b.language === "zh" || !b.names ? "" : `\n\n[Names and terms] Always write them with exactly these Chinese characters. Never romanise, translate or replace a character with a similar one.\n${b.names}`;
 
-export const planAsk = (b: ChapterBrief, o: { material: string; maxScenes: number }): Ask => pick(b, {
+const OUTLINE_RULE = {
+  zh: "\n- 资料里有【本章章纲】：把它细化成场景，章纲的目标、关键事件和伏笔安排都要落到场景里，作者对本章的方向另有要求时以作者为准；【下一章章纲】只用来把握收尾，不要提前写。章名可以沿用章纲的暂定章名。",
+  en: "\n- The material has an [Outline for this chapter]: refine it into scenes. Every goal, key event and hook in it must land in a scene; if the author's direction for this chapter says otherwise, the author wins. The next chapter's outline is only there to shape the ending; do not write it now. You may keep the outline's working title.",
+};
+
+export const planAsk = (b: ChapterBrief, o: { material: string; maxScenes: number; outlined?: boolean }): Ask => pick(b, {
   system: `${ROLE.zh}现在只做本章规划，不写正文。\n\n${b.skill}`,
-  prompt: `${head(b)}\n\n${DATA.zh}\n【资料】\n${o.material}\n\n请规划第 ${b.number} 章。\n- 最多 ${o.maxScenes} 个场景，合计只有 ${b.targetChars} 字。内容宁少勿挤，写不下的留给下一章；每个场景都要有真实的转折。\n- 逾期或本章到期的伏笔优先处理；hooks 只能用资料里的 id。\n- 和上一章结尾自然相接。`,
+  prompt: `${head(b)}\n\n${DATA.zh}\n【资料】\n${o.material}\n\n请规划第 ${b.number} 章。\n- 最多 ${o.maxScenes} 个场景，合计只有 ${b.targetChars} 字。内容宁少勿挤，写不下的留给下一章；每个场景都要有真实的转折。\n- 逾期或本章到期的伏笔优先处理；hooks 只能用资料里的 id。\n- 和上一章结尾自然相接。${o.outlined ? OUTLINE_RULE.zh : ""}`,
 }, {
   system: `${ROLE.en} Right now you only plan the chapter; write no prose.\n\n${b.skill}`,
-  prompt: `${head(b)}${nameTable(b)}\n\n${DATA.en}\n[Material]\n${o.material}\n\nPlan chapter ${b.number}.\n- At most ${o.maxScenes} scenes, ${b.targetChars} Chinese characters in all. Do less rather than cram; leave the rest to the next chapter. Every scene needs a real turn.\n- Overdue hooks and hooks due in this chapter come first. In hooks, use only ids from the material.\n- Connect naturally to the end of the previous chapter.\n- Write the plan in English, but names, the title and needs in Chinese.`,
+  prompt: `${head(b)}${nameTable(b)}\n\n${DATA.en}\n[Material]\n${o.material}\n\nPlan chapter ${b.number}.\n- At most ${o.maxScenes} scenes, ${b.targetChars} Chinese characters in all. Do less rather than cram; leave the rest to the next chapter. Every scene needs a real turn.\n- Overdue hooks and hooks due in this chapter come first. In hooks, use only ids from the material.\n- Connect naturally to the end of the previous chapter.\n- Write the plan in English, but names, the title and needs in Chinese.${o.outlined ? OUTLINE_RULE.en : ""}`,
 });
 
 const AIM = 0.8;
@@ -48,10 +53,10 @@ export const draftAsk = (b: ChapterBrief, o: { material: string; plan: string; s
   const aim = Math.round(b.targetChars * AIM), each = Math.round(aim / o.scenes), paragraphs = Math.max(3, Math.round(each / 90));
   return pick(b, {
     system: `${ROLE.zh}现在写正文。只输出正文，不写标题、说明或字数。\n\n${b.skill}`,
-    prompt: `${head({ ...b, targetChars: aim })}${o.preferences.length ? `\n【作者偏好】\n${o.preferences.map((l) => `- ${l}`).join("\n")}` : ""}${o.gaps.length ? `\n【资料缺口】以下内容没有依据，写到时保持含糊，不要写成定论：${o.gaps.join("、")}` : ""}\n\n${DATA.zh}\n【资料】\n${o.material}\n\n【本章规划】\n${o.plan}\n\n请写第 ${b.number} 章正文，约 ${aim} 字，最多 ${b.targetChars} 字。\n- 共 ${o.scenes} 个场景，每个约 ${each} 字，大约 ${paragraphs} 段；写到份量就收住，转到下一场。\n- 按规划的场景顺序写，用行动、对话和可感知的细节推进，不要写成梗概。\n- 角色只能知道他应该知道的事。\n- 不要提到“规划”“伏笔”“资料”这些词。`,
+    prompt: `${head({ ...b, targetChars: aim })}${o.preferences.length ? `\n【作者偏好】\n${o.preferences.map((l) => `- ${l}`).join("\n")}` : ""}${o.gaps.length ? `\n【资料缺口】以下内容没有依据，写到时保持含糊，不要写成定论：${o.gaps.join("、")}` : ""}\n\n${DATA.zh}\n【资料】\n${o.material}\n\n【本章规划】\n${o.plan}\n\n请写第 ${b.number} 章正文，约 ${aim} 字，最多 ${b.targetChars} 字。\n- 共 ${o.scenes} 个场景，每个约 ${each} 字，大约 ${paragraphs} 段；写到份量就收住，转到下一场。\n- 按规划的场景顺序写，用行动、对话和可感知的细节推进，不要写成梗概。\n- 角色只能知道他应该知道的事。\n- 不要提到“规划”“伏笔”“资料”这些词。${o.material.includes("## 文风\n") ? "\n- 叙述语气、句式长短和节奏照资料里的【文风】卡来写。" : ""}`,
   }, {
     system: `${ROLE.en} Right now you write the chapter itself, directly in Chinese. Think of it as a Chinese novelist would: natural Chinese sentence rhythm, idiom and dialogue, never translated English. Output only the prose: no title, notes or character count.\n\n${b.skill}`,
-    prompt: `${head({ ...b, targetChars: aim })}${o.preferences.length ? `\n[Author's preferences]\n${o.preferences.map((l) => `- ${l}`).join("\n")}` : ""}${o.gaps.length ? `\n[Gaps] Nothing supports these; stay vague where they come up: ${o.gaps.join("、")}` : ""}${nameTable(b)}\n\n${DATA.en}\n[Material]\n${o.material}\n\n[Chapter plan]\n${o.plan}\n\nWrite chapter ${b.number} in Chinese: about ${aim} Chinese characters, never more than ${b.targetChars}.\n- ${o.scenes} scenes of about ${each} characters, roughly ${paragraphs} paragraphs each. When a scene has done its work, stop and move on.\n- Follow the plan's scene order. Move through action, dialogue and perceptible detail, not summary.\n- Characters know only what they should know.\n- The plan and settings are in English only as notes. Do not carry over English phrasing, and leave no English words in the prose.\n- Never mention plans, hooks or material.`,
+    prompt: `${head({ ...b, targetChars: aim })}${o.preferences.length ? `\n[Author's preferences]\n${o.preferences.map((l) => `- ${l}`).join("\n")}` : ""}${o.gaps.length ? `\n[Gaps] Nothing supports these; stay vague where they come up: ${o.gaps.join("、")}` : ""}${nameTable(b)}\n\n${DATA.en}\n[Material]\n${o.material}\n\n[Chapter plan]\n${o.plan}\n\nWrite chapter ${b.number} in Chinese: about ${aim} Chinese characters, never more than ${b.targetChars}.\n- ${o.scenes} scenes of about ${each} characters, roughly ${paragraphs} paragraphs each. When a scene has done its work, stop and move on.\n- Follow the plan's scene order. Move through action, dialogue and perceptible detail, not summary.\n- Characters know only what they should know.\n- The plan and settings are in English only as notes. Do not carry over English phrasing, and leave no English words in the prose.\n- Never mention plans, hooks or material.${o.material.includes("## Style card\n") ? "\n- Match the narrative voice, sentence length and rhythm of the [Style card] in the material." : ""}`,
   });
 };
 

@@ -203,7 +203,7 @@ describe("stages and language", () => {
     expect(seen).toEqual(["foundation.frame claude medium", "foundation.cast claude medium", "localize claude low", "plan claude medium", "draft agy high", "extract claude low",
       "review.character claude low", "review.hook claude low", "review.timeline claude low", "review.style claude low"]);
     expect(e.jobs.jobDetail(id).calls.find((c) => c.step === "draft")).toMatchObject({ backend: "agy", effort: "high" });
-    expect(STAGES).toHaveLength(8);
+    expect(STAGES).toHaveLength(9);
   });
 
   it("refuses a level the backend does not have, and leaves the defaults on the plan", () => {

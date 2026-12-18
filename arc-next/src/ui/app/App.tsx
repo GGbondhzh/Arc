@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   type ApiProvider,
+  type BookCards,
   type Kind,
   type Language,
   type PreferenceRule,
@@ -385,6 +386,7 @@ export function App() {
     title: string,
     premise: string,
     chaptersCount: number,
+    cards: BookCards,
   ): Promise<boolean> {
     const created = await callEngine("books.create", { title });
     if (!created) return false;
@@ -393,7 +395,7 @@ export function App() {
 
     const job = await callEngine("jobs.start", {
       bookId: created.id,
-      spec: { kind: "foundation", premise, chapters: chaptersCount },
+      spec: Object.keys(cards).length ? { kind: "foundation", premise, chapters: chaptersCount, cards } : { kind: "foundation", premise, chapters: chaptersCount },
     });
     if (!job) return false;
 
@@ -465,6 +467,20 @@ export function App() {
         tone: "success",
         title: `开始写第 ${job.chapter ?? "下一"} 章`,
         detail: "写好后会在这里等你过目，期间可以关掉窗口。",
+      });
+    }
+  }
+
+  async function handleStartVolumeJob(volume: number, instruction: string) {
+    if (!activeBookId) return;
+    const job = await callEngine("jobs.start", { bookId: activeBookId, spec: { kind: "volume", volume, instruction } });
+    if (job) {
+      await loadJobs(activeBookId);
+      setSelectedJobId(job.id);
+      setFeedback({
+        tone: "success",
+        title: `开始排第 ${volume} 卷章纲`,
+        detail: "排好后会在这里等你过目，确认后再逐章写。",
       });
     }
   }
@@ -916,6 +932,7 @@ export function App() {
               <>
                 {activeView === "proposals" && (
                   <ProposalPanel
+                    bookId={activeBook.id}
                     entities={entities}
                     proposals={proposals}
                     commits={commits}
@@ -927,6 +944,7 @@ export function App() {
                     loadingDetail={loadingProposalDetail}
                     onSelectJob={setSelectedJobId}
                     onStartChapter={handleStartChapterJob}
+                    onStartVolume={handleStartVolumeJob}
                     onResumeJob={handleResumeJob}
                     onStopJob={handleStopJob}
                     onDiscardJob={handleDiscardJob}

@@ -1,4 +1,4 @@
-import { DEFAULT_TUNING, type Body, type Citation, type Kind, type Language } from "../../shared/domain.ts";
+import { CARD_IDS, DEFAULT_TUNING, OUTLINE_LAYER_CARDS, outlineId, type Body, type Citation, type Kind, type Language } from "../../shared/domain.ts";
 import type { Entity } from "../../shared/ipc.ts";
 import { estimateTokens } from "../models/ledger.ts";
 import type { Queries } from "../queries.ts";
@@ -6,6 +6,7 @@ import { sha256 } from "../store.ts";
 import { noteParts } from "../domain/changes.ts";
 import { factText, glossary, lostNames } from "./localize.ts";
 import { fullText, fuse, passages } from "./search.ts";
+import { volumeRange } from "./volumes.ts";
 
 export class ContextError extends Error {}
 export interface Pack {
@@ -21,20 +22,23 @@ export interface ContextRequest {
   maxPassages?: number;
 }
 
-const SECTIONS = ["全书设定", "当前分卷", "人物", "秘密与知情范围", "未回收的伏笔", "物品", "其他设定", "已确立的事实", "时间线", "前情提要", "上一章结尾", "旧章节片段", "参考资料"] as const;
+const SECTIONS = ["全书设定", "文风", "当前分卷", "本章章纲", "下一章章纲", "人物", "秘密与知情范围", "未回收的伏笔", "物品", "其他设定", "已确立的事实", "时间线", "前情提要", "上一章结尾", "旧章节片段", "参考资料"] as const;
 type Section = (typeof SECTIONS)[number];
 const ENGLISH: Record<Section, string> = {
-  全书设定: "Book setup", 当前分卷: "Current volume", 人物: "Characters", 秘密与知情范围: "Secrets and who knows them", 未回收的伏笔: "Open hooks", 物品: "Objects", 其他设定: "Other settings",
+  全书设定: "Book setup", 文风: "Style card", 当前分卷: "Current volume", 本章章纲: "Outline for this chapter", 下一章章纲: "Outline for the next chapter (leave it for the next chapter, do not write it now)", 人物: "Characters", 秘密与知情范围: "Secrets and who knows them", 未回收的伏笔: "Open hooks", 物品: "Objects", 其他设定: "Other settings",
   已确立的事实: "Established facts", 时间线: "Timeline", 前情提要: "Story so far", 上一章结尾: "How the last chapter ended (original Chinese)", 旧章节片段: "Passages from earlier chapters (original Chinese)", 参考资料: "Reference material",
 };
 interface Chunk { section: Section; label: string; text: string; protected: boolean; citation: Citation; chapter?: number; searchedOnly?: boolean }
 const TAIL = 900;
 
 const entityCitation = (e: Entity, label: string): Citation => ({ source: "entity", id: `${e.kind}/${e.id}`, version: e.version, hash: sha256(JSON.stringify(e.body)), label });
-export const volumeRange = (b: Body<"setting">): [number, number] | undefined => {
-  const m = b.keywords.map((k) => /^第(\d+)-(\d+)章$/.exec(k)).find(Boolean);
-  return m ? [Number(m[1]), Number(m[2])] : undefined;
-};
+
+export function outlineText(o: Body<"outline">, en = false): string {
+  const hooks = o.hooks.map((h) => `${h.id} ${h.action === "resolve" ? (en ? "resolve" : "回收") : en ? "advance" : "推进"}：${h.how}`);
+  return en
+    ? `${o.title ? `「${o.title}」 ` : ""}Goal: ${o.goal} Key events: ${o.events.map((e, i) => `${i + 1}. ${e}`).join(" ")}${hooks.length ? ` Hooks: ${hooks.join("; ")}` : ""} Ends with: ${o.endState}`
+    : `${o.title ? `「${o.title}」` : ""}目标：${o.goal}；关键事件：${o.events.map((e, i) => `${i + 1}. ${e}`).join(" ")}${hooks.length ? `；伏笔：${hooks.join("；")}` : ""}；章末：${o.endState}`;
+}
 
 export function assembleContext(q: Queries, r: ContextRequest): Pack {
   const { entities } = q.facts(r.bookId);
@@ -49,9 +53,15 @@ export function assembleContext(q: Queries, r: ContextRequest): Pack {
     chunks.push({ section, label, text, protected: isProtected, citation: entityCitation(e, label), ...(chapter === undefined ? {} : { chapter }) });
 
   for (const s of of("setting")) {
+    if (OUTLINE_LAYER_CARDS.includes(s.id)) continue;
+    if (s.id === CARD_IDS.style) { add("文风", s, "文风卡", tr(s.body.body), true); continue; }
     const range = volumeRange(s.body), core = s.id === "brief" || s.id === "rules";
     if (range && !(range[0] <= r.chapter && r.chapter <= range[1])) continue;
     add(core ? "全书设定" : range ? "当前分卷" : "其他设定", s, `设定「${s.body.title}」`, `「${s.body.title}」${tr(s.body.body)}`, core || !!range);
+  }
+  for (const o of of("outline")) {
+    const section = o.id === outlineId(r.chapter) ? "本章章纲" : o.id === outlineId(r.chapter + 1) ? "下一章章纲" : undefined;
+    if (section) add(section, o, `第 ${o.body.chapter} 章章纲`, outlineText(o.body, en), true);
   }
   for (const c of characters) {
     const parts = focus.has(c.id) ? noteParts(c.body.notes) : [];

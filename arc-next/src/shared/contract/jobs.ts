@@ -4,7 +4,7 @@ import { method } from "./define.ts";
 import { bookId } from "./ids.ts";
 
 export const Job = z.strictObject({
-  id: z.string(), bookId: z.string(), kind: z.enum(["foundation", "chapter"]), chapter: z.int().nullable(), spec: JobSpec, status: JobStatus,
+  id: z.string(), bookId: z.string(), kind: z.enum(["foundation", "volume", "chapter"]), chapter: z.int().nullable(), spec: JobSpec, status: JobStatus,
   step: StepName.nullable(),
   error: z.strictObject({ code: z.string(), message: z.string() }).nullable(),
   outcomeUnknown: z.boolean(),

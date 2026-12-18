@@ -118,6 +118,7 @@ export const KIND_LABEL: Record<Kind, string> = {
   event: "时间线",
   fact: "事实",
   summary: "章节摘要",
+  outline: "章纲",
 };
 
 export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = {
@@ -142,6 +143,7 @@ export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
 export const STEP_NAME_LABEL: Record<StepName, string> = {
   "foundation.frame": "建书框架",
   "foundation.cast": "建书角色与伏笔",
+  outline: "分卷章纲",
   localize: "设定英译",
   plan: "章节备忘",
   context: "引用检索",
@@ -159,6 +161,7 @@ export const STEP_NAME_LABEL: Record<StepName, string> = {
 export const STAGE_LABEL: Record<Stage, { name: string; desc: string }> = {
   "foundation.frame": { name: "建书框架", desc: "世界观主线与分卷骨架" },
   "foundation.cast": { name: "建书角色与伏笔", desc: "初始角色、书规与开篇伏笔" },
+  outline: { name: "分卷章纲", desc: "进入新一卷时逐章规划要写什么" },
   localize: { name: "设定英译", desc: "en-zh 模式下同步英文设定" },
   plan: { name: "章节备忘", desc: "本章目标、冲突与伏笔推进" },
   draft: { name: "正文草稿", desc: "长篇中文正文写作" },

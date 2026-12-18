@@ -16,6 +16,8 @@ export const bodies = {
   event: z.strictObject({ day: z.int(), chapter, description: text(1000), flashback: z.boolean() }),
   fact: z.strictObject({ subject: text(120), predicate: text(120), object: text(1000), fromChapter: chapter, untilChapter: chapter.nullable() }),
   summary: z.strictObject({ chapter, events: text(4000), changes: z.string().max(4000) }),
+  outline: z.strictObject({ chapter: z.int().min(1).max(9999), volume: z.int().min(1).max(12), title: z.string().trim().max(40), goal: text(400),
+    events: z.array(text(300)).min(1).max(8), hooks: z.array(z.strictObject({ id: Id, action: z.enum(["advance", "resolve"]), how: text(200) })).max(8), endState: text(300) }),
 };
 export type Kind = keyof typeof bodies;
 export type Body<K extends Kind = Kind> = z.infer<(typeof bodies)[K]>;
@@ -28,6 +30,7 @@ const change = <K extends Kind, B extends z.ZodType>(kind: K, body: B) => z.stri
 export const Change = z.discriminatedUnion("kind", [
   change("character", bodies.character), change("setting", bodies.setting), change("secret", bodies.secret), change("knowledge", bodies.knowledge), change("item", bodies.item),
   change("hook", bodies.hook), change("event", bodies.event), change("fact", bodies.fact), change("summary", bodies.summary),
+  change("outline", bodies.outline),
 ]);
 export type Change = z.infer<typeof Change>;
 
@@ -54,15 +57,23 @@ export const PreferenceRule = z.discriminatedUnion("type", [
 export type PreferenceRule = z.infer<typeof PreferenceRule>;
 export const PreferenceStatus = z.enum(["candidate", "confirmed", "rejected", "superseded"]);
 
+const card = z.string().trim().max(2000).optional();
+export const BookCards = z.strictObject({ positioning: card, tropes: card, structure: card, style: card });
+export type BookCards = z.infer<typeof BookCards>;
+export const CARD_IDS = { positioning: "card-positioning", tropes: "card-tropes", structure: "card-structure", style: "card-style" } as const satisfies Record<keyof BookCards, string>;
+export const OUTLINE_LAYER_CARDS: readonly string[] = [CARD_IDS.positioning, CARD_IDS.tropes, CARD_IDS.structure];
+export const outlineId = (chapter: number) => `chapter-${chapter}`;
+
 export const JobSpec = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("foundation"), premise: text(4000), chapters: z.int().min(3).max(2000) }),
+  z.strictObject({ kind: z.literal("foundation"), premise: text(4000), chapters: z.int().min(3).max(2000), cards: BookCards.optional() }),
+  z.strictObject({ kind: z.literal("volume"), volume: z.int().min(1).max(12), instruction: z.string().max(4000) }),
   z.strictObject({ kind: z.literal("chapter"), instruction: z.string().max(4000), targetChars: z.int().min(300).max(8000),
     language: z.enum(["zh", "en-zh"]).optional() }),
 ]);
 export type JobSpec = z.infer<typeof JobSpec>;
 export const JobStatus = z.enum(["running", "interrupted", "failed", "ready", "cancelled"]);
 export type JobStatus = z.infer<typeof JobStatus>;
-export const StepName = z.enum(["foundation.frame", "foundation.cast", "localize", "plan", "context", "draft", "extract", "verify", "revise",
+export const StepName = z.enum(["foundation.frame", "foundation.cast", "outline", "localize", "plan", "context", "draft", "extract", "verify", "revise",
   "review.character", "review.hook", "review.timeline", "review.style", "propose"]);
 export type StepName = z.infer<typeof StepName>;
 export const StepStatus = z.enum(["running", "done", "failed", "interrupted", "outcome_unknown"]);
@@ -108,7 +119,7 @@ export const BACKENDS: Record<BackendName, BackendInfo> = {
   "gemini-3.8-flash": { label: "Gemini 3.8 Flash（API）", billing: "api", provider: "gemini", efforts: planEfforts, note: GEMINI_NOTE },
 };
 export const effortFor = (backend: BackendName, effort: Effort): Effort => BACKENDS[backend].efforts.includes(effort) ? effort : BACKENDS[backend].efforts[0];
-export const STAGES = ["foundation.frame", "foundation.cast", "localize", "plan", "draft", "extract", "revise", "review"] as const;
+export const STAGES = ["foundation.frame", "foundation.cast", "outline", "localize", "plan", "draft", "extract", "revise", "review"] as const;
 export type Stage = (typeof STAGES)[number];
 const StageChoice = z.strictObject({ backend: BackendName, effort: Effort })
   .refine((c) => BACKENDS[c.backend].efforts.includes(c.effort), { error: "这个后端没有这个思考档位", path: ["effort"] });
@@ -117,7 +128,7 @@ export type StageChoice = z.infer<typeof StageChoice>;
 export const Settings = z.strictObject({
   language: Language,
   stages: z.strictObject({
-    "foundation.frame": StageChoice, "foundation.cast": StageChoice, localize: StageChoice, plan: StageChoice,
+    "foundation.frame": StageChoice, "foundation.cast": StageChoice, outline: StageChoice, localize: StageChoice, plan: StageChoice,
     draft: StageChoice, extract: StageChoice, revise: StageChoice, review: StageChoice,
   }),
   limits: z.strictObject({ call: z.int().min(5_000).max(400_000), job: z.int().min(10_000).max(1_000_000), day: z.int().min(10_000).max(2_000_000) }),
@@ -128,7 +139,7 @@ export type Settings = z.infer<typeof Settings>;
 const medium: StageChoice = { backend: "claude", effort: "medium" }, low: StageChoice = { backend: "claude", effort: "low" };
 export const DEFAULT_SETTINGS: Settings = {
   language: "en-zh",
-  stages: { "foundation.frame": medium, "foundation.cast": medium, localize: low, plan: medium, draft: medium, extract: low, revise: medium, review: low },
+  stages: { "foundation.frame": medium, "foundation.cast": medium, outline: medium, localize: low, plan: medium, draft: medium, extract: low, revise: medium, review: low },
   limits: { call: 150_000, job: 350_000, day: 600_000 }, contextTokens: 20_000,
   api: { jobCny: 5, dayCny: 20, cnyPerUsd: 7.2 },
 };

@@ -1,6 +1,7 @@
 import { STAGES, type JobSpec, type Settings, type Stage } from "../../shared/domain.ts";
 import { runChapter } from "../steps/chapter.ts";
 import { runFoundation } from "../steps/foundation.ts";
+import { runVolume } from "../steps/volume.ts";
 import type { StepContext } from "./runner.ts";
 
 export type JobKindName = JobSpec["kind"];
@@ -16,8 +17,12 @@ export const JOB_KINDS: { [K in JobKindName]: JobKind<K> } = {
     stages: () => STAGES.filter((s) => s.startsWith("foundation.")),
     run: runFoundation,
   },
+  volume: {
+    stages: () => ["outline"],
+    run: runVolume,
+  },
   chapter: {
-    stages: (spec, settings) => STAGES.filter((s) => !s.startsWith("foundation.") && (s !== "localize" || (spec.language ?? settings.language) === "en-zh")),
+    stages: (spec, settings) => STAGES.filter((s) => !s.startsWith("foundation.") && s !== "outline" && (s !== "localize" || (spec.language ?? settings.language) === "en-zh")),
     run: runChapter,
   },
 };

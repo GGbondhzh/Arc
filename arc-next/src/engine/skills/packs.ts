@@ -5,6 +5,7 @@ import { sha256 } from "../store.ts";
 
 const LONG = "inkos-long-writing", CLEAN = ["inkos-story-deslop/SKILL.md", "inkos-story-deslop/references/semantic-cleanup.md"], FILES = {
   foundation: [`${LONG}/SKILL.md`, `${LONG}/references/foundation-design.md`],
+  outline: [`${LONG}/SKILL.md`, `${LONG}/references/reader-contract-and-progression.md`],
   plan: [`${LONG}/SKILL.md`, `${LONG}/references/reader-contract-and-progression.md`],
   draft: [`${LONG}/SKILL.md`, `${LONG}/references/scene-dialogue-and-length-budget.md`],
   extract: [`${LONG}/references/state-projection.md`],

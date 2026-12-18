@@ -109,7 +109,9 @@ export function ProposalReview({ detail, entities, spend, busyAction, onConfirm,
   const eyebrow = awaiting
     ? chapter
       ? "新章节已写好，等你过目"
-      : isFoundation
+      : content.changes.length > 0 && content.changes.every((c) => c.kind === "outline")
+        ? "章纲已排好，等你过目"
+        : isFoundation
         ? "故事设定已生成，等你过目"
         : "建议的设定更新，等你过目"
     : PROPOSAL_STATUS_LABEL[summary.status];

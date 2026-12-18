@@ -216,6 +216,8 @@ export function entityTitle(entity: Entity, nameOf: NameOf = sameId): string {
       return `${nameOf(entity.body.subject)} · ${entity.body.predicate}`;
     case "summary":
       return `第 ${entity.body.chapter} 章摘要`;
+    case "outline":
+      return `第 ${entity.body.chapter} 章章纲${entity.body.title ? ` · ${entity.body.title}` : ""}`;
   }
 }
 
@@ -245,6 +247,8 @@ export function entitySummary(entity: Entity, nameOf: NameOf = sameId): string {
       }）`;
     case "summary":
       return entity.body.events;
+    case "outline":
+      return `${entity.body.goal}${entity.body.events.length ? ` · ${entity.body.events.join(" / ")}` : ""}`;
   }
 }
 
