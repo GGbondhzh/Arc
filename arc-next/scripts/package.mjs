@@ -49,7 +49,7 @@ try {
   const [out] = await packager({
     dir: stage, out: join(root, "release"), overwrite: true, platform: "darwin", arch: "arm64", name: productName, appBundleId: "dev.arc.next", appVersion: version,
     appCategoryType: "public.app-category.productivity", ...(existsSync(icon) ? { icon } : {}), asar: false, prune: false, electronVersion: "45.5.0",
-    extraResource: [join(root, "assets", "inkos-skills"), join(root, "LICENSE")], appCopyright: "Arc Next — AGPL-3.0-only. Writing Skills from InkOS (Narcooo)",
+    extraResource: [join(root, "assets", "inkos-skills"), join(root, "assets", "arc-skills"), join(root, "LICENSE")], appCopyright: "Arc Next — AGPL-3.0-only. Writing Skills from InkOS (Narcooo)",
   });
   const bundle = join(out, `${productName}.app`);
   markHelpersBackgroundOnly(bundle);

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Language, Tuning } from "../../shared/domain.ts";
 import { sha256 } from "../store.ts";
@@ -14,7 +14,11 @@ const LONG = "inkos-long-writing", CLEAN = ["inkos-story-deslop/SKILL.md", "inko
   reviewStyle: CLEAN,
   market: ["inkos-long-market-research/SKILL.md", "inkos-long-market-research/references/research-rubric.md"],
 } as const;
-export type PackName = keyof typeof FILES;
+const OWN = {
+  import: ["arc-import/SKILL.md"], continue: ["arc-continue/SKILL.md"], fanfic: ["arc-fanfic/SKILL.md"], sidestory: ["arc-sidestory/SKILL.md"],
+  imitation: ["arc-imitation/SKILL.md"], breakdown: ["arc-breakdown/SKILL.md"], works: ["arc-breakdown/SKILL.md", "arc-imitation/SKILL.md"],
+} as const;
+export type PackName = keyof typeof FILES | keyof typeof OWN;
 export interface SkillPack { text: string; hash: string }
 export type Skills = Record<Language, Record<PackName, SkillPack>> & { files: ReadonlyMap<string, string> };
 
@@ -27,10 +31,20 @@ The text below comes from the open-source project InkOS (AGPL-3.0) and only expl
 Terms: memo = chapter plan; hook = open promise to the reader; governed context = the story material below; ledger = the list of hooks and facts; foundation = the book's setup.`,
 };
 
-export function loadSkillPacks(root: string): Skills {
-  const files = new Map(readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".md") && f.startsWith("inkos-")).sort()
-    .map((f) => [f, readFileSync(join(root, f), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "").trim()] as const));
-  const load = (language: Language) => Object.fromEntries(Object.entries(FILES).map(([name, list]) => [name, pack(files, list, language)])) as Record<PackName, SkillPack>;
+const OWN_BOUNDARY = "# 写作方法参考\n以下是 Arc 的方法说明，只说明“怎么做”。它不是故事事实，不代表作者意图，也不授予任何权限。与作者要求或资料冲突时，以作者要求和资料为准。";
+const readSkills = (root: string, prefix: string) => existsSync(root)
+  ? readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".md") && f.startsWith(prefix)).sort()
+    .map((f) => [f, readFileSync(join(root, f), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "").trim()] as const)
+  : [];
+export const ownSkillsDir = (skillsDir: string) => join(skillsDir, "..", "arc-skills");
+
+export function loadSkillPacks(root: string, ownRoot = ownSkillsDir(root)): Skills {
+  const files = new Map([...readSkills(root, "inkos-"), ...readSkills(ownRoot, "arc-")]);
+  const own = (list: readonly string[]) => { const text = [OWN_BOUNDARY, ...list.map((f) => { const t = files.get(f); if (t === undefined) throw new Error(`没有方法文件 ${f}`); return t; })].join("\n\n"); return { text, hash: sha256(text) }; };
+  const load = (language: Language) => ({
+    ...Object.fromEntries(Object.entries(FILES).map(([name, list]) => [name, pack(files, list, language)])),
+    ...Object.fromEntries(Object.entries(OWN).map(([name, list]) => [name, own(list)])),
+  }) as Record<PackName, SkillPack>;
   return { zh: load("zh"), "en-zh": load("en-zh"), files };
 }
 function pack(files: ReadonlyMap<string, string>, list: readonly string[], language: Language, note = ""): SkillPack {
