@@ -19,6 +19,7 @@ interface Ask { system: string; prompt: string; skillHash: string; maxOutputToke
 
 interface Submit<T, U> extends Ask {
   schema: z.ZodType<T>; check: (value: T, attempt: number) => string[];
+  repair?: (value: T) => T;
   finish?: (value: T) => U;
   recover?: (error: ModelError) => U;
 }
@@ -134,11 +135,11 @@ export class JobRunner {
 
     return {
       q: reads, job, settings, tuning, skills, hash: sha256,
-      submit: <T, U = T>(name: StepName, round: number, { schema, check, skillHash, finish, recover, ...ask }: Submit<T, U>) =>
+      submit: <T, U = T>(name: StepName, round: number, { schema, check, repair, skillHash, finish, recover, ...ask }: Submit<T, U>) =>
         step(name, round, sha256(JSON.stringify([ask.system, ask.prompt, z.toJSONSchema(schema, { target: "draft-7" })])),
           async (stepId): Promise<U> => {
             try {
-              const { value } = await submitJson(metered(name, stepId, skillHash), { ...ask, purpose: name }, { schema, mode: "schema", check });
+              const { value } = await submitJson(metered(name, stepId, skillHash), { ...ask, purpose: name }, { schema, mode: "schema", check, repair });
               return finish ? finish(value) : value as unknown as U;
             } catch (error) {
               if (recover && error instanceof ModelError && !signal.aborted && error.code !== "CANCELLED" && !STOP_ALL.has(error.code)) return recover(error);

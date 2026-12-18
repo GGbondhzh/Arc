@@ -5,7 +5,7 @@ import type { StepContext } from "../jobs/runner.ts";
 import { countChars, lengthRange, REPAIRABLE, stateChecks, textChecks } from "./checks.ts";
 import { declarationProblems, extractAsk, Extraction, toChanges } from "./extraction.ts";
 import { localize } from "./localize.ts";
-import { applyEdits, chapterPlan, draftAsk, Edits, paragraphs, planAsk, reviseAsk, type ChapterBrief } from "./prompts.ts";
+import { applyEdits, chapterPlan, draftAsk, Edits, paragraphs, planAsk, reviseAsk, tidyPlan, type ChapterBrief } from "./prompts.ts";
 import { runReviews } from "./review.ts";
 import { outlineOf } from "../context/volumes.ts";
 
@@ -27,11 +27,10 @@ export async function runChapter(ctx: StepContext, spec: Extract<JobSpec, { kind
   const maxScenes = Math.min(5, Math.max(2, Math.round(targetChars / 900)));
   const plan = await ctx.submit("plan", 0, {
     ...planAsk(brief(skills.plan.text, before.text), { material: before.text, maxScenes, outlined: outline !== undefined }), skillHash: skills.plan.hash, maxOutputTokens: 5000, schema: chapterPlan(language),
+    repair: (p) => tidyPlan(p, { maxScenes, known: (key) => known.has(key), title: outline?.title }),
     check: (p) => [
-      ...(p.scenes.length > maxScenes ? [`${targetChars} 字最多写 ${maxScenes} 个场景，现在是 ${p.scenes.length} 个；合并或留到下一章`] : []),
       ...(/[一-鿿]/.test(p.title) ? [] : ["title 必须是中文章名"]),
-      ...[...new Set(p.scenes.flatMap((x) => x.characterIds))].filter((id) => !known.has(`character/${id}`)).map((id) => `角色 ${id} 不在资料里；新人物写进场景描述，不要放进 characterIds`),
-      ...p.hooks.filter((h) => !known.has(`hook/${h.id}`)).map((h) => `伏笔 ${h.id} 不在资料里`),
+      ...p.scenes.filter((x) => !x.characterIds.some((id) => known.has(`character/${id}`))).map((x) => `场景「${x.place}」里的角色 ${x.characterIds.join("、")} 都不在资料里；新人物写进场景描述，characterIds 只放资料里已有的角色`),
     ],
   });
 

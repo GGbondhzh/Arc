@@ -18,6 +18,22 @@ export function chapterPlan(language: Language) {
 }
 export type ChapterPlan = z.infer<ReturnType<typeof chapterPlan>>;
 
+const HAN = /[一-鿿]/;
+export function tidyPlan(p: ChapterPlan, o: { maxScenes: number; known: (key: string) => boolean; title?: string | undefined }): ChapterPlan {
+  const scenes = p.scenes.map((x) => {
+    const ids = [...new Set(x.characterIds)].filter((id) => o.known(`character/${id}`));
+    return ids.length ? { ...x, characterIds: ids } : x;
+  });
+  const keep = Math.max(1, o.maxScenes);
+  if (scenes.length > keep) {
+    const tail = scenes.splice(keep - 1), join = (f: (x: (typeof tail)[number]) => string) => tail.map(f).join("；");
+    scenes.push({ place: tail.map((x) => x.place).join(" / "), characterIds: [...new Set(tail.flatMap((x) => x.characterIds))], objective: join((x) => x.objective), obstacle: join((x) => x.obstacle), turn: join((x) => x.turn) });
+  }
+  const seen = new Set<string>(), hooks = p.hooks.filter((h) => o.known(`hook/${h.id}`) && !seen.has(h.id) && !!seen.add(h.id));
+  const title = HAN.test(p.title) || !o.title || !HAN.test(o.title) ? p.title : o.title;
+  return { ...p, title, scenes, hooks };
+}
+
 export interface ChapterBrief {
   language: Language; number: number; targetChars: number; direction: string; skill: string;
   names: string;
