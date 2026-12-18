@@ -62,13 +62,17 @@ export const BookCards = z.strictObject({ positioning: card, tropes: card, struc
 export type BookCards = z.infer<typeof BookCards>;
 export const CARD_IDS = { positioning: "card-positioning", tropes: "card-tropes", structure: "card-structure", world: "card-world", style: "card-style" } as const satisfies Record<keyof BookCards, string>;
 export const CARD_TITLES: Record<keyof BookCards, string> = { positioning: "市场定位与卖点", tropes: "套路", structure: "作者结构卡", world: "世界观卡", style: "文风卡" };
+export const OriginMode = z.enum(["import", "continue", "fanfic", "sidestory"]);
+export type OriginMode = z.infer<typeof OriginMode>;
+export const BookOrigin = z.strictObject({ mode: OriginMode, title: z.string().trim().min(1).max(120), source: z.string().trim().min(200).max(200_000) });
+export type BookOrigin = z.infer<typeof BookOrigin>;
 export const OUTLINE_LAYER_CARDS: readonly string[] = [CARD_IDS.positioning, CARD_IDS.tropes, CARD_IDS.structure, CARD_IDS.world];
 export const outlineId = (chapter: number) => `chapter-${chapter}`;
 export const recapId = (volume: number) => `volume-${volume}`;
 export const recapVolume = (id: string) => { const m = /^volume-(\d+)$/.exec(id); return m ? Number(m[1]) : undefined; };
 
 export const JobSpec = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("foundation"), premise: text(4000), chapters: z.int().min(3).max(2000), cards: BookCards.optional() }),
+  z.strictObject({ kind: z.literal("foundation"), premise: text(4000), chapters: z.int().min(3).max(2000), cards: BookCards.optional(), origin: BookOrigin.optional() }),
   z.strictObject({ kind: z.literal("volume"), volume: z.int().min(1).max(12), instruction: z.string().max(4000) }),
   z.strictObject({ kind: z.literal("chapter"), instruction: z.string().max(4000), targetChars: z.int().min(300).max(8000),
     language: z.enum(["zh", "en-zh"]).optional() }),

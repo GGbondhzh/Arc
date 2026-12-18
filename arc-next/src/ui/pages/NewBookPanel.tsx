@@ -1,11 +1,11 @@
 import { useState } from "react";
-import type { BookCards, Change, ProposalContent } from "../../shared/domain.ts";
+import type { BookCards, BookOrigin, Change, OriginMode, ProposalContent } from "../../shared/domain.ts";
 import { PlusIcon } from "../components/ArcIcons.tsx";
 
 interface NewBookPanelProps {
   draft?: { premise: string; cards: BookCards } | null;
   scripted: boolean;
-  onStartFoundationBook: (title: string, premise: string, chapters: number, cards: BookCards) => Promise<boolean>;
+  onStartFoundationBook: (title: string, premise: string, chapters: number, cards: BookCards, origin: BookOrigin | null) => Promise<boolean>;
   onCreateBookWithFoundation: (
     title: string,
     foundationProposal: ProposalContent | null,
@@ -20,6 +20,19 @@ const CARD_FIELDS: Array<{ key: keyof BookCards; label: string; placeholder: str
   { key: "style", label: "文风", placeholder: "例如：短句为主，冷峻克制，少用形容词，对话推动情节" },
 ];
 
+const STARTS: Array<{ id: OriginMode | "original"; label: string; hint: string; source: string; ask: string; placeholder: string }> = [
+  { id: "original", label: "原创", hint: "从一个新想法开始", source: "", ask: "故事梗概", placeholder: "例如：旧港修表铺学徒林砚在朔望大潮夜触碰沉钟指针，卷入三十年前白鹭号沉船谜案…" },
+  { id: "import", label: "导入我的稿子", hint: "已经写了一部分，接着写下去", source: "你已经写好的稿子", ask: "接下来想怎么写", placeholder: "例如：后面几卷想让主角离开港口，去找沉船真相；节奏比前面快一些" },
+  { id: "continue", label: "续写", hint: "给一部写完的作品写续作或系列新作", source: "原作", ask: "续作想写什么", placeholder: "例如：主线结束十年后，主角的徒弟接手修表铺，遇到新的谜案" },
+  { id: "fanfic", label: "同人", hint: "以别人的作品为原作", source: "原作", ask: "这部同人怎么玩", placeholder: "例如：平行世界，从第三卷沉船那夜开始，女二没有上船" },
+  { id: "sidestory", label: "番外", hint: "给自己的书写一段番外", source: "正篇", ask: "番外写哪一段", placeholder: "例如：写师父年轻时在白鹭号上的那一年，正篇里只提过一句" },
+];
+const MIN_SOURCE = 200, MAX_SOURCE = 200_000;
+async function readTextFile(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer()), utf8 = new TextDecoder("utf-8").decode(bytes);
+  return utf8.includes("\uFFFD") ? new TextDecoder("gb18030").decode(bytes) : utf8;
+}
+
 export function NewBookPanel({
   draft,
   scripted,
@@ -32,6 +45,14 @@ export function NewBookPanel({
   const [startingAi, setStartingAi] = useState(false);
   const [showCards, setShowCards] = useState(Boolean(draft));
   const [cards, setCards] = useState<Record<keyof BookCards, string>>({ positioning: draft?.cards.positioning ?? "", tropes: draft?.cards.tropes ?? "", structure: draft?.cards.structure ?? "", world: draft?.cards.world ?? "", style: draft?.cards.style ?? "" });
+
+  const [start, setStart] = useState<(typeof STARTS)[number]["id"]>("original");
+  const [sourceTitle, setSourceTitle] = useState("");
+  const [source, setSource] = useState("");
+  const startDef = STARTS.find((x) => x.id === start)!;
+  const sourceChars = source.replace(/\s/g, "").length;
+  const needsSource = start !== "original";
+  const sourceReady = !needsSource || (sourceTitle.trim().length > 0 && source.trim().length >= MIN_SOURCE);
 
   const [showManual, setShowManual] = useState(false);
   const [manualTitle, setManualTitle] = useState("");
@@ -46,15 +67,18 @@ export function NewBookPanel({
     const t = title.trim();
     const p = premise.trim();
     const ch = Number(chapters);
-    if (!t || !p || !Number.isInteger(ch) || ch < 3 || ch > 2000) return;
+    if (!t || !p || !Number.isInteger(ch) || ch < 3 || ch > 2000 || !sourceReady) return;
     setStartingAi(true);
     try {
       const filled = Object.fromEntries(Object.entries(cards).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v)) as BookCards;
-      const ok = await onStartFoundationBook(t, p, ch, filled);
+      const origin: BookOrigin | null = start === "original" ? null : { mode: start, title: sourceTitle.trim(), source: source.trim().slice(0, MAX_SOURCE) };
+      const ok = await onStartFoundationBook(t, p, ch, filled, origin);
       if (ok) {
         setTitle("");
         setPremise("");
         setCards({ positioning: "", tropes: "", structure: "", world: "", style: "" });
+        setSource("");
+        setSourceTitle("");
       }
     } finally {
       setStartingAi(false);
@@ -148,16 +172,55 @@ export function NewBookPanel({
             </label>
           </div>
 
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">从哪开始写</legend>
+            <div className="flex flex-wrap gap-2">
+              {STARTS.map((x) => (
+                <button key={x.id} type="button" onClick={() => setStart(x.id)} aria-pressed={start === x.id}
+                  className={`rounded-xl border px-3 py-2 text-left text-sm transition ${start === x.id ? "border-[var(--arc-focus)] bg-[var(--arc-accent-soft)] font-medium" : "border-[var(--arc-border-strong)] hover:bg-[var(--arc-accent-soft)]"}`}>
+                  {x.label}<span className="block text-[11px] font-normal opacity-60">{x.hint}</span>
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          {needsSource && (
+            <div className="space-y-2 rounded-xl border border-[var(--arc-border)] p-4">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+                <label className="block">
+                  <span className="text-xs font-medium">{startDef.source}的名字</span>
+                  <input value={sourceTitle} onChange={(e) => setSourceTitle(e.target.value)} maxLength={120} aria-label={`${startDef.source}的名字`}
+                    className="mt-1 w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-3 py-2 text-sm outline-none focus:border-[var(--arc-focus)]" />
+                </label>
+                <label className="cursor-pointer rounded-full border border-[var(--arc-border-strong)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--arc-accent-soft)]">
+                  选择 txt 文件
+                  <input type="file" accept=".txt,text/plain" className="hidden" onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setSource((await readTextFile(file)).slice(0, MAX_SOURCE));
+                    if (!sourceTitle.trim()) setSourceTitle(file.name.replace(/\.[^.]+$/, "").slice(0, 120));
+                  }} />
+                </label>
+              </div>
+              <label className="block">
+                <span className="flex justify-between text-xs font-medium"><span>{startDef.source}正文</span><span className="font-normal opacity-60">{sourceChars.toLocaleString()} 字</span></span>
+                <textarea rows={6} maxLength={MAX_SOURCE} value={source} onChange={(e) => setSource(e.target.value)} aria-label={`${startDef.source}正文`} placeholder="粘贴进来，越完整越好。"
+                  className="mt-1 w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] p-3 text-sm leading-7 outline-none focus:border-[var(--arc-focus)]" />
+              </label>
+              <p className="text-[11px] leading-relaxed opacity-60">建书时 Arc 会读其中约 2 万字（长文只取开头、中段和结尾）。全文会存成这本书的资料，写章时按需查找。</p>
+            </div>
+          )}
+
           <label className="block">
-            <span className="text-sm font-medium">故事梗概</span>
-            <span className="ml-2 text-xs opacity-60">主角是谁、核心冲突、世界的特别规则、开篇氛围</span>
+            <span className="text-sm font-medium">{startDef.ask}</span>
+            {start === "original" && <span className="ml-2 text-xs opacity-60">主角是谁、核心冲突、世界的特别规则、开篇氛围</span>}
             <textarea
               rows={6}
               required
               maxLength={4000}
               value={premise}
               onChange={(e) => setPremise(e.target.value)}
-              placeholder="例如：旧港修表铺学徒林砚在朔望大潮夜触碰沉钟指针，卷入三十年前白鹭号沉船谜案…"
+              placeholder={startDef.placeholder}
               aria-label="故事梗概"
               className="mt-1.5 w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] p-3.5 text-sm leading-7 outline-none focus:border-[var(--arc-focus)]"
             />
@@ -202,7 +265,7 @@ export function NewBookPanel({
             </p>
             <button
               type="submit"
-              disabled={startingAi || !title.trim() || !premise.trim()}
+              disabled={startingAi || !title.trim() || !premise.trim() || !sourceReady}
               className="arc-glass-pill-active inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-semibold transition hover:opacity-90 disabled:opacity-45"
             >
               <PlusIcon className="h-3.5 w-3.5" />
