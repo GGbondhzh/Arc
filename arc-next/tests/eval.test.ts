@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CASES, CASES_HASH, world } from "../src/engine/eval/cases.ts";
 import { EvalRunner, judgeGate, patchProblems, scriptedEval } from "../src/engine/eval/runner.ts";
 import { EvalStore, type Result } from "../src/engine/eval/store.ts";
+import { CALIBRATION_SET } from "../src/engine/eval/judge-set.ts";
+import { inHoldout, weightedKappa } from "../src/engine/eval/judge-metrics.ts";
 import type { ModelRequest } from "../src/engine/models/claude-cli.ts";
 import { ModelError } from "../src/engine/models/errors.ts";
 import { Ledger } from "../src/engine/models/ledger.ts";
@@ -155,26 +157,60 @@ describe("one improvement round", () => {
   });
 });
 
+describe("judge calibration math", () => {
+  it("scores perfect agreement 1, chance-level agreement near 0, and keeps a stable held-out third", () => {
+    expect(weightedKappa([{ id: 1, human: 0, judge: 0 }, { id: 2, human: 1, judge: 1 }, { id: 3, human: 2, judge: 2 }])).toBe(1);
+    expect(weightedKappa([{ id: 1, human: 0, judge: 2 }, { id: 2, human: 2, judge: 0 }])).toBeLessThan(0);
+    expect(weightedKappa([])).toBeNull();
+    const held = Array.from({ length: 30 }, (_, i) => i + 1).filter(inHoldout).length;
+    expect(held).toBeGreaterThanOrEqual(8);
+    expect(held).toBeLessThanOrEqual(12);
+  });
+  it("ships balanced passages written for calibration", () => {
+    expect([0, 1, 2].map((x) => CALIBRATION_SET.filter((p) => p.intent === x).length)).toEqual([8, 8, 8]);
+    for (const p of CALIBRATION_SET) expect(requests["judge.add"].input.safeParse({ title: p.title, text: p.text, writer: "claude" }).success).toBe(true);
+  });
+});
+
 describe("judge and replay", () => {
   const text = "林烬把船系好，抬头看见莫衡站在岸上。".repeat(15);
   it("never scores text from its own family, never sees the author's score, and is only advice until calibrated", async () => {
     const seen: ModelRequest[] = [], r = make({ seen });
     for (let i = 0; i < 11; i++) store.label(store.addSample({ title: `样本${i}`, text: `${i}${text}`, writer: i === 10 ? "deepseek" : "claude" }).id, i < 8 ? 1 : 2);
     store.addSample({ title: "没打分", text, writer: "claude" });
-    expect(store.judge().calibration).toMatchObject({ labelled: 11, compared: 0, ready: false, needed: expect.stringMatching(/还差 10 个/) });
+    expect(store.judge().calibration).toMatchObject({ labelled: 11, compared: 0, ready: false, needed: expect.stringMatching(/还差 20 个/) });
     r.judge(flash); await r.settled();
     expect(seen).toHaveLength(10);
     expect(JSON.stringify(seen)).not.toMatch(/样本\d|没打分/);
-    expect(store.judge().calibration).toMatchObject({ compared: 10, exact: 8, opposite: 0, ready: true });
+    expect(store.judge().calibration).toMatchObject({ compared: 10, exact: 8, opposite: 0, perScore: [0, 8, 2], ready: false, needed: expect.stringMatching(/打 0 分的样本只有 0 个/) });
     expect(store.sample(1).judged!.issues).toEqual([expect.objectContaining({ level: "must", suggestion: "脚本建议" })]);
     const odd = make({ answer: (q) => { const v = scriptedEval(q)!.structured as { score: number }; return { text: "", structured: { ...v, score: 2 } }; } }), bad = odd.judge(flash).id; await odd.settled();
     expect(store.runOf(bad)).toMatchObject({ status: "failed", error: expect.stringMatching(/分数和问题清单对不上/) });
-    store.label(1, 2); store.label(2, 2);
-    expect(store.judge().calibration).toMatchObject({ exact: 6, ready: false, needed: expect.stringMatching(/6\/10/) });
     expect(requests["judge.samples"].output.safeParse(store.judge()).success).toBe(true);
     seen.length = 0;
     r.judge({ backend: "claude", effort: "low" }); await r.settled();
     expect(seen).toHaveLength(1);
+  });
+
+  it("adds the built-in calibration passages once, and is ready only when the held-out part agrees", async () => {
+    expect(store.seedCalibration()).toEqual({ added: CALIBRATION_SET.length });
+    expect(store.seedCalibration()).toEqual({ added: 0 });
+    const byTitle = new Map(CALIBRATION_SET.map((p) => [p.title, p] as const));
+    for (const s of store.samples()) store.label(s.id, byTitle.get(s.title)!.intent);
+    const intentOf = (q: ModelRequest) => CALIBRATION_SET.find((p) => q.prompt.includes(p.text.slice(0, 40)))!.intent;
+    const agree = (q: ModelRequest) => {
+      const v = scriptedEval(q)!.structured as { score: number; issues: Array<{ level: string }> }, score = intentOf(q);
+      return { text: "", structured: { ...v, score, issues: score === 2 ? [] : v.issues } };
+    };
+    const runs = make({ answer: agree });
+    runs.judge(flash); await runs.settled();
+    expect(store.judge().calibration).toMatchObject({ compared: CALIBRATION_SET.length, exact: CALIBRATION_SET.length, kappa: 1, perScore: [8, 8, 8], ready: true, needed: "已达标" });
+    const lenient = make({ answer: (q) => { const v = scriptedEval(q)!.structured as { issues: unknown[] }, score = intentOf(q) === 0 ? 1 : intentOf(q); return { text: "", structured: { ...v, score, issues: score === 2 ? [] : v.issues } }; } });
+    lenient.judge(flash); await lenient.settled();
+    const c = store.judge().calibration;
+    expect(c.confusion[0]).toEqual([0, 8, 0]);
+    expect(c.ready).toBe(false);
+    expect(c.needed).toMatch(/验收集/);
   });
 
   it("replay registers a confirmed chapter again without touching the book", async () => {

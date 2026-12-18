@@ -4,6 +4,8 @@ import type { EvalRun, Input, Output } from "../../shared/ipc.ts";
 import { tx } from "../db/open.ts";
 import { ArcError } from "../errors.ts";
 import { MICRO } from "../models/pricing.ts";
+import { CALIBRATION_SET } from "./judge-set.ts";
+import { confusion, inHoldout, SCORES, summarize, type Pair } from "./judge-metrics.ts";
 
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 type Version = Output<"tuning.list">[number];
@@ -12,7 +14,7 @@ export interface Result { caseId: string; title: string; group: EvalGroup; stage
 export interface Gate { runId: number; baselineRunId: number; problems: string[]; fixed: string[]; holdoutBefore: number; holdoutAfter: number; holdoutTotal: number }
 interface RunRow { id: number; kind: EvalRun["kind"]; status: EvalRun["status"]; choice: string; groups: string; rounds: number; tuning: number; cases_hash: string; scripted: number; tokens: number; cost_micro: number; replay: string | null; error: string | null; started_at: string; ended_at: string | null }
 
-const NEEDED = { compared: 10, exact: 0.7 };
+const NEEDED = { compared: 20, perScore: 3, holdout: 6, exact: 0.7, kappa: 0.6 };
 
 export class EvalStore {
   private readonly db: DatabaseSync;
@@ -105,12 +107,33 @@ export class EvalStore {
   addSample(i: Input<"judge.add">): Sample { return this.sample(this.run("INSERT INTO judge_samples (title,text,writer) VALUES (?,?,?)", i.title.trim(), i.text.trim(), i.writer)); }
   label(id: number, score: Score): Sample { this.sample(id); this.run("INSERT INTO judge_labels (sample,score) VALUES (?,?)", id, score); return this.sample(id); }
   addScore(sample: number, runId: number, v: { score: Score; reasons: unknown; issues: unknown }, backend: string): void { this.run("INSERT INTO judge_scores (sample,run_id,score,reasons,issues,backend) VALUES (?,?,?,?,?,?)", sample, runId, v.score, JSON.stringify(v.reasons), JSON.stringify(v.issues), backend); }
+  seedCalibration(): { added: number } {
+    const have = new Set(this.all<{ title: string }>("SELECT title FROM judge_samples").map((r) => r.title));
+    const mix = (t: string) => [...t].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
+    const missing = CALIBRATION_SET.filter((p) => !have.has(p.title)).sort((a, b) => mix(a.title) - mix(b.title));
+    tx(this.db, () => { for (const p of missing) this.run("INSERT INTO judge_samples (title,text,writer) VALUES (?,?,?)", p.title, p.text, "claude"); });
+    return { added: missing.length };
+  }
   judge(): Output<"judge.samples"> {
-    const samples = this.samples(), both = samples.filter((s) => s.score !== null && s.judged), exact = both.filter((s) => s.score === s.judged!.score).length, opposite = both.filter((s) => Math.abs(s.score! - s.judged!.score) === 2).length;
+    const samples = this.samples();
+    const pairs: Pair[] = samples.flatMap((s) => (s.score !== null && s.judged ? [{ id: s.id, human: s.score, judge: s.judged.score }] : []));
+    const all = summarize(pairs), holdout = summarize(pairs.filter((p) => inHoldout(p.id)));
+    const perScore = SCORES.map((x) => pairs.filter((p) => p.human === x).length);
+    const pct = (a: number, b: number) => `${a}/${b}`;
     const problems = [
-      ...(both.length < NEEDED.compared ? [`还差 ${NEEDED.compared - both.length} 个你打过分、Judge 也评过的样本`] : both.length && exact / both.length < NEEDED.exact ? [`与你一致的只有 ${exact}/${both.length}，需要达到 ${NEEDED.exact * 100}%`] : []),
-      ...(opposite ? [`有 ${opposite} 个样本一个给 0、一个给 2`] : []),
+      ...(all.compared < NEEDED.compared ? [`还差 ${NEEDED.compared - all.compared} 个你打过分、Judge 也评过的样本`] : []),
+      ...SCORES.filter((x) => perScore[x]! < NEEDED.perScore).map((x) => `你打 ${x} 分的样本只有 ${perScore[x]} 个，至少要 ${NEEDED.perScore} 个`),
+      ...(all.compared >= NEEDED.compared && holdout.compared < NEEDED.holdout ? [`验收集只有 ${holdout.compared} 个样本，至少要 ${NEEDED.holdout} 个`] : []),
+      ...(holdout.compared >= NEEDED.holdout && holdout.exact / holdout.compared < NEEDED.exact ? [`验收集与你一致的只有 ${pct(holdout.exact, holdout.compared)}，需要达到 ${NEEDED.exact * 100}%`] : []),
+      ...(holdout.compared >= NEEDED.holdout && (holdout.kappa ?? 0) < NEEDED.kappa ? [`验收集加权 Kappa 是 ${holdout.kappa ?? "无法计算"}，需要达到 ${NEEDED.kappa}`] : []),
+      ...(all.opposite ? [`有 ${all.opposite} 个样本一个给 0、一个给 2`] : []),
     ];
-    return { samples, calibration: { labelled: samples.filter((s) => s.score !== null).length, compared: both.length, exact, opposite, ready: !problems.length, needed: problems.length ? problems.join("；") : "已达标" } };
+    return {
+      samples,
+      calibration: {
+        labelled: samples.filter((s) => s.score !== null).length, compared: all.compared, exact: all.exact, opposite: all.opposite, kappa: all.kappa,
+        perScore, confusion: confusion(pairs), holdout, ready: !problems.length, needed: problems.length ? problems.join("；") : "已达标",
+      },
+    };
   }
 }
