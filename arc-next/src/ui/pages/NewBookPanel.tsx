@@ -23,7 +23,7 @@ export function NewBookPanel({
 
   const [showManual, setShowManual] = useState(false);
   const [manualTitle, setManualTitle] = useState("");
-  const [charId, setCharId] = useState("protagonist");
+  const charId = "protagonist";
   const [charName, setCharName] = useState("");
   const [settingTitle, setSettingTitle] = useState("");
   const [settingBody, setSettingBody] = useState("");
@@ -90,17 +90,14 @@ export function NewBookPanel({
       <div className="arc-surface-card p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-medium tracking-wide uppercase opacity-60">
-              建书工作流 · books.create → jobs.start (foundation)
-            </p>
-            <h2 className="mt-1 text-xl font-semibold tracking-tight">新建书目并生成初始设定</h2>
+            <h2 className="text-2xl font-semibold tracking-tight">新建作品</h2>
             <p className="mt-1 text-sm opacity-75">
-              提交书名、故事梗概与规划章数后，引擎依次运行「建书框架 → 建书角色与伏笔 → 生成提案」，全部结果以待审提案交付你确认落盘。
+              写下书名和故事梗概，Arc 会先帮你搭好世界观、主要人物和开篇伏笔。你过目满意后，就可以一章一章往下写。
             </p>
           </div>
           {scripted && (
             <span className="rounded-full border border-amber-500/45 bg-amber-500/12 px-3 py-1 text-xs font-semibold text-amber-800 dark:text-amber-200">
-              脚本模型模式（不花试写额度）
+              测试模式
             </span>
           )}
         </div>
@@ -110,7 +107,7 @@ export function NewBookPanel({
         <form onSubmit={handleStartFoundation} className="arc-surface-card space-y-4 p-6">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
             <label className="block md:col-span-3">
-              <span className="text-xs font-semibold tracking-wide uppercase opacity-70">书名 *</span>
+              <span className="text-sm font-medium">书名</span>
               <input
                 type="text"
                 required
@@ -123,7 +120,7 @@ export function NewBookPanel({
               />
             </label>
             <label className="block">
-              <span className="text-xs font-semibold tracking-wide uppercase opacity-70">规划章数 *</span>
+              <span className="text-sm font-medium">计划写多少章</span>
               <input
                 type="number"
                 required
@@ -138,16 +135,15 @@ export function NewBookPanel({
           </div>
 
           <label className="block">
-            <span className="text-xs font-semibold tracking-wide uppercase opacity-70">
-              故事梗概与核心设定（1–4000 字）*
-            </span>
+            <span className="text-sm font-medium">故事梗概</span>
+            <span className="ml-2 text-xs opacity-60">主角是谁、核心冲突、世界的特别规则、开篇氛围</span>
             <textarea
               rows={6}
               required
               maxLength={4000}
               value={premise}
               onChange={(e) => setPremise(e.target.value)}
-              placeholder="描述主角身份、核心冲突、世界观硬规则与开篇氛围。例如：旧港修表铺学徒林砚在朔望大潮夜触碰沉钟指针，卷入三十年前白鹭号沉船谜案…"
+              placeholder="例如：旧港修表铺学徒林砚在朔望大潮夜触碰沉钟指针，卷入三十年前白鹭号沉船谜案…"
               aria-label="故事梗概"
               className="mt-1.5 w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] p-3.5 text-sm leading-7 outline-none focus:border-[var(--arc-focus)]"
             />
@@ -155,24 +151,24 @@ export function NewBookPanel({
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--arc-border)] pt-4">
             <p className="text-xs opacity-65">
-              建书任务仅产出待审提案，未经你点击确认不会写入真相库。
+              生成的设定会先给你过目，你采用后才会保存。
             </p>
             <button
               type="submit"
               disabled={startingAi || !title.trim() || !premise.trim()}
-              className="arc-glass-pill-active inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-semibold transition hover:opacity-90 disabled:opacity-45"
+              className="arc-glass-pill-active inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-semibold transition hover:opacity-90 disabled:opacity-45"
             >
               <PlusIcon className="h-3.5 w-3.5" />
-              {startingAi ? "正在启动建书任务…" : "创建书目并启动建书任务"}
+              {startingAi ? "正在开始…" : "创建并生成故事设定"}
             </button>
           </div>
         </form>
 
         <aside className="arc-surface-card space-y-4 p-5">
           <div>
-            <h3 className="text-sm font-semibold tracking-tight">或：手工空书 / 快速建档</h3>
+            <h3 className="text-sm font-semibold tracking-tight">不用 AI，自己从头写</h3>
             <p className="mt-1 text-xs leading-relaxed opacity-75">
-              如果你不想运行模型建书任务，可直接创建空白书目并手动填写少量初始设定。
+              先建一本空白作品，可以顺手填一个主角和一条核心设定。
             </p>
           </div>
           <button
@@ -180,32 +176,23 @@ export function NewBookPanel({
             onClick={() => setShowManual((v) => !v)}
             className="w-full rounded-full border border-[var(--arc-border-strong)] px-4 py-2 text-xs font-medium transition hover:bg-[var(--arc-accent-soft)]"
           >
-            {showManual ? "收起手工建书" : "展开手工建书表单"}
+            {showManual ? "收起" : "建一本空白作品"}
           </button>
 
           {showManual && (
             <form onSubmit={handleManualSubmit} className="space-y-3 border-t border-[var(--arc-border)] pt-3">
               <label className="block">
-                <span className="text-xs opacity-75">书名 *</span>
+                <span className="text-xs opacity-75">书名</span>
                 <input
                   type="text"
                   required
                   value={manualTitle}
                   onChange={(e) => setManualTitle(e.target.value)}
-                  placeholder="手工书名"
+                  placeholder="书名"
                   className="mt-1 w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-3 py-1.5 text-xs outline-none focus:border-[var(--arc-focus)]"
                 />
               </label>
-              <div className="grid grid-cols-2 gap-2">
-                <label className="block">
-                  <span className="text-xs opacity-75">主角 ID（可选）</span>
-                  <input
-                    type="text"
-                    value={charId}
-                    onChange={(e) => setCharId(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-2.5 py-1.5 font-mono text-xs"
-                  />
-                </label>
+              <div className="grid grid-cols-1 gap-2">
                 <label className="block">
                   <span className="text-xs opacity-75">主角名（可选）</span>
                   <input
@@ -218,7 +205,7 @@ export function NewBookPanel({
                 </label>
               </div>
               <label className="block">
-                <span className="text-xs opacity-75">核心设定标题（可选）</span>
+                <span className="text-xs opacity-75">核心设定名称（可选）</span>
                 <input
                   type="text"
                   value={settingTitle}
@@ -228,7 +215,7 @@ export function NewBookPanel({
                 />
               </label>
               <label className="block">
-                <span className="text-xs opacity-75">设定正文（可选）</span>
+                <span className="text-xs opacity-75">设定内容（可选）</span>
                 <textarea
                   rows={2}
                   value={settingBody}
@@ -241,7 +228,7 @@ export function NewBookPanel({
                 disabled={creatingManual || !manualTitle.trim()}
                 className="arc-glass-pill-active w-full rounded-full px-4 py-2 text-xs font-semibold disabled:opacity-45"
               >
-                {creatingManual ? "创建中…" : "仅创建手工书目"}
+                {creatingManual ? "创建中…" : "创建空白作品"}
               </button>
             </form>
           )}

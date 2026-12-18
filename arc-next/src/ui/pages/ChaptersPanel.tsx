@@ -10,13 +10,12 @@ interface ChaptersPanelProps {
   loading: boolean;
   onSelectChapter: (number: number) => void;
   onSaveEdit: (number: number, baseRev: number, title: string, text: string) => Promise<boolean>;
-  onReplayChapter: (number: number) => Promise<void>;
 }
 
 const ORIGIN_LABEL: Record<ChapterListItem["origin"], string> = {
-  proposal: "提案提交",
-  author: "作者手改",
-  undo: "撤销恢复",
+  proposal: "AI 写作，你已采用",
+  author: "你修改过",
+  undo: "撤回后恢复",
 };
 
 export function ChaptersPanel({
@@ -27,7 +26,6 @@ export function ChaptersPanel({
   loading,
   onSelectChapter,
   onSaveEdit,
-  onReplayChapter,
 }: ChaptersPanelProps) {
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
@@ -59,16 +57,11 @@ export function ChaptersPanel({
   }
 
   return (
-    <section aria-label="章节阅读与编辑" className="space-y-4">
-      <div className="arc-surface-card p-5">
-        <p className="text-xs font-medium tracking-wide uppercase opacity-60">
-          章节正文 · 《{bookTitle}》
-        </p>
-        <h2 className="mt-1 text-xl font-semibold tracking-tight">
-          已提交章节阅读与作者直接修订
-        </h2>
-        <p className="mt-1 text-sm opacity-75">
-          作者自己的修改立即保存，不受提案阻塞；手改后的章节将触发撤销保护（HUMAN_EDITED），防止自动回滚覆盖你的正文。
+    <section aria-label="章节" className="space-y-4">
+      <div className="px-1">
+        <h2 className="text-2xl font-semibold tracking-tight">章节</h2>
+        <p className="mt-1 text-sm opacity-70">
+          《{bookTitle}》已采用的章节。你可以直接修改正文，改过的章节以后不会被撤回操作覆盖。
         </p>
       </div>
 
@@ -79,7 +72,7 @@ export function ChaptersPanel({
           className="arc-surface-card border-amber-500/40 bg-amber-500/8 p-4 text-xs"
         >
           <p className="font-semibold text-amber-800 dark:text-amber-200">
-            有 {affectedChapters.length} 个已落盘章节依据的设定或资料后来发生过变动（仅提醒，不会自动改写）
+            有 {affectedChapters.length} 章写的时候参考的设定，后来又改过了。只是提醒，不会自动改写。
           </p>
           <ul className="mt-2 space-y-1.5">
             {affectedChapters.map((ch) => (
@@ -95,7 +88,7 @@ export function ChaptersPanel({
                   {ch.sources
                     .map(
                       (s) =>
-                        `${SOURCE_KIND_LABEL[s.source] ?? s.source}「${s.label}」v${s.usedVersion} → v${s.currentVersion}`,
+                        `${SOURCE_KIND_LABEL[s.source] ?? s.source}「${s.label}」${""}`,
                     )
                     .join("；")}
                 </span>
@@ -109,7 +102,7 @@ export function ChaptersPanel({
         <div className="arc-surface-card p-3">
           {chapters.length === 0 ? (
             <p className="p-6 text-center text-sm opacity-65">
-              暂无已提交章节。前往「工作台」写章并确认提案后，章节将出现在这里。
+              还没有章节。到“写作”页写好并采用后，章节会出现在这里。
             </p>
           ) : (
             <ul className="space-y-1.5" aria-label="章节列表">
@@ -131,7 +124,8 @@ export function ChaptersPanel({
                       <div className="flex items-center justify-between gap-2 text-[11px] opacity-70">
                         <span className="font-mono font-semibold">第 {ch.number} 章</span>
                         <span>
-                          rev {ch.rev} · {ORIGIN_LABEL[ch.origin]}
+                          {""}
+                          {ORIGIN_LABEL[ch.origin]}
                         </span>
                       </div>
                       <p className="mt-1 text-sm font-semibold">{ch.title}</p>
@@ -139,7 +133,7 @@ export function ChaptersPanel({
                         <span className="font-mono opacity-60">{ch.chars.toLocaleString()} 字</span>
                         {isAffected && (
                           <span className="font-medium text-amber-700 dark:text-amber-300">
-                            依据已更新
+                            设定有变
                           </span>
                         )}
                       </div>
@@ -155,7 +149,7 @@ export function ChaptersPanel({
           {loading ? (
             <p className="py-12 text-center text-sm opacity-65">正在加载章节正文…</p>
           ) : !selectedChapter ? (
-            <p className="py-12 text-center text-sm opacity-65">请选择左侧章节阅读或修订。</p>
+            <p className="py-12 text-center text-sm opacity-65">选一章开始阅读。</p>
           ) : (
             <div className="space-y-5">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--arc-border)] pb-4">
@@ -165,7 +159,8 @@ export function ChaptersPanel({
                       第 {selectedChapter.current.number} 章
                     </span>
                     <span className="rounded-full bg-[var(--arc-accent-soft)] px-2.5 py-0.5 font-mono">
-                      rev {selectedChapter.current.rev} · {ORIGIN_LABEL[selectedChapter.current.origin]}
+                      {""}
+                      {ORIGIN_LABEL[selectedChapter.current.origin]}
                     </span>
                   </div>
                   <h3 className="mt-2 text-2xl font-semibold tracking-tight">
@@ -177,17 +172,10 @@ export function ChaptersPanel({
                     <>
                       <button
                         type="button"
-                        onClick={() => void onReplayChapter(selectedChapter.current.number)}
-                        className="rounded-full border border-[var(--arc-border-strong)] px-3.5 py-1.5 text-xs font-medium transition hover:bg-[var(--arc-accent-soft)]"
-                      >
-                        重新登记试试（不改动书）
-                      </button>
-                      <button
-                        type="button"
                         onClick={() => setEditing(true)}
                         className="arc-glass-pill-active rounded-full px-4 py-1.5 text-xs font-semibold transition hover:opacity-90"
                       >
-                        编辑正文
+                        修改
                       </button>
                     </>
                   ) : (
@@ -209,7 +197,7 @@ export function ChaptersPanel({
                         onClick={handleSave}
                         className="arc-glass-pill-active rounded-full px-4 py-1.5 text-xs font-semibold transition hover:opacity-90 disabled:opacity-45"
                       >
-                        {saving ? "保存中…" : "保存作者修改"}
+                        {saving ? "保存中…" : "保存修改"}
                       </button>
                     </>
                   )}
@@ -238,14 +226,14 @@ export function ChaptersPanel({
                   </label>
                 </div>
               ) : (
-                <div className="arc-surface-subtle p-5 text-sm leading-8 whitespace-pre-wrap">
-                  {selectedChapter.current.text ?? "（本章正文为空或已被撤销移除）"}
+                <div className="arc-surface-subtle px-6 py-5 text-[15px] leading-[1.9] whitespace-pre-wrap">
+                  {selectedChapter.current.text ?? "（这一章目前没有正文）"}
                 </div>
               )}
 
               <div>
                 <h4 className="text-xs font-semibold tracking-wide uppercase opacity-60">
-                  章节修订记录（{selectedChapter.history.length} 版）
+                  修改记录（{selectedChapter.history.length} 个版本）
                 </h4>
                 <ol className="mt-2.5 space-y-2">
                   {selectedChapter.history.map((h) => (
@@ -254,13 +242,14 @@ export function ChaptersPanel({
                       className="arc-surface-subtle flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
                     >
                       <div className="flex items-center gap-2">
-                        <span className="font-mono font-semibold">rev {h.rev}</span>
                         <span className="rounded border border-[var(--arc-border)] px-1.5 py-0.5 opacity-80">
                           {ORIGIN_LABEL[h.origin]}
                         </span>
                         <span>{h.title}</span>
                       </div>
-                      <span className="font-mono opacity-60">{h.createdAt}</span>
+                      <span className="font-mono opacity-60">
+                        {new Date(h.createdAt).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" })}
+                      </span>
                     </li>
                   ))}
                 </ol>

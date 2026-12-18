@@ -130,16 +130,16 @@ export function formatArcError(error: ArcFailure): FormattedError {
       return out;
     }
     case "HASH_MISMATCH":
-      return base("提案内容与你刚才看到的不一致，已重新加载，请重看后再决定");
+      return base("内容和你刚才看到的不一样了，已重新加载，请再看一遍");
     case "STALE": {
       const staleCitations = extractStaleCitations(error.details);
       if (staleCitations) {
         return {
-          ...base("提案引用的设定或资料已更新，请核对后选择「仍然确认」或重写"),
+          ...base("这一章参考的设定后来改过，请确认是否仍然采用"),
           staleCitations,
         };
       }
-      return base("真相库或章节已更新，已重新加载，请刷新提案或重看后再决定");
+      return base("故事内容刚刚有更新，已重新加载，请再看一遍");
     }
     case "CONFLICT": {
       const rawIssues = error.details?.["issues"];
@@ -153,32 +153,50 @@ export function formatArcError(error: ArcFailure): FormattedError {
             fact: typeof obj["fact"] === "string" ? obj["fact"] : null,
           }));
         return {
-          ...base("存在阻断级核验问题，须填写放行理由后方可确认"),
+          ...base("这一章有明显问题，需要写明原因才能采用"),
           blockingIssues,
         };
       }
-      return base("提案涉及的事实已被后续提交改动，无法自动刷新");
+      return base("相关设定已被后来的改动修改，无法自动更新");
     }
     case "NOT_LATEST":
-      return base("只能撤销最新一条未撤销的提交");
+      return base("只能撤回最近一次采用");
     case "NOT_AWAITING":
-      return base("该提案已不在待确认状态");
+      return base("这项内容已经处理过了");
     case "ENGINE_RESTARTED":
-      return base("引擎在请求中途重启，结果未知；已为你重新加载，确认与撤销重复提交是安全的");
+      return base("刚才的操作中途被打断，已重新加载；再操作一次是安全的");
     case "INVALID":
-      return base("输入或提案内容校验未通过");
+      return base("填写的内容不符合要求");
     case "NOT_FOUND":
-      return base("未找到对应记录");
+      return base("找不到这项内容");
     case "FORBIDDEN":
-      return base("当前操作仅限作者执行");
+      return base("这个操作只能由你本人进行");
     case "KEY_STORE":
-      return base("macOS 钥匙串未能保存或读取密钥，本次未保存");
+      return base("钥匙串没能保存密钥，这次没有保存");
     case "INTERNAL":
-      return base("引擎内部错误");
+      return base("出了点问题，请稍后再试");
   }
 }
 
-export function entityTitle(entity: Entity): string {
+export type NameOf = (id: string) => string;
+
+const sameId: NameOf = (id) => id;
+
+export function nameLookup(entities: readonly Entity[]): NameOf {
+  const names = new Map<string, string>();
+  for (const e of entities) {
+    if (e.kind === "character" || e.kind === "item") names.set(e.id, e.body.name);
+    else if (e.kind === "secret") names.set(e.id, e.body.description.slice(0, 24));
+    else if (e.kind === "setting") names.set(e.id, e.body.title);
+  }
+  return (id) => names.get(id) ?? id;
+}
+
+function chapterPoint(chapter: number): string {
+  return chapter <= 0 ? "开篇前" : `第 ${chapter} 章`;
+}
+
+export function entityTitle(entity: Entity, nameOf: NameOf = sameId): string {
   switch (entity.kind) {
     case "character":
       return entity.body.name;
@@ -187,7 +205,7 @@ export function entityTitle(entity: Entity): string {
     case "secret":
       return entity.body.description.slice(0, 36);
     case "knowledge":
-      return `${entity.body.characterId} 知晓 ${entity.body.secretId}`;
+      return `${nameOf(entity.body.characterId)} 知道「${nameOf(entity.body.secretId)}」`;
     case "item":
       return entity.body.name;
     case "hook":
@@ -195,13 +213,13 @@ export function entityTitle(entity: Entity): string {
     case "event":
       return `第 ${entity.body.day} 日 · 第 ${entity.body.chapter} 章`;
     case "fact":
-      return `${entity.body.subject} · ${entity.body.predicate}`;
+      return `${nameOf(entity.body.subject)} · ${entity.body.predicate}`;
     case "summary":
       return `第 ${entity.body.chapter} 章摘要`;
   }
 }
 
-export function entitySummary(entity: Entity): string {
+export function entitySummary(entity: Entity, nameOf: NameOf = sameId): string {
   switch (entity.kind) {
     case "character":
       return entity.body.traits.length > 0
@@ -212,18 +230,18 @@ export function entitySummary(entity: Entity): string {
     case "secret":
       return entity.body.description;
     case "knowledge":
-      return `自第 ${entity.body.sinceChapter} 章起知情`;
+      return entity.body.sinceChapter <= 0 ? "故事开始前就知道" : `从第 ${entity.body.sinceChapter} 章开始知道`;
     case "item":
-      return entity.body.holderId ? `当前持有者：${entity.body.holderId}` : "当前无明确持有者";
+      return entity.body.holderId ? `现在在${nameOf(entity.body.holderId)}手里` : "现在不在任何人手里";
     case "hook":
-      return `[${HOOK_STATUS_LABEL[entity.body.status] ?? entity.body.status}] 第 ${entity.body.plantedChapter} 章埋设${
-        entity.body.dueByChapter !== null ? ` · 预计第 ${entity.body.dueByChapter} 章回收` : ""
+      return `${HOOK_STATUS_LABEL[entity.body.status] ?? entity.body.status} · ${chapterPoint(entity.body.plantedChapter)}埋下${
+        entity.body.dueByChapter !== null ? ` · 计划第 ${entity.body.dueByChapter} 章揭开` : ""
       }`;
     case "event":
       return `${entity.body.flashback ? "【回忆】" : ""}${entity.body.description}`;
     case "fact":
-      return `${entity.body.object}（第 ${entity.body.fromChapter} 章起${
-        entity.body.untilChapter !== null ? `至第 ${entity.body.untilChapter} 章` : ""
+      return `${nameOf(entity.body.object)}（${chapterPoint(entity.body.fromChapter)}起${
+        entity.body.untilChapter !== null ? `到第 ${entity.body.untilChapter} 章` : ""
       }）`;
     case "summary":
       return entity.body.events;
@@ -249,4 +267,18 @@ export function formatBodyPreview(value: unknown): string {
   } catch {
     return String(value);
   }
+}
+
+export function formatTokens(tokens: number): string {
+  if (tokens < 10_000) return `${tokens.toLocaleString()} token`;
+  return `${(tokens / 10_000).toFixed(tokens < 100_000 ? 1 : 0)} 万 token`;
+}
+
+export function formatMoney(cny: number): string {
+  if (cny > 0 && cny < 0.01) return "不到 ¥0.01";
+  return `¥${cny.toFixed(2)}`;
+}
+
+export function formatSpend(tokens: number, cny: number): string {
+  return cny > 0 ? `${formatTokens(tokens)} · ${formatMoney(cny)}` : formatTokens(tokens);
 }

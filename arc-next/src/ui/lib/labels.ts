@@ -82,12 +82,12 @@ export const API_PROVIDER_META: Record<ApiProvider, { name: string; endpoint: st
   deepseek: {
     name: "DeepSeek",
     endpoint: "api.deepseek.com",
-    hint: "按量计费 · 检测时查询账户余额",
+    hint: "按用量付费，检测连接时会显示余额",
   },
   gemini: {
     name: "Gemini",
     endpoint: "generativelanguage.googleapis.com",
-    hint: "免费层按 ¥0 记账 · 最小请求验证",
+    hint: "有免费额度",
   },
 };
 
@@ -112,30 +112,30 @@ export const KIND_LABEL: Record<Kind, string> = {
   character: "角色",
   setting: "设定",
   secret: "秘密",
-  knowledge: "知情",
+  knowledge: "谁知道什么",
   item: "物品",
   hook: "伏笔",
-  event: "时间线事件",
-  fact: "事实三元组",
+  event: "时间线",
+  fact: "事实",
   summary: "章节摘要",
 };
 
 export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = {
   draft: "草稿",
   verified: "已校验",
-  awaiting_author: "待作者确认",
+  awaiting_author: "等你过目",
   confirmed: "已确认",
-  committed: "已提交落盘",
-  reverted: "已撤销",
-  rejected: "已驳回",
-  stale: "已过期",
+  committed: "已采用",
+  reverted: "已撤回",
+  rejected: "已放弃",
+  stale: "设定已变",
 };
 
 export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
-  running: "运行中",
-  interrupted: "已中断",
-  failed: "执行失败",
-  ready: "已生成提案",
+  running: "写作中",
+  interrupted: "已暂停",
+  failed: "出错了",
+  ready: "已写好",
   cancelled: "已放弃",
 };
 
@@ -170,11 +170,11 @@ export const STAGE_LABEL: Record<Stage, { name: string; desc: string }> = {
 export const LANGUAGE_LABEL: Record<Language, { title: string; desc: string }> = {
   zh: {
     title: "中文直写",
-    desc: "设定、提示词与正文全部使用中文。",
+    desc: "构思和正文都用中文。",
   },
   "en-zh": {
     title: "英文设定直出中文",
-    desc: "英文指令/设定 + 中文人名术语对照表，正文直接输出中文（无回译损耗）。",
+    desc: "用英文构思，直接写出中文正文；部分 AI 这样写效果更好。",
   },
 };
 
@@ -194,10 +194,10 @@ export const STEP_STATUS_LABEL: Record<StepStatus, string> = {
 };
 
 export const SOURCE_KIND_LABEL: Record<string, string> = {
-  entity: "事实实体",
-  chapter: "历史章节",
-  reference: "参考资料",
-  preference: "作者偏好",
+  entity: "故事设定",
+  chapter: "前文章节",
+  reference: "资料",
+  preference: "你的偏好",
 };
 
 export const PREFERENCE_TYPE_LABEL: Record<PreferenceRule["type"], string> = {
@@ -207,7 +207,7 @@ export const PREFERENCE_TYPE_LABEL: Record<PreferenceRule["type"], string> = {
 };
 
 export const PREFERENCE_STATUS_LABEL: Record<PreferenceItem["status"], string> = {
-  candidate: "待确认候选",
+  candidate: "建议（待你确认）",
   confirmed: "已生效",
   rejected: "已忽略",
   superseded: "已被替代",

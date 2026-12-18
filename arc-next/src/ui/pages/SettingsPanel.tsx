@@ -14,7 +14,7 @@ import {
 } from "../../shared/domain.ts";
 import type { EngineStatus, KeyStatus, KeyTestResult, PreferenceItem } from "../lib/types.ts";
 import { API_PROVIDER_LABEL, API_PROVIDER_META, KEY_CARD_STATE_LABEL, KEY_TEST_ERROR_LABEL, LANGUAGE_LABEL, STAGE_LABEL, type KeyCardState } from "../lib/labels.ts";
-import { formatCheckedAt, formatCny, getKeyCardState } from "../lib/format.ts";
+import { formatCheckedAt, formatMoney, formatTokens, getKeyCardState } from "../lib/format.ts";
 import { PreferencesPanel } from "./PreferencesPanel.tsx";
 
 interface SettingsPanelProps {
@@ -29,6 +29,7 @@ interface SettingsPanelProps {
   onTestKey: (provider: ApiProvider) => Promise<KeyTestResult | null>;
   onDecidePreference: (id: number, decision: "confirm" | "reject") => Promise<void>;
   onAddPreference: (rule: PreferenceRule) => Promise<boolean>;
+  version: string;
 }
 
 export function quotaPercent(used: number, cap: number): number {
@@ -75,6 +76,7 @@ export function SettingsPanel({
   onTestKey,
   onDecidePreference,
   onAddPreference,
+  version,
 }: SettingsPanelProps) {
   const [language, setLanguage] = useState<Language>(DEFAULT_SETTINGS.language);
   const [stages, setStages] = useState<Settings["stages"]>(() => structuredClone(DEFAULT_SETTINGS.stages));
@@ -203,40 +205,25 @@ export function SettingsPanel({
   }
 
   return (
-    <section aria-label="设置：API 密钥、语言、分阶段模型、预算与作者偏好" className="space-y-4">
-      <div className="arc-surface-card p-5">
-        <p className="text-xs font-medium tracking-wide uppercase opacity-60">
-          设置 · keys.* / settings.get / settings.set · 跨书偏好
-        </p>
-        <h2 className="mt-1 text-xl font-semibold tracking-tight">
-          API 密钥、分阶段模型表、预算上限与作者偏好
-        </h2>
-        <p className="mt-1 text-sm opacity-75">
-          套餐按 token 计数、API 按人民币估算，两本账分开展示、绝不混算；后端仅由你手动切换，失败或缺少 Key 时不会自动换用套餐。
-        </p>
-      </div>
+    <section aria-label="设置" className="space-y-4">
+      <h2 className="px-1 text-2xl font-semibold tracking-tight">设置</h2>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="arc-surface-card space-y-4 p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold tracking-tight">套餐 Token 额度（CLI 订阅）</h3>
-            <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800 dark:text-emerald-200">
-              按 token 计
-            </span>
-          </div>
+          <h3 className="text-sm font-semibold tracking-tight">Claude 订阅用量</h3>
 
           {engineStatus ? (
             <div className="space-y-3">
               <div>
                 <div className="flex items-baseline justify-between text-xs">
-                  <span className="opacity-70">累计试写额度（quota.used / cap）</span>
-                  <span className="font-mono font-semibold">
-                    {engineStatus.quota.used.toLocaleString()} / {engineStatus.quota.cap.toLocaleString()} token（{totalPct}%）
+                  <span className="opacity-70">累计用量</span>
+                  <span className="font-semibold tabular-nums">
+                    {formatTokens(engineStatus.quota.used)} / {formatTokens(engineStatus.quota.cap)}
                   </span>
                 </div>
                 <div
                   role="progressbar"
-                  aria-label="累计试写额度进度"
+                  aria-label="累计用量进度"
                   aria-valuenow={engineStatus.quota.used}
                   aria-valuemin={0}
                   aria-valuemax={engineStatus.quota.cap}
@@ -251,14 +238,14 @@ export function SettingsPanel({
 
               <div>
                 <div className="flex items-baseline justify-between text-xs">
-                  <span className="opacity-70">今日已用 / 当日上限（today / limits.day）</span>
-                  <span className="font-mono font-semibold">
-                    {engineStatus.quota.today.toLocaleString()} / {dayCap.toLocaleString()} token（{todayPct}%）
+                  <span className="opacity-70">今天用量</span>
+                  <span className="font-semibold tabular-nums">
+                    {formatTokens(engineStatus.quota.today)} / {formatTokens(dayCap)}
                   </span>
                 </div>
                 <div
                   role="progressbar"
-                  aria-label="今日套餐预算进度"
+                  aria-label="今天用量进度"
                   aria-valuenow={engineStatus.quota.today}
                   aria-valuemin={0}
                   aria-valuemax={dayCap}
@@ -270,30 +257,15 @@ export function SettingsPanel({
                   />
                 </div>
               </div>
-
-              <dl className="arc-surface-subtle grid grid-cols-2 gap-2.5 p-3 text-xs">
-                <div>
-                  <dt className="opacity-65">数据库守卫</dt>
-                  <dd className="mt-0.5 font-semibold">
-                    {engineStatus.guardsActive ? "已启用（触发器）" : "⚠ 未启用"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="opacity-65">Skill / SQLite</dt>
-                  <dd className="mt-0.5 font-mono">
-                    {engineStatus.skills} · {engineStatus.sqlite}
-                  </dd>
-                </div>
-              </dl>
             </div>
           ) : (
-            <p className="text-xs opacity-65">正在读取本地引擎状态…</p>
+            <p className="text-xs opacity-65">读取中…</p>
           )}
         </div>
 
         <div className="arc-surface-card space-y-4 p-5">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold tracking-tight">API 金额账本（按量付费 · 独立统计）</h3>
+            <h3 className="text-sm font-semibold tracking-tight">按量付费花费</h3>
             {engineStatus && (
               <span
                 className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
@@ -302,7 +274,7 @@ export function SettingsPanel({
                     : "border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200"
                 }`}
               >
-                {engineStatus.apiSpend.peak ? "DeepSeek 当前高峰价" : "DeepSeek 当前非高峰价"}
+                {engineStatus.apiSpend.peak ? "现在是高峰时段，价格较高" : "现在是低价时段"}
               </span>
             )}
           </div>
@@ -311,14 +283,14 @@ export function SettingsPanel({
             <div className="space-y-3">
               <div>
                 <div className="flex items-baseline justify-between text-xs">
-                  <span className="opacity-70">今日 API 花费 / 当日上限（todayCny / api.dayCny）</span>
-                  <span className="font-mono font-semibold">
-                    {formatCny(engineStatus.apiSpend.todayCny)} / ¥{apiDayCap.toFixed(2)}（{apiDayPct}%）
+                  <span className="opacity-70">今天花费</span>
+                  <span className="font-semibold tabular-nums">
+                    {formatMoney(engineStatus.apiSpend.todayCny)} / {formatMoney(apiDayCap)}
                   </span>
                 </div>
                 <div
                   role="progressbar"
-                  aria-label="今日 API 金额进度"
+                  aria-label="今天花费进度"
                   aria-valuenow={engineStatus.apiSpend.todayCny}
                   aria-valuemin={0}
                   aria-valuemax={apiDayCap}
@@ -332,33 +304,31 @@ export function SettingsPanel({
               </div>
 
               <div className="arc-surface-subtle flex items-center justify-between p-3 text-xs">
-                <span className="opacity-70">累计 API 估算花费（totalCny）</span>
-                <span className="font-mono text-sm font-semibold">
-                  {formatCny(engineStatus.apiSpend.totalCny)}
+                <span className="opacity-70">累计花费（估算）</span>
+                <span className="text-sm font-semibold tabular-nums">
+                  {formatMoney(engineStatus.apiSpend.totalCny)}
                 </span>
               </div>
 
               <p className="text-[11px] leading-relaxed opacity-70">
-                金额按官网定价估算，以服务商账单为准。法定节假日 DeepSeek 按非高峰计价，Arc 不认识节假日，会按高峰价多估。
+                金额按官网价格估算，以服务商账单为准；节假日可能按高峰价多估一点。
               </p>
             </div>
           ) : (
-            <p className="text-xs opacity-65">正在读取 API 账本…</p>
+            <p className="text-xs opacity-65">读取中…</p>
           )}
         </div>
       </div>
 
-      <div className="arc-surface-card space-y-4 p-5" aria-label="API 密钥管理">
+
+      <div className="arc-surface-card space-y-4 p-5" aria-label="写作用的 AI">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold tracking-tight">API 密钥与连接检测（本机钥匙串存储）</h3>
-            <p className="mt-1 text-xs leading-relaxed opacity-75">
-              密钥通过 macOS 钥匙串加密保存在本机，永不回显明文或末四位。点击「检测连接」会使用已保存密钥发送最小真实请求，并将本次检测费用如实记入 API 账本。
+            <h3 className="text-base font-semibold tracking-tight">写作用的 AI</h3>
+            <p className="mt-1 text-sm leading-relaxed opacity-75">
+              默认用这台电脑上已登录的 Claude 订阅写作。想用按量付费的 AI，在下面填入密钥，密钥只加密保存在本机。
             </p>
           </div>
-          <span className="arc-glass-capsule shrink-0 px-3 py-1 text-[11px] font-medium opacity-80">
-            本机钥匙串加密
-          </span>
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -387,9 +357,6 @@ export function SettingsPanel({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h4 className="text-sm font-semibold tracking-tight">{meta.name}</h4>
-                      <span className="rounded-md bg-[var(--arc-accent-soft)] px-1.5 py-0.5 font-mono text-[10px] opacity-70">
-                        {meta.endpoint}
-                      </span>
                     </div>
                     <p className="mt-1 text-[11px] opacity-70">{meta.hint}</p>
                   </div>
@@ -413,10 +380,10 @@ export function SettingsPanel({
                     }
                     placeholder={
                       saved
-                        ? `已保存（输入新 ${meta.name} API Key 可覆盖，绝不回显）`
-                        : `输入 ${meta.name} API Key（仅存本机钥匙串）…`
+                        ? "已保存，输入新密钥可替换"
+                        : `粘贴 ${meta.name} 密钥`
                     }
-                    aria-label={`${meta.name} API Key`}
+                    aria-label={`${meta.name} 密钥`}
                     className="w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface)] px-3 py-2 font-mono text-xs outline-none transition focus:border-[var(--arc-focus)]"
                   />
                   <div className="flex flex-wrap items-center gap-2">
@@ -444,7 +411,7 @@ export function SettingsPanel({
                       onClick={() => void handleRemoveKeyClick(provider)}
                       className="ml-auto rounded-full border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/15 disabled:opacity-35 dark:text-rose-300"
                     >
-                      清除
+                      删除
                     </button>
                   </div>
                 </div>
@@ -456,20 +423,12 @@ export function SettingsPanel({
                   {testing ? (
                     <div className="flex items-center gap-2 opacity-80">
                       <span className="h-2 w-2 animate-pulse rounded-full bg-sky-500" aria-hidden="true" />
-                      <span>正在使用已保存密钥向 {meta.name} 发送最小真实请求…</span>
+                      <span>正在检测 {meta.name} 能否连接…</span>
                     </div>
                   ) : lastResult ? (
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] opacity-75">
                         <span>上次检测：{formatCheckedAt(lastResult.checkedAt)}</span>
-                        <div className="flex items-center gap-1.5 font-mono">
-                          <span className="rounded-full bg-[var(--arc-accent-soft)] px-2 py-0.5">
-                            {lastResult.latencyMs} ms
-                          </span>
-                          <span className="rounded-full bg-[var(--arc-accent-soft)] px-2 py-0.5">
-                            费用 {formatCny(lastResult.costCny)}
-                          </span>
-                        </div>
                       </div>
                       {lastResult.ok ? (
                         <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -496,8 +455,8 @@ export function SettingsPanel({
                   ) : (
                     <p className="leading-relaxed opacity-65">
                       {saved
-                        ? "尚未检测连接。点击「检测连接」使用已保存密钥验证可用性。"
-                        : "尚未配置密钥。保存后可点击「检测连接」发送最小真实请求验证。"}
+                        ? "密钥已保存。点“检测连接”确认能用（会产生极少的费用）。"
+                        : "还没有填写密钥。"}
                     </p>
                   )}
                 </div>
@@ -507,28 +466,10 @@ export function SettingsPanel({
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="arc-surface-card space-y-5 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold tracking-tight">写作语言、分阶段模型表与预算上限</h3>
-            <p className="mt-0.5 text-xs opacity-70">
-              默认分工：正文与规划类阶段用 <code className="font-mono">claude medium</code>，抽取/翻译/四路核验用{" "}
-              <code className="font-mono">claude low</code>；新启动任务生效。
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleResetDefaults}
-            className="rounded-full border border-[var(--arc-border-strong)] px-3 py-1 text-xs font-medium hover:bg-[var(--arc-accent-soft)]"
-          >
-            恢复契约默认分工
-          </button>
-        </div>
-
+      <form onSubmit={handleSubmit} className="arc-surface-card space-y-5 p-5" aria-label="写作习惯">
+        <h3 className="text-base font-semibold tracking-tight">写作习惯</h3>
         <fieldset className="space-y-2">
-          <legend className="text-xs font-semibold tracking-wide uppercase opacity-65">
-            默认写作语言（只影响规划、写正文和修订；故事事实始终用中文保存）
-          </legend>
+          <legend className="text-sm font-medium">写作语言</legend>
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
             {(["zh", "en-zh"] as const).map((lang) => {
               const selected = language === lang;
@@ -566,6 +507,51 @@ export function SettingsPanel({
           </div>
         </fieldset>
 
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <label className="block">
+            <span className="text-sm font-medium">每天最多花费（元）</span>
+            <input
+              type="number"
+              required
+              step="0.01"
+              min={0}
+              max={10000}
+              value={apiDayCny}
+              onChange={(e) => setApiDayCny(e.target.value)}
+              className="mt-1.5 w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block">
+            <span className="text-sm font-medium">每章最多花费（元）</span>
+            <input
+              type="number"
+              required
+              step="0.01"
+              min={0}
+              max={1000}
+              value={apiJobCny}
+              onChange={(e) => setApiJobCny(e.target.value)}
+              className="mt-1.5 w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-3 py-2 text-sm"
+            />
+          </label>
+        </div>
+        <p className="-mt-2 text-xs opacity-60">花费上限只管按量付费的 AI；用 Claude 订阅写作不额外花钱，只占用订阅额度。</p>
+
+        <details className="rounded-2xl border border-[var(--arc-border)] p-4">
+          <summary className="cursor-pointer text-sm font-semibold">高级选项</summary>
+          <p className="mt-2 text-xs leading-relaxed opacity-70">
+            每个写作环节用哪个 AI、思考深度和用量上限。一般不需要改动。
+          </p>
+          <div className="mt-4 space-y-5">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleResetDefaults}
+                className="rounded-full border border-[var(--arc-border-strong)] px-3 py-1 text-xs font-medium hover:bg-[var(--arc-accent-soft)]"
+              >
+                恢复默认
+              </button>
+            </div>
         <div className="space-y-2">
           <p className="text-xs font-semibold tracking-wide uppercase opacity-65">
             分阶段模型与思考档位表（共 {STAGES.length} 个模型阶段）
@@ -595,7 +581,6 @@ export function SettingsPanel({
                     <tr key={stage} className="bg-[var(--arc-surface)] align-top">
                       <td className="px-3.5 py-2.5 font-semibold">
                         <span>{STAGE_LABEL[stage].name}</span>
-                        <span className="ml-1.5 font-mono text-[10px] opacity-55">{stage}</span>
                       </td>
                       <td className="px-3.5 py-2.5 opacity-75">{STAGE_LABEL[stage].desc}</td>
                       <td className="px-3.5 py-2.5 font-mono text-[11px] opacity-70">
@@ -721,52 +706,21 @@ export function SettingsPanel({
           </div>
         </div>
 
-        <div className="space-y-2">
-          <p className="text-xs font-semibold tracking-wide uppercase opacity-65">
-            API 金额预算上限（人民币，仅作用于 API 后端；0 表示只允许免费调用）
-          </p>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            <label className="block">
-              <span className="text-xs opacity-75">单章 / 单任务上限（元）</span>
-              <input
-                type="number"
-                required
-                step="0.01"
-                min={0}
-                max={1000}
-                value={apiJobCny}
-                onChange={(e) => setApiJobCny(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-3 py-1.5 font-mono text-xs"
-              />
-            </label>
-            <label className="block">
-              <span className="text-xs opacity-75">当日金额上限（元）</span>
-              <input
-                type="number"
-                required
-                step="0.01"
-                min={0}
-                max={10000}
-                value={apiDayCny}
-                onChange={(e) => setApiDayCny(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-3 py-1.5 font-mono text-xs"
-              />
-            </label>
-            <label className="block">
-              <span className="text-xs opacity-75">美元换算汇率（CNY / USD）</span>
-              <input
-                type="number"
-                required
-                step="0.01"
-                min={1}
-                max={20}
-                value={cnyPerUsd}
-                onChange={(e) => setCnyPerUsd(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-3 py-1.5 font-mono text-xs"
-              />
-            </label>
+        <label className="block max-w-xs">
+          <span className="text-xs opacity-75">美元换算汇率（CNY / USD）</span>
+          <input
+            type="number"
+            required
+            step="0.01"
+            min={1}
+            max={20}
+            value={cnyPerUsd}
+            onChange={(e) => setCnyPerUsd(e.target.value)}
+            className="mt-1 w-full rounded-xl border border-[var(--arc-border-strong)] bg-[var(--arc-surface-subtle)] px-3 py-1.5 font-mono text-xs"
+          />
+        </label>
           </div>
-        </div>
+        </details>
 
         <div className="flex justify-end border-t border-[var(--arc-border)] pt-3">
           <button
@@ -774,7 +728,7 @@ export function SettingsPanel({
             disabled={saving}
             className="arc-glass-pill-active rounded-full px-5 py-2 text-xs font-semibold transition hover:opacity-90 disabled:opacity-45"
           >
-            {saving ? "保存中…" : "保存运行设置"}
+            {saving ? "保存中…" : "保存设置"}
           </button>
         </div>
       </form>
@@ -784,6 +738,14 @@ export function SettingsPanel({
         onDecide={onDecidePreference}
         onAdd={onAddPreference}
       />
+
+      <div id="about-arc" className="arc-surface-card space-y-1.5 p-5 text-sm">
+        <h3 className="text-base font-semibold tracking-tight">关于 Arc Next</h3>
+        <p className="opacity-80">版本 {version} · 在这台电脑上写长篇小说的 AI 助手，稿子和设定都只保存在本机。</p>
+        <p className="opacity-80">
+          以 GNU AGPL-3.0-only 许可证发布。内置写作 Skill 来自 InkOS（Narcooo），按 AGPL-3.0 使用并保留原作者署名。
+        </p>
+      </div>
     </section>
   );
 }
