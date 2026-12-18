@@ -18,11 +18,11 @@ try {
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.waitForFunction(() => typeof window.arc?.request === "function");
-  const tab = (name: string | RegExp) => page.getByRole("tab", { name }).click();
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  const tab = (name: string | RegExp) => nav.getByRole("button", { name }).click();
   const shot = (name: string) => page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
-  await page.getByRole("tab").first().waitFor();
-  const tabs = await page.getByRole("tab").allInnerTexts();
-  const find = (re: RegExp) => tabs.find((t) => re.test(t)) ?? (() => { throw new Error(`no tab ${re}: ${tabs.join()}`); })();
+  await nav.getByRole("button").first().waitFor();
+  const openNewBook = () => page.getByLabel("切换作品").selectOption("__new__");
   const latest = async () => { const b = (await read(page, "books.list", {})).find((x) => x.title === brief.title)!; return { book: b, job: (await read(page, "jobs.list", { bookId: b.id }))[0]! }; };
   const wait = async () => {
     for (;;) {
@@ -45,36 +45,41 @@ try {
   };
 
   if (action === "settings") {
-    await tab(find(/设置/));
+    await tab(/设置/);
+    await page.getByText("高级选项").click();
     await page.getByLabel("当日预算上限（token）").fill(arg);
-    await page.getByRole("button", { name: "保存运行设置" }).click();
+    await page.getByRole("button", { name: "保存设置" }).click();
     await page.waitForTimeout(600); await shot("settings");
     console.log(JSON.stringify(await read(page, "settings.get", {})));
   } else if (action === "foundation") {
-    await tab(find(/新建书/));
+    if ((await read(page, "books.list", {})).length > 0) await openNewBook();
+    else await page.getByRole("main").getByRole("button", { name: "新建作品" }).click();
     await page.getByLabel("新书标题").fill(brief.title);
     await page.getByLabel("规划章数").fill(String(brief.chapters));
     await page.getByLabel("故事梗概").fill(brief.premise);
-    await page.getByRole("button", { name: "创建书目并启动建书任务" }).click();
+    await page.getByRole("button", { name: "创建并生成故事设定" }).click();
     await page.waitForTimeout(1500);
     await wait();
   } else if (action === "chapter") {
-    await tab(find(/工作台/));
+    await tab(/写作/);
     await page.getByPlaceholder(/林砚用锈钥匙/).fill(brief.directions[Number(arg) - 1]!);
-    await page.getByLabel("目标字数").fill(String(brief.targetChars));
+    const presets = await page.getByLabel("篇幅").locator("option").evaluateAll((os) => os.map((o) => Number((o as HTMLOptionElement).value)));
+    const length = presets.reduce((a, b) => (Math.abs(b - brief.targetChars) < Math.abs(a - brief.targetChars) ? b : a));
+    console.log(`篇幅 ${length}（目标 ${brief.targetChars}）`);
+    await page.getByLabel("篇幅").selectOption(String(length));
     await page.getByRole("button", { name: "写下一章", exact: true }).click();
     await page.waitForTimeout(1500);
     await wait();
   } else if (action === "resume") {
-    await tab(find(/工作台/));
-    await page.getByRole("button", { name: "继续任务" }).click();
+    await tab(/写作/);
+    await page.getByRole("button", { name: "继续写" }).click();
     await page.waitForTimeout(1500);
     await wait();
   } else if (action === "confirm") {
     const before = (await latest()).book.revision;
-    await tab(find(/工作台/));
-    await page.getByRole("button", { name: "确认并写入真相库" }).click();
-    if (arg) { await page.getByLabel("阻断放行理由").fill(arg); await page.getByRole("button", { name: "附原因放行并确认" }).click(); }
+    await tab(/写作/);
+    await page.getByRole("button", { name: /^采用(这一章)?$/ }).click();
+    if (arg) { await page.getByLabel("仍要采用的原因").fill(arg); await page.getByRole("button", { name: "写明原因并采用" }).click(); }
     await page.waitForTimeout(1200);
     const { book } = await latest();
     console.log(`revision ${before} → ${book.revision}`);
