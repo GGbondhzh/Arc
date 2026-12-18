@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   type ApiProvider,
   type BookCards,
+  type BookOrigin,
   type Kind,
   type Language,
   type PreferenceRule,
@@ -390,15 +391,17 @@ export function App() {
     premise: string,
     chaptersCount: number,
     cards: BookCards,
+    origin: BookOrigin | null,
   ): Promise<boolean> {
     const created = await callEngine("books.create", { title });
     if (!created) return false;
     await loadBooks();
     setActiveBookId(created.id);
+    if (origin && !(await callEngine("references.save", { bookId: created.id, title: `原作：${origin.title}`, text: origin.source }))) return false;
 
     const job = await callEngine("jobs.start", {
       bookId: created.id,
-      spec: Object.keys(cards).length ? { kind: "foundation", premise, chapters: chaptersCount, cards } : { kind: "foundation", premise, chapters: chaptersCount },
+      spec: { kind: "foundation", premise, chapters: chaptersCount, ...(Object.keys(cards).length ? { cards } : {}), ...(origin ? { origin } : {}) },
     });
     if (!job) return false;
 

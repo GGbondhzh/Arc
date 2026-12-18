@@ -20,6 +20,25 @@ afterEach(() => { for (const e of open.splice(0)) e.close(); rmSync(dir, { recur
 const CARDS = { positioning: "男频悬疑，卖点是每卷一次反杀", tropes: "扮猪吃虎", structure: "三幕一卷，卷末大反转", world: "潮期决定买卖，商会握着渡契", style: "短句，冷峻，少形容词" };
 const FOUNDATION: JobSpec = { kind: "foundation", premise: "渡口少年与沉船", chapters: 10, cards: CARDS };
 
+describe("starting from an existing work", () => {
+  it("reads the source with the matching method and leaves original books unchanged", async () => {
+    const prompts: ModelRequest[] = [];
+    const e = make((r) => prompts.push(r)), book = e.store.createBook("同人").id;
+    const source = `${"第1章 沉船\n\n苏晚把海图压在灯下，渡口的钟响了三声。".repeat(20)}`;
+    const done = await e.run(book, { kind: "foundation", premise: "平行世界：苏晚那夜没有上船", chapters: 10, origin: { mode: "fanfic", title: "潮信", source } });
+    expect(done.job.status).toBe("ready");
+    const frame = prompts.find((r) => r.purpose === "foundation.frame")!;
+    expect(frame.prompt).toContain("【同人的原作：《潮信》】");
+    expect(frame.prompt).toContain("苏晚把海图压在灯下");
+    expect(frame.prompt).toContain("接下来要写约 10 章");
+    expect(frame.system).toContain("# 同人");
+    expect(frame.system).not.toContain("# 番外");
+    prompts.length = 0;
+    await e.run(e.store.createBook("原创").id, FOUNDATION);
+    expect(prompts.find((r) => r.purpose === "foundation.frame")!.system).not.toMatch(/# 同人|Arc 的方法说明/);
+  });
+});
+
 describe("outline, then volume outline, then chapter", () => {
   it("keeps market cards in the outline layers and gives chapters only the style card", async () => {
     const prompts: ModelRequest[] = [];
