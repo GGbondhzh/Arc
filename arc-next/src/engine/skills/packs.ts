@@ -12,6 +12,7 @@ const LONG = "inkos-long-writing", CLEAN = ["inkos-story-deslop/SKILL.md", "inko
   revise: [...CLEAN, `${LONG}/references/scene-dialogue-and-length-budget.md`],
   review: ["inkos-story-review/references/review-matrix.md"],
   reviewStyle: CLEAN,
+  market: ["inkos-long-market-research/SKILL.md", "inkos-long-market-research/references/research-rubric.md"],
 } as const;
 export type PackName = keyof typeof FILES;
 export interface SkillPack { text: string; hash: string }

@@ -12,6 +12,9 @@ import { EvalRunner, scriptedEval } from "./eval/runner.ts";
 import { EvalStore } from "./eval/store.ts";
 import { JobRunner } from "./jobs/runner.ts";
 import { JobStore } from "./jobs/store.ts";
+import { MarketService } from "./market/service.ts";
+import { MarketStore } from "./market/store.ts";
+import type { Fetch } from "./market/page.ts";
 import { missingKey, testApiConnection } from "./models/api.ts";
 import { API_LEDGER_PATH, ApiLedger } from "./models/api-ledger.ts";
 import { Ledger, LEDGER_PATH, TRIAL_CAP } from "./models/ledger.ts";
@@ -29,6 +32,7 @@ export interface EngineOptions {
   scriptedDelayMs: number | null;
   emit: (event: ChangeEvent) => void;
   key: KeyFetch;
+  fetch?: Fetch;
 }
 
 export interface Engine {
@@ -48,7 +52,7 @@ function guardsActive(writer: ReturnType<typeof openWriter>, reader: ReturnType<
   } finally { if (writer.isTransaction) writer.exec("ROLLBACK"); }
 }
 
-export function createEngine({ dataDir, skillsDir, scriptedDelayMs, emit, key }: EngineOptions): Engine {
+export function createEngine({ dataDir, skillsDir, scriptedDelayMs, emit, key, fetch: fetcher = (url, init) => fetch(url, init) }: EngineOptions): Engine {
   const scripted = scriptedDelayMs !== null;
   const writer = openWriter(join(dataDir, "arc.db"));
   const reader = openReader(join(dataDir, "arc.db"));
@@ -78,6 +82,7 @@ export function createEngine({ dataDir, skillsDir, scriptedDelayMs, emit, key }:
   const evalRunner = new EvalRunner({ store: evalStore, reads, skills: packs, scripted, hasKey, emit,
     backend: scripted ? () => createScripted({ ledger: rehearsal, answer: (r) => scriptedEval(r) ?? scriptedAnswer(r) }) : backend });
   if (!problems.length) { jobs.recover(); evalStore.recover(); }
+  const market = new MarketService({ market: new MarketStore(writer, emit), store, reads, skill: () => packs.zh.market, fetch: fetcher, backend, hasKey, emit });
 
   const testKey = async (provider: ApiProvider): Promise<KeyTestResult> => {
     const result = scripted
@@ -94,6 +99,7 @@ export function createEngine({ dataDir, skillsDir, scriptedDelayMs, emit, key }:
     jobs: { store: jobs, runner },
     evals: { store: evalStore, runner: evalRunner, scripted, emit, cases: { casesHash: CASES_HASH, cases: CASES.map(({ id, title, group, stage }) => ({ id, title, group, stage })) } },
     keys: { test: testKey },
+    market,
     blockWrites: () => (problems.length ? "启动检查发现数据不一致，已停止写入" : null),
   });
 

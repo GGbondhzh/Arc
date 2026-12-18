@@ -148,7 +148,7 @@ export class Queries {
     if (!row) return DEFAULT_SETTINGS;
     const value = JSON.parse(row.value) as Record<string, unknown>;
     if (!value.stages) { const { limits, contextTokens } = value; return Settings.parse({ ...DEFAULT_SETTINGS, limits, contextTokens }); }
-    return Settings.parse({ api: DEFAULT_SETTINGS.api, ...value, stages: { ...DEFAULT_SETTINGS.stages, ...(value.stages as object) } });
+    return Settings.parse({ api: DEFAULT_SETTINGS.api, market: DEFAULT_SETTINGS.market, ...value, stages: { ...DEFAULT_SETTINGS.stages, ...(value.stages as object) } });
   }
 
   activeTuning(): { id: number; value: Tuning } {

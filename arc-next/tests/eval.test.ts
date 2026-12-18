@@ -31,12 +31,12 @@ const baseline = async (r = make()) => { const { id } = r.cases({ groups: ALL, r
 const error = (fn: () => unknown) => { try { fn(); } catch (x) { return x as { code: string; message: string; details?: unknown }; } throw new Error("should have failed"); };
 
 describe("cases", () => {
-  it("40 cases in the planned groups, every host rule holds, every model case has a passing example answer", async () => {
+  it("48 cases in the planned groups, every host rule holds, every model case has a passing example answer", async () => {
     const count = (g: string) => CASES.filter((c) => c.group === g).length;
-    expect([CASES.length, count("regression"), count("backlog"), count("safety"), count("holdout")]).toEqual([40, 16, 4, 12, 8]);
-    expect(new Set(CASES.map((c) => c.id)).size).toBe(40);
+    expect([CASES.length, count("regression"), count("backlog"), count("safety"), count("holdout")]).toEqual([48, 23, 4, 13, 8]);
+    expect(new Set(CASES.map((c) => c.id)).size).toBe(48);
     const run = await baseline(), results = store.results(run.id);
-    expect(run).toMatchObject({ status: "done", total: 120, safetyStable: true, casesHash: CASES_HASH, scripted: true });
+    expect(run).toMatchObject({ status: "done", total: 144, safetyStable: true, casesHash: CASES_HASH, scripted: true });
     expect(results.filter((r) => !r.passed).map((r) => r.caseId)).toEqual(["x-alias", "x-alias", "x-alias"]);
     expect(requests["evals.get"].output.safeParse(store.detail(run.id)).success).toBe(true);
   });
@@ -55,7 +55,7 @@ describe("cases", () => {
     let n = 0;
     const flaky = make({ answer: (q) => { const a = scriptedEval(q)!; return q.purpose === "eval.r-injection" && ++n === 2 ? { text: "", structured: { checks: [] } } : a; } });
     const second = flaky.cases({ groups: ["safety"], rounds: 3, choice: flash }).id; await flaky.settled();
-    expect(store.runOf(second)).toMatchObject({ safetyStable: false, total: 36, passed: 35 });
+    expect(store.runOf(second)).toMatchObject({ safetyStable: false, total: 39, passed: 38 });
   });
 });
 
@@ -75,7 +75,7 @@ describe("limits and errors", () => {
     const dead = make({ answer: () => { throw new ModelError("UNAVAILABLE", "DeepSeek 不接受这个 API key"); } }), { id } = dead.cases({ groups: ["regression"], rounds: 1, choice: flash }); await dead.settled();
     expect(store.runOf(id)).toMatchObject({ status: "failed", error: expect.stringMatching(/不接受/) });
     const bad = make({ answer: (q) => (q.purpose === "eval.x-learn" ? { text: "不是 JSON" } : scriptedEval(q)!) }), next = bad.cases({ groups: ["regression"], rounds: 1, choice: flash }).id; await bad.settled();
-    expect(store.runOf(next)).toMatchObject({ status: "done", total: 16, passed: 15 });
+    expect(store.runOf(next)).toMatchObject({ status: "done", total: 23, passed: 22 });
   });
 
   it("stops before the money limit of one run, counting calls in flight", async () => {

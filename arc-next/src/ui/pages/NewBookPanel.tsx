@@ -3,6 +3,7 @@ import type { BookCards, Change, ProposalContent } from "../../shared/domain.ts"
 import { PlusIcon } from "../components/ArcIcons.tsx";
 
 interface NewBookPanelProps {
+  draft?: { premise: string; cards: BookCards } | null;
   scripted: boolean;
   onStartFoundationBook: (title: string, premise: string, chapters: number, cards: BookCards) => Promise<boolean>;
   onCreateBookWithFoundation: (
@@ -19,16 +20,17 @@ const CARD_FIELDS: Array<{ key: keyof BookCards; label: string; placeholder: str
 ];
 
 export function NewBookPanel({
+  draft,
   scripted,
   onStartFoundationBook,
   onCreateBookWithFoundation,
 }: NewBookPanelProps) {
   const [title, setTitle] = useState("");
-  const [premise, setPremise] = useState("");
+  const [premise, setPremise] = useState(draft?.premise ?? "");
   const [chapters, setChapters] = useState("30");
   const [startingAi, setStartingAi] = useState(false);
-  const [showCards, setShowCards] = useState(false);
-  const [cards, setCards] = useState<Record<keyof BookCards, string>>({ positioning: "", tropes: "", structure: "", style: "" });
+  const [showCards, setShowCards] = useState(Boolean(draft));
+  const [cards, setCards] = useState<Record<keyof BookCards, string>>({ positioning: draft?.cards.positioning ?? "", tropes: draft?.cards.tropes ?? "", structure: draft?.cards.structure ?? "", style: draft?.cards.style ?? "" });
 
   const [showManual, setShowManual] = useState(false);
   const [manualTitle, setManualTitle] = useState("");
