@@ -7,13 +7,14 @@ import { withSpend } from "../models/spend.ts";
 import { submitJson } from "../models/submit.ts";
 import type { Backend } from "../models/types.ts";
 import type { Queries } from "../queries.ts";
+import type { SkillPack } from "../skills/packs.ts";
 import { sha256, type Store } from "../store.ts";
 import { ModelWork, SAMPLE_BUDGET, WORK_ROLE, workChecks, workPrompt } from "./extract.ts";
 import { chapterTitles, measureWork, sampleWork } from "./sample.ts";
 import type { WorkStore } from "./store.ts";
 
 export interface WorkOptions {
-  works: WorkStore; store: Store; reads: Queries;
+  works: WorkStore; store: Store; reads: Queries; skill: () => SkillPack;
   backend: (choice: StageChoice, settings: Settings) => Backend; hasKey: (provider: ApiProvider) => boolean;
 }
 
@@ -36,7 +37,7 @@ export class WorkService {
       const { call, spend } = withSpend(this.o.backend(choice, settings));
       let checks: ReturnType<typeof workChecks> = [];
       const { value } = await submitJson(call, {
-        purpose: "works", system: WORK_ROLE, maxOutputTokens: 5000,
+        purpose: "works", system: `${WORK_ROLE}\n\n${this.o.skill().text}`, maxOutputTokens: 5000,
         prompt: workPrompt({ title: i.title.trim(), stats, titles: chapterTitles(text), sample }),
       }, {
         schema: ModelWork, mode: "schema",

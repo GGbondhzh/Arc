@@ -84,7 +84,7 @@ export function createEngine({ dataDir, skillsDir, scriptedDelayMs, emit, key, f
   const evalRunner = new EvalRunner({ store: evalStore, reads, skills: packs, scripted, hasKey, emit,
     backend: scripted ? () => createScripted({ ledger: rehearsal, answer: (r) => scriptedEval(r) ?? scriptedAnswer(r) }) : backend });
   if (!problems.length) { jobs.recover(); evalStore.recover(); }
-  const works = new WorkService({ works: new WorkStore(writer, emit), store, reads, backend, hasKey });
+  const works = new WorkService({ works: new WorkStore(writer, emit), store, reads, skill: () => packs.zh.works, backend, hasKey });
   const market = new MarketService({ market: new MarketStore(writer, emit), store, reads, skill: () => packs.zh.market, fetch: fetcher, backend, hasKey, emit });
 
   const testKey = async (provider: ApiProvider): Promise<KeyTestResult> => {

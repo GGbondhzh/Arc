@@ -54,7 +54,7 @@ src/engine/
   eval/                评测用例、受限自改进、Judge 校准（market-cases.ts 是市场雷达规则用例）
   works/               作品提炼：sample.ts 本地统计与取样，extract.ts 提示词、输出格式和核对，service.ts 串起来，store.ts 只追加的表
   market/              市场雷达：page.ts 打开单个公开页面，charts.ts 公开榜单白名单与解析，checks.ts 确定性规则，analyze.ts 提示词与输出格式，service.ts 串起来，store.ts 只追加的表
-  skills/              写作 Skill 加载与启动 SHA-256 校验
+  skills/              写作 Skill 加载与启动 SHA-256 校验；`assets/arc-skills/` 是 Arc 自己写的方法（导入、续写、同人、番外、仿写、拆书），可以直接改，打包时一起带上
 src/ui/
   main.tsx             挂载入口
   app/App.tsx          外壳与当前全部页面状态
@@ -97,6 +97,7 @@ src/ui/
 ## 6. 硬约束
 
 - 不引用仓库根 `packages/*` 旧代码。
+- 新方法写进 `assets/arc-skills/arc-*/SKILL.md`（中文、自己的话），在 `skills/packs.ts` 的 `OWN` 里登记；作品提炼用的是拆书和仿写两份
 - 严禁修改 `assets/inkos-skills/` 下任何上游 Skill 原文（启动时有 SHA-256 校验）；保留 AGPL 署名（About 面板、`package.json`、`LICENSE`）。
 - 代码里不写解释性注释，只保留编译器指令（如 `/// <reference>`）；命名与文件位置本身要能说明用途。
 - 模型步骤只拿只读连接；事实与章节只能经“提案 → 作者确认”写入，数据库触发器兜底。
