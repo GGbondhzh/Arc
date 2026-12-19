@@ -8,15 +8,15 @@
 
 ## 只拉这个模块
 
+GitHub 上有一个只放这个模块的分支 `radar`（由主分支里的 `arc-next/modules/radar` 自动拆出），克隆它就只有雷达：
+
 ```bash
-git clone --filter=blob:none --sparse https://github.com/GGbondhzh/Arc.git arc-radar
+git clone --branch radar --single-branch https://github.com/GGbondhzh/Arc.git arc-radar
 cd arc-radar
-git sparse-checkout set arc-next/modules/radar
-cd arc-next/modules/radar
 node cli.ts list
 ```
 
-之后更新：在仓库目录里 `git pull`。
+之后更新：在 `arc-radar` 目录里 `git pull`。
 
 ## 命令
 
@@ -97,6 +97,6 @@ const summary = await runDaily({ dir: "/data/radar", keys: ["jinjiang-month", "f
 - 只读 `src/charts.ts` 白名单里的公开榜单页面；每个网站先读 robots.txt，一次运行里同一网站的 robots 只读一次。
 - 遇到验证页、需要登录、空页面就停下记为失败，不绕过。
 - 只存提取后的文字和结构化条目，不存整页 HTML。
-- 新增榜单：在 `src/charts.ts` 的 `CHARTS` 加一项并写解析函数，把真实页面裁剪成 `tests/fixtures/*.html`，在 `tests/radar.test.ts` 加解析测试（在 `arc-next/` 下 `npm test` 运行）。
+- 新增榜单：在 `src/charts.ts` 的 `CHARTS` 加一项并写解析函数，把真实页面裁剪成 `tests/fixtures/*.html`，在 `tests/radar.test.ts` 加解析测试。测试用 vitest：在完整仓库的 `arc-next/` 下 `npm test`，或在单独的 `radar` 分支里 `npx vitest run`。
 
-许可证：GNU AGPL-3.0-only，同仓库。
+许可证：GNU AGPL-3.0-only，全文见 `LICENSE`。
