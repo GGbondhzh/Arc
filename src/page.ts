@@ -99,8 +99,7 @@ export const challengeLike = (status: number, html: string) =>
 
 export interface Page { url: string; html: string; text: string; notes: string[] }
 
-export async function fetchPublicPage(fetcher: Fetch, raw: string): Promise<Page> {
-  const url = checkPublicUrl(raw);
+async function checkRobots(fetcher: Fetch, url: URL): Promise<void> {
   const robots = await get(fetcher, `${url.origin}/robots.txt`);
   if (robots.status >= 500 || robots.status === 202 || robots.status === 401 || robots.status === 403 || robots.status === 429) throw needsPaste("这个网站不让程序读取，请在浏览器里打开后复制页面文字粘贴进来", "robots_blocked");
   if (robots.status === 200) {
@@ -108,6 +107,22 @@ export async function fetchPublicPage(fetcher: Fetch, raw: string): Promise<Page
     if (/<html|<script/i.test(text)) throw needsPaste("这个网站不让程序读取，请在浏览器里打开后复制页面文字粘贴进来", "robots_challenge");
     if (!robotsAllows(text, url.pathname + url.search)) throw needsPaste("这个网站不允许程序读取这个页面，请在浏览器里打开后复制页面文字粘贴进来", "robots_disallow");
   }
+}
+
+export async function fetchPublicJson(fetcher: Fetch, raw: string): Promise<unknown> {
+  const url = checkPublicUrl(raw);
+  await checkRobots(fetcher, url);
+  const page = await get(fetcher, url.href);
+  const body = decode(page.bytes, page.type);
+  if (challengeLike(page.status, body)) throw needsPaste("这个接口需要先通过网站的验证，不会绕过", "challenge");
+  if (page.status >= 400) throw needsPaste(`网站返回了错误（${page.status}）`, "http");
+  checkPublicUrl(page.finalUrl);
+  try { return JSON.parse(body) as unknown; } catch { throw needsPaste("返回的内容不是 JSON", "not_json"); }
+}
+
+export async function fetchPublicPage(fetcher: Fetch, raw: string): Promise<Page> {
+  const url = checkPublicUrl(raw);
+  await checkRobots(fetcher, url);
   const page = await get(fetcher, url.href);
   const html = decode(page.bytes, page.type);
   if (challengeLike(page.status, html)) throw needsPaste("这个页面需要先通过网站的验证，Arc 不会绕过；请在浏览器里打开后复制页面文字粘贴进来", "challenge");

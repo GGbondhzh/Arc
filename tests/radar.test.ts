@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { CHARTS, checkPublicUrl, diffEntries, expandKeys, fetchPublicPage, htmlToText, listCharts, parseFanqie, parseJinjiang, parseQimao, parseZongheng, previousSnapshot, robotsAllows, runDaily, type ChartEntry, type Fetch } from "../src/index.ts";
+import { CHARTS, checkPublicUrl, diffEntries, expandKeys, fetchPublicPage, htmlToText, listCharts, parseFanqie, parseJinjiang, parseQimao, parseZongheng, parseBaiduHot, parseBilibiliHot, parseToutiaoHot, previousSnapshot, robotsAllows, runDaily, runTrends, trendHistory, type ChartEntry, type Fetch } from "../src/index.ts";
 
 type Site = Record<string, { status?: number; body: string | Uint8Array; type?: string }>;
 const site = (pages: Site, seen: string[] = []): Fetch => async (url) => {
@@ -11,7 +11,7 @@ const site = (pages: Site, seen: string[] = []): Fetch => async (url) => {
   if (!page) return new Response("not found", { status: 404, headers: { "content-type": "text/plain" } });
   return new Response(page.body as BodyInit, { status: page.status ?? 200, headers: { "content-type": page.type ?? "text/html; charset=utf-8" } });
 };
-const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", `${name}.html`), "utf8");
+const fixture = (name: string, ext = "html") => readFileSync(join(import.meta.dirname, "fixtures", `${name}.${ext}`), "utf8");
 let dir = "";
 afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }); dir = ""; });
 
@@ -125,5 +125,45 @@ describe("daily snapshots", () => {
     expect(next.charts[0]!.diff).toMatchObject({ previousDate: "2026-12-18", entered: [{ title: "新来的书" }], dropped: [{ title: "无敌天命" }] });
     expect(previousSnapshot(dir, "2026-12-19", "zongheng-default")?.date).toBe("2026-12-18");
     expect(JSON.parse(readFileSync(join(dir, "latest.json"), "utf8"))).toEqual({ date: "2026-12-19", summary: join("2026-12-19", "summary.json") });
+  });
+});
+
+describe("hot words", () => {
+  const baidu = fixture("trends-baidu"), bili = fixture("trends-bilibili", "json");
+  const toutiao = fixture("trends-toutiao", "json").replace("高层住宅未来怎么办", "正常咖啡杯到姚明手里 秒变mini杯！");
+  const hot = (over: Record<string, string> = {}) => site({
+    "https://s.search.bilibili.com/robots.txt": { body: "{}", type: "application/json" },
+    "https://s.search.bilibili.com/main/hotword": { body: over["bili"] ?? bili, type: "" },
+    "https://top.baidu.com/board?tab=realtime": { body: over["baidu"] ?? baidu },
+    "https://www.toutiao.com/robots.txt": { body: "User-agent: *\nDisallow: /trending/", type: "text/plain" },
+    "https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc": { body: over["toutiao"] ?? toutiao, type: "application/json" },
+  });
+
+  it("reads Baidu, Bilibili and Toutiao hot lists", () => {
+    expect(parseBaiduHot(baidu)[2]).toMatchObject({ rank: 3, word: "正常咖啡杯到姚明手里秒变mini杯", tag: null });
+    expect(parseBaiduHot(baidu)[0]!.desc).toBeTruthy();
+    expect(parseBilibiliHot(JSON.parse(bili))[0]).toEqual({ rank: 1, word: "再看亿遍你的B站年度报告", heat: 4971814, tag: null, desc: null });
+    expect(parseToutiaoHot(JSON.parse(toutiao))[1]).toMatchObject({ rank: 2, word: "中国好声音女歌手伍佳丽病逝 年仅40岁", tag: "新" });
+    expect(parseBaiduHot("<html></html>")).toEqual([]);
+  });
+
+  it("keeps one list per source a day and finds new, returning, lasting and cross-platform words", async () => {
+    dir = mkdtempSync(join(tmpdir(), "arc-trends-"));
+    const at = (iso: string) => () => new Date(iso);
+    const day1 = await runTrends({ dir, fetch: hot(), now: at("2026-12-16T08:00:00") });
+    expect(day1).toMatchObject({ ok: 3, failed: 0 });
+    expect(day1.fresh.length).toBe(day1.sources.reduce((n, s) => n + s.items, 0) - day1.crossSource.length);
+    expect(day1.crossSource.map((r) => [r.key, r.sources])).toEqual([["正常咖啡杯到姚明手里秒变mini杯", ["baidu-realtime", "toutiao-hot"]]]);
+    const again = await runTrends({ dir, fetch: async () => { throw new Error("no network"); }, now: at("2026-12-16T20:00:00") });
+    expect(again.sources.every((s) => s.status === "cached")).toBe(true);
+    const newBili = bili.replaceAll("再看亿遍你的B站年度报告", "这个梗今天才火");
+    await runTrends({ dir, sources: ["bilibili-hot"], fetch: hot({ bili: newBili }), now: at("2026-12-17T08:00:00") });
+    const day3 = await runTrends({ dir, fetch: hot(), now: at("2026-12-19T08:00:00") });
+    expect(day3.fresh).toEqual([]);
+    expect(day3.returning.map((r) => r.word)).toContain("再看亿遍你的B站年度报告");
+    expect(day3.lasting[0]).toMatchObject({ days: 3, firstSeen: "2026-12-16", lastSeen: "2026-12-19" });
+    expect(trendHistory(dir, "2026-12-19").find((r) => r.word === "这个梗今天才火")).toMatchObject({ days: 1, sources: ["bilibili-hot"] });
+    const broken = await runTrends({ dir, sources: ["toutiao-hot"], force: true, fetch: hot({ toutiao: "{\"data\":[]}" }), now: at("2026-12-19T09:00:00") });
+    expect(broken.sources[0]).toMatchObject({ status: "failed", error: { reason: "parse_failed" } });
   });
 });
